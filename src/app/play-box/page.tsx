@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Package, Plus, X, DollarSign, Image as ImageIcon } from "lucide-react";
@@ -120,6 +120,8 @@ const typeTheme = (type: string) => {
   return { sticker: "bg-mint text-emerald-950", icon: "text-emerald-700 dark:text-emerald-300", progressFill: "bg-emerald-300" };
 };
 
+/** The box's main set code (some list a bonus sheet after a comma). */
+const firstCode = (b: PlayBox) => (b.setCode ?? '').split(',')[0].trim().toUpperCase();
 const money = (n: number) => `$${n.toFixed(2)}`;
 /** "≈" when a per-pack price was rounded to the cent for display. */
 const approx = (n: number) => (Math.abs(n * 100 - Math.round(n * 100)) > 1e-6 ? "≈" : "=");
@@ -168,6 +170,23 @@ export default function PlayBoxPage() {
     });
     return () => { cancelled = true; };
   }, [user, playBoxes, evs]);
+  // Release date of each box's set, so the newest sets come first
+  const [releases, setReleases] = useState<Record<string, string>>({});
+  const setCodes = [...new Set(playBoxes.map(firstCode).filter(Boolean))].sort().join(',');
+  useEffect(() => {
+    if (!setCodes) return;
+    let cancelled = false;
+    fetch(`/api/sets?codes=${encodeURIComponent(setCodes)}`)
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => { if (!cancelled && data?.releases) setReleases(data.releases); })
+      .catch(() => { /* keep the stored order */ });
+    return () => { cancelled = true; };
+  }, [setCodes]);
+  // Newest release first; boxes from the same release by name; boxes with no known date last
+  const sortedBoxes = useMemo(() => [...playBoxes].sort((a, b) => {
+    const ra = releases[firstCode(a)] ?? '', rb = releases[firstCode(b)] ?? '';
+    return rb.localeCompare(ra) || a.name.trim().localeCompare(b.name.trim());
+  }), [playBoxes, releases]);
   const [newBox, setNewBox] = useState({ name: "", setCode: "", cost: "", marketPrice: "", type: "Play Booster Box", total: 30, imageUrl: "" });
   // Live set list from Scryfall (via /api/sets) — new sets show up here automatically.
   const [knownSets, setKnownSets] = useState<{ code: string; name: string; releasedAt: string; upcoming: boolean }[]>([]);
@@ -430,7 +449,7 @@ export default function PlayBoxPage() {
         )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
-            {playBoxes.map(box => {
+            {sortedBoxes.map(box => {
               const theme = typeTheme(box.type);
               const percentage = Math.round((box.remaining / box.total) * 100);
               // Two prices per box: what was paid (cost) and the current market price (marketPrice).
