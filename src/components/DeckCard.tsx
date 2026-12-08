@@ -63,7 +63,7 @@ export function DeckCard({ deck, onPodSelect, value }: { deck: Deck; onPodSelect
           </div>
 
           {deck.description && (
-            <p className="text-sm text-paper-600 dark:text-paper-300 line-clamp-2 -mt-0.5">{deck.description}</p>
+            <p title={deck.description} className="text-sm text-paper-600 dark:text-paper-300 line-clamp-5 -mt-0.5">{deck.description}</p>
           )}
 
           {deck.pods && deck.pods.length > 0 && (
