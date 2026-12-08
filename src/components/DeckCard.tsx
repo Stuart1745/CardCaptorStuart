@@ -19,7 +19,7 @@ export function DeckCard({ deck, onPodSelect, value }: { deck: Deck; onPodSelect
   return (
     <>
       <div className="flex flex-col bg-white dark:bg-paper-900 rounded-xl shadow-sm border border-paper-200 dark:border-paper-800 overflow-hidden hover:shadow-md transition-shadow">
-        <Link href={`/decks/${deck.id}`} className="aspect-[16/9] w-full relative overflow-hidden bg-paper-200 dark:bg-paper-800 group block">
+        <Link href={`/decks/${deck.id}`} className="aspect-[2/1] w-full relative overflow-hidden bg-paper-200 dark:bg-paper-800 group block">
           <img
             src={deck.thumbnail}
             alt={deck.name}
@@ -63,7 +63,7 @@ export function DeckCard({ deck, onPodSelect, value }: { deck: Deck; onPodSelect
           </div>
 
           {deck.description && (
-            <p title={deck.description} className="text-sm text-paper-600 dark:text-paper-300 line-clamp-5 -mt-0.5">{deck.description}</p>
+            <p className="text-sm text-paper-600 dark:text-paper-300 -mt-0.5">{deck.description}</p>
           )}
 
           {deck.pods && deck.pods.length > 0 && (
