@@ -285,7 +285,7 @@ export function DeckEditor({ deck, allPods = [], onClose, onSaved }: {
                 <div>
                   <label htmlFor="deck-bracket" className={labelCls}>Bracket</label>
                   <select id="deck-bracket" value={bracket} onChange={e => setBracket(e.target.value)} className={inputCls}>
-                    <option value="">Estimate (Commander Spellbook)</option>
+                    <option value="">Estimate from the cards</option>
                     {Object.entries(BRACKETS).map(([n, label]) => <option key={n} value={n}>{n}: {label}</option>)}
                   </select>
                 </div>

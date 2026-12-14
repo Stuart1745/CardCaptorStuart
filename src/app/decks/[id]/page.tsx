@@ -275,7 +275,7 @@ export default function DeckDetailsPage() {
                     <span title={bracket.detail} className={`sticker text-xs font-bold px-2 py-1 rounded-md ${bracket.estimated
                       ? "border border-dashed border-paper-400 text-paper-700 dark:text-paper-300"
                       : "bg-butter text-amber-950"}`}>
-                      {bracket.estimated ? `${bracket.label} (estimated)` : bracket.detail}
+                      {bracket.estimated ? `${bracket.label} (estimated)` : bracket.label}
                     </span>
                   )}
                   {deck.pods?.map(p => (
@@ -290,8 +290,8 @@ export default function DeckDetailsPage() {
               )}
               {bracket && !deck.bracket && deck.bracketEstimate ? (
                 <div className="text-xs text-paper-500 dark:text-paper-400 mt-2 space-y-0.5 max-w-prose">
-                  {bracketReasons(deck.bracketEstimate).map(r => <p key={r}>{r}</p>)}
-                  {bracketReasons(deck.bracketEstimate).length === 0 && <p>No Game Changers, two-card combos, extra turns or mass land denial.</p>}
+                  {bracketReasons(deck.bracketEstimate, gameChangers).map(r => <p key={r}>{r}</p>)}
+                  {bracketReasons(deck.bracketEstimate, gameChangers).length === 0 && <p>No Game Changers, two-card combos, extra turns or mass land denial.</p>}
                   <p>Checked with <a href="https://commanderspellbook.com" target="_blank" rel="noopener noreferrer" className="underline decoration-dotted underline-offset-2 hover:text-sakura-700 dark:hover:text-sakura-300">Commander Spellbook</a>.</p>
                 </div>
               ) : bracket && gameChangers.length > 0 && (

@@ -1,5 +1,6 @@
 // Deck Hub data model, decklist parsing and Scryfall lookups.
 import { autoRoles } from "./cardRoles";
+import { gameChangerCategory, isGameChanger, isStillBanned } from "./gameChangers";
 // Decks live in Firestore `decks/{id}` (public read, admin write — see firestore.rules).
 
 export type Board = "commander" | "main" | "sideboard";
@@ -13,7 +14,7 @@ export interface DeckCardEntry {
   cmc: number;
   image?: string;
   scryfallUri?: string;
-  /** On Wizards' Commander Game Changers list (from Scryfall) */
+  /** On Wizards' Commander Game Changers list when last saved (gameChangersIn reads the current list) */
   gameChanger?: boolean;
   /** Marked by the owner as one of the deck's key cards */
   key?: boolean;
@@ -278,7 +279,7 @@ export async function resolveDecklist(lines: ParsedLine[], coverName?: string): 
       cmc: card.cmc ?? 0,
       image: frontImage(card, "normal"),
       scryfallUri: card.scryfall_uri?.split("?")[0],
-      ...(card.game_changer ? { gameChanger: true } : {}),
+      ...(isGameChanger(card.name) ? { gameChanger: true } : {}),
       ...(line.key ? { key: true } : {}),
       ...(line.tags?.length ? { tags: line.tags } : {}),
       printing: card.id,
@@ -405,8 +406,20 @@ export function linkLabel(url?: string): string {
   }
 }
 
-// Commander Brackets (Wizards of the Coast, 2025). Names as Wizards uses them.
-export const BRACKETS: Record<number, string> = { 1: "Exhibition", 2: "Core", 3: "Upgraded", 4: "Optimized", 5: "cEDH" };
+// Commander Brackets, beta update of December 14, 2026 (Wizards of the Coast). Names as Wizards uses them.
+export const BRACKETS: Record<number, string> = { 1: "Exhibition", 2: "Battlecruiser", 3: "Clash", 4: "High-Power", 5: "Unlimited" };
+
+/** What each bracket expects, in Wizards' terms (Dec 14, 2026). */
+export const BRACKET_SUMMARY: Record<number, string> = {
+  1: "theme and fun first, about nine turns before anyone loses; no Game Changers, two-card combos, mass land denial or plans for more than one extra turn",
+  2: "longer, incremental games, about eight turns before anyone loses; no Game Changers, two-card combos, mass land denial or plans for more than one extra turn",
+  3: "more disruption, consistency and power, about seven turns; up to three Game Changers, none of them fast mana; no two-card combos, mass land denial or plans for more than one extra turn",
+  4: "explosive, well-tuned decks, about five turns; up to six Game Changers, up to three of them fast mana; combos and extra turns allowed; no mass land denial",
+  5: "the strongest decks you can build, cEDH included; no restrictions",
+};
+
+/** "Bracket 3 · Clash" */
+export const bracketLabel = (n: number) => `Bracket ${n} · ${BRACKETS[n]}`;
 
 /** The precon sticker's text: just the set when the deck already carries the product name
  *  ("Counter Blitz" + "Counter Blitz (FINAL FANTASY X)" -> "FINAL FANTASY X"). */
@@ -419,52 +432,64 @@ export function preconLabel(deck: Pick<Deck, "name" | "precon">): string {
 
 export const isCommanderDeck = (deck: Pick<Deck, "format">) => deck.format === "Commander" || deck.format === "Brawl";
 
+/** The deck's Game Changers, by Wizards' current list (not the flag stored when the deck was saved). */
 export const gameChangersIn = (cards: DeckCardEntry[]) =>
-  cards.filter(c => c.gameChanger && c.board !== "sideboard").map(c => c.name);
+  cards.filter(c => c.board !== "sideboard" && isGameChanger(c.name)).map(c => c.name);
+
+/**
+ * The lowest bracket a deck's cards allow under the December 14, 2026 rules. 1 or 2 is the
+ * builder's intent (theme first, or not), so a deck with nothing flagged comes back as 2.
+ * - 3 (Clash): one to three Game Changers, none of them Permanent Fast Mana.
+ * - 4 (High-Power): four to six Game Changers, any fast mana Game Changer (up to three),
+ *   a two-card combo, or more than one extra-turn card.
+ * - 5 (Unlimited): more than six Game Changers, more than three fast mana, or mass land denial.
+ */
+export function bracketFloor(gameChangers: string[], est?: Pick<BracketEstimate, "combos" | "extraTurns" | "massLandDenial">): number {
+  const fast = gameChangers.filter(n => gameChangerCategory(n) === "Permanent Fast Mana").length;
+  const twoCard = (est?.combos ?? []).some(c => c.twoCard);
+  const extraTurns = est?.extraTurns.length ?? 0;
+  if (gameChangers.length > 6 || fast > 3 || (est?.massLandDenial.length ?? 0) > 0) return 5;
+  if (gameChangers.length > 3 || fast > 0 || twoCard || extraTurns > 1) return 4;
+  return gameChangers.length > 0 ? 3 : 2;
+}
 
 /**
  * The bracket to show for a Commander deck, best evidence first:
- * 1. set by hand (or imported from Archidekt);
- * 2. Commander Spellbook's estimate (Game Changers, mass land denial, extra turns, combos),
- *    mapped to Wizards' brackets: Ruthless 4, Spicy/Powerful 3, Oddball/Core 2, and a deck
- *    with nothing flagged is 2 if it is a precon (a store-bought deck is not a deliberately
- *    weak Exhibition deck), else "1-2";
- * 3. Game Changers alone: none = 1-2 (2 for a precon), one to three = 3, four or more = 4.
+ * 1. set by hand (or imported), as the owner intends it;
+ * 2. estimated from the cards under the December 14, 2026 rules (bracketFloor): Game Changers
+ *    by Wizards' current list, plus Commander Spellbook's two-card combos, extra turns and
+ *    mass land denial when the deck has been checked.
  */
 export function deckBracket(deck: Deck): { value: number; label: string; estimated: boolean; detail: string } | null {
   if (!isCommanderDeck(deck)) return null;
   if (deck.bracket && BRACKETS[deck.bracket]) {
-    return { value: deck.bracket, label: `Bracket ${deck.bracket}`, estimated: false, detail: `Bracket ${deck.bracket}: ${BRACKETS[deck.bracket]}` };
+    return { value: deck.bracket, label: bracketLabel(deck.bracket), estimated: false, detail: `${bracketLabel(deck.bracket)}: ${BRACKET_SUMMARY[deck.bracket]}.` };
   }
   const est = deck.bracketEstimate;
-  if (est) {
-    const reasons = bracketReasons(est);
-    const why = reasons.length ? reasons.join("; ") : "No Game Changers, combos, extra turns or mass land denial found";
-    const src = "Estimated with Commander Spellbook";
-    switch (est.tag) {
-      case "B": return { value: 4, label: "Banned card", estimated: true, detail: `${src}. It has a card banned in Commander: ${est.banned.join(", ")}.` };
-      case "R": return { value: 4, label: "Bracket 4", estimated: true, detail: `${src}: ${why}.` };
-      case "S": return { value: 3, label: "Bracket 3", estimated: true, detail: `${src}: ${why}. Could be 4 if the combo is the plan.` };
-      case "P": return { value: 3, label: "Bracket 3", estimated: true, detail: `${src}: ${why}.` };
-      case "O": return { value: 2, label: "Bracket 2", estimated: true, detail: `${src}: ${why}. Could be 3.` };
-      case "C": return { value: 2, label: "Bracket 2", estimated: true, detail: `${src}: ${why}.` };
-      default: return deck.precon
-        ? { value: 2, label: "Bracket 2", estimated: true, detail: `${src}: ${why}. Precons land in Core (2) unless something pushes them up.` }
-        : { value: 2, label: "Bracket 1-2", estimated: true, detail: `${src}: ${why}. 1 if it is built to be casual, else 2.` };
-    }
+  if (!est && !deck.cards?.length) return null;
+  // The current list wins over whatever was flagged when the deck was checked
+  const gameChangers = deck.cards?.length ? gameChangersIn(deck.cards) : (est?.gameChangers ?? []).filter(isGameChanger);
+  const banned = (est?.banned ?? []).filter(isStillBanned);
+  if (banned.length) {
+    return { value: 5, label: "Banned card", estimated: true, detail: `It has a card banned in Commander: ${banned.join(", ")}.` };
   }
-  if (!deck.cards?.length) return null;
-  const gc = gameChangersIn(deck.cards).length;
-  const value = gc >= 4 ? 4 : gc >= 1 ? 3 : 2;
-  const label = gc === 0 && !deck.precon ? "Bracket 1-2" : `Bracket ${value}`;
-  const count = gc === 1 ? "1 Game Changer" : `${gc} Game Changers`;
-  return { value, label, estimated: true, detail: `Estimated from ${count}. Set the bracket on the deck to override.` };
+  const value = bracketFloor(gameChangers, est);
+  const reasons = bracketReasons(est ?? { combos: [], extraTurns: [], massLandDenial: [] }, gameChangers);
+  const why = reasons.length ? reasons.join("; ") : "No Game Changers, two-card combos, extra turns or mass land denial found";
+  const src = est ? "Estimated from the cards (combos checked with Commander Spellbook)" : "Estimated from the Game Changers alone";
+  const more = value === 2
+    ? (deck.precon ? " Precons are Battlecruiser unless something pushes them up." : " 1 (Exhibition) if it is built for theme over power; 3 if it plays with that much disruption and power.")
+    : value === 3 ? " Could be 4 if it plays like a High-Power deck." : "";
+  return { value, label: bracketLabel(value), estimated: true, detail: `${src}: ${why}.${more} Set the bracket on the deck to override.` };
 }
 
-/** What pushed a deck's bracket up, as short phrases. */
-export function bracketReasons(est: BracketEstimate): string[] {
+/** What pushed a deck's bracket up, as short phrases. gameChangers defaults to the ones in the estimate. */
+export function bracketReasons(est: Pick<BracketEstimate, "combos" | "extraTurns" | "massLandDenial"> & { gameChangers?: string[] }, gameChangers = est.gameChangers ?? []): string[] {
   const out: string[] = [];
-  if (est.gameChangers.length) out.push(`Game Changer${est.gameChangers.length === 1 ? "" : "s"}: ${est.gameChangers.join(", ")}`);
+  if (gameChangers.length) {
+    const fast = gameChangers.filter(n => gameChangerCategory(n) === "Permanent Fast Mana");
+    out.push(`Game Changer${gameChangers.length === 1 ? "" : "s"} (${gameChangers.length}): ${gameChangers.join(", ")}` + (fast.length ? `, fast mana: ${fast.join(", ")}` : ""));
+  }
   const two = est.combos.filter(c => c.twoCard);
   if (two.length) out.push(`Two-card combo${two.length === 1 ? "" : "s"}: ${two.map(c => c.cards.join(" + ")).join("; ")}`);
   if (est.extraTurns.length) out.push(`Extra turns: ${est.extraTurns.join(", ")}`);

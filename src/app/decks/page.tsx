@@ -10,7 +10,7 @@ import { DeckEditor } from "@/components/DeckEditor";
 import { useAuth } from "@/components/AuthProvider";
 import { db } from "@/lib/firebase";
 import { isAdminUser } from "@/lib/admin";
-import { BRACKETS, DEFAULT_DECKS, type Deck, deckBracket } from "@/lib/decks";
+import { BRACKETS, BRACKET_SUMMARY, DEFAULT_DECKS, type Deck, deckBracket } from "@/lib/decks";
 
 /** Hub filters: everything, the automatic groups (precon or not, bracket) and the pods. */
 type Filter = "all" | "precon" | "own" | `bracket:${number}` | `pod:${string}`;
@@ -123,7 +123,7 @@ export default function DecksPage() {
           {brackets.length > 0 && (
             <div className="flex flex-wrap items-center gap-2">
               <span className={rowLabel}><Shield className="w-4 h-4" aria-hidden /> Brackets:</span>
-              {brackets.map(n => chip(`bracket:${n}`, `Bracket ${n}`, BRACKETS[n]))}
+              {brackets.map(n => chip(`bracket:${n}`, `Bracket ${n} · ${BRACKETS[n]}`, BRACKET_SUMMARY[n]))}
             </div>
           )}
           {allPods.length > 0 && (

@@ -1,10 +1,12 @@
 import { NextResponse } from 'next/server';
 import type { BracketEstimate } from '@/lib/decks';
+import { isGameChanger, isStillBanned } from '@/lib/gameChangers';
 
 // Estimate a Commander deck's bracket with Commander Spellbook's open estimator
 // (https://commanderspellbook.com), which flags Game Changers, mass land denial, extra turns
 // and known combos against Wizards' bracket criteria. Called server-side because Spellbook's
-// API does not allow browser calls from other sites.
+// API does not allow browser calls from other sites. Game Changers come from Wizards' current
+// list (lib/gameChangers), not Spellbook's, so a list update shows here the day it happens.
 
 const UA = 'CardcaptorStuart/1.0 (+https://ccs.stuartrampy.me)';
 const TAGS = new Set(['E', 'C', 'O', 'P', 'S', 'R', 'B']);
@@ -54,10 +56,10 @@ export async function POST(request: Request) {
   const names = (pick: (c: SpellbookCard) => boolean | undefined) => cards.filter(pick).map(c => c.card.name);
   const estimate: BracketEstimate = {
     tag: r.bracketTag as BracketEstimate['tag'],
-    gameChangers: names(c => c.gameChanger),
+    gameChangers: [...new Set([...commanders, ...main].map(c => c.card).filter(isGameChanger))],
     massLandDenial: names(c => c.massLandDenial),
     extraTurns: names(c => c.extraTurn),
-    banned: names(c => c.banned),
+    banned: names(c => c.banned).filter(isStillBanned),
     combos: (r.combos ?? [])
       .filter(v => v.relevant)
       .map(v => ({
