@@ -44,7 +44,7 @@ export function bracketCards(deck: Deck): BracketCard[] {
     c.gameChanger ||= gameChanger;
     found.set(name, c);
   };
-  for (const n of gameChangersIn(deck.cards ?? [])) add(n, `Game Changer (${gameChangerCategory(n)})`, true);
+  for (const n of gameChangersIn(deck.cards ?? [])) add(n, `Game Changer: ${gameChangerCategory(n)}`, true);
   for (const combo of est.combos.filter(c => c.twoCard)) {
     for (const n of combo.cards) {
       const partner = combo.cards.filter(p => p !== n).join(" + ");
