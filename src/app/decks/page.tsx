@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { collection, doc, getDocs, writeBatch } from "firebase/firestore";
@@ -124,6 +125,7 @@ export default function DecksPage() {
             <div className="flex flex-wrap items-center gap-2">
               <span className={rowLabel}><Shield className="w-4 h-4" aria-hidden /> Brackets:</span>
               {brackets.map(n => chip(`bracket:${n}`, `Bracket ${n} · ${BRACKETS[n]}`, BRACKET_SUMMARY[n]))}
+              <Link href="/brackets" className="text-sm font-semibold text-sakura-700 dark:text-sakura-300 hover:underline underline-offset-2">What the brackets mean</Link>
             </div>
           )}
           {allPods.length > 0 && (

@@ -10,9 +10,10 @@ import { DeckEditor } from "@/components/DeckEditor";
 import { useAuth } from "@/components/AuthProvider";
 import { db } from "@/lib/firebase";
 import { isAdminUser } from "@/lib/admin";
-import { DEFAULT_DECKS, type Deck, type DeckCardEntry, deckSize, groupDeck, linkLabel, deckBracket, gameChangersIn, preconLabel, bracketReasons, groupDeckByRole, hasRoles } from "@/lib/decks";
+import { DEFAULT_DECKS, type Deck, type DeckCardEntry, deckSize, groupDeck, linkLabel, deckBracket, preconLabel, groupDeckByRole, hasRoles } from "@/lib/decks";
 import { ManaIcon } from "@/components/ManaIcon";
 import { FloatingPreview } from "@/components/FloatingPreview";
+import { BracketPanel } from "@/components/BracketPanel";
 import { RichText, linkCls } from "@/components/RichText";
 import { deckValues, formatPrice, valueKey, type DeckValue } from "@/lib/cardPrices";
 
@@ -157,7 +158,6 @@ export default function DeckDetailsPage() {
   for (const c of (deck.cards ?? []).filter(c => c.board === "main" && !c.type.includes("Land"))) curve[Math.min(7, Math.floor(c.cmc))] += c.qty;
   const total = deckSize(deck.cards ?? []);
   const bracket = deckBracket(deck);
-  const gameChangers = gameChangersIn(deck.cards ?? []);
   const keyCards = (deck.cards ?? []).filter(c => c.key);
   // Card names in the description, guide and primer link to the card (with a hover image).
   const byName = new Map<string, DeckCardEntry>();
@@ -288,17 +288,6 @@ export default function DeckDetailsPage() {
                   <RichText text={deck.description} cardLink={cardLink} autoLink={autoLink} />
                 </div>
               )}
-              {bracket && !deck.bracket && deck.bracketEstimate ? (
-                <div className="text-xs text-paper-500 dark:text-paper-400 mt-2 space-y-0.5 max-w-prose">
-                  {bracketReasons(deck.bracketEstimate, gameChangers).map(r => <p key={r}>{r}</p>)}
-                  {bracketReasons(deck.bracketEstimate, gameChangers).length === 0 && <p>No Game Changers, two-card combos, extra turns or mass land denial.</p>}
-                  <p>Checked with <a href="https://commanderspellbook.com" target="_blank" rel="noopener noreferrer" className="underline decoration-dotted underline-offset-2 hover:text-sakura-700 dark:hover:text-sakura-300">Commander Spellbook</a>.</p>
-                </div>
-              ) : bracket && gameChangers.length > 0 && (
-                <p className="text-xs text-paper-500 dark:text-paper-400 mt-2">
-                  Game Changers ({gameChangers.length}): {gameChangers.join(", ")}
-                </p>
-              )}
             </div>
           </div>
           <div className="flex flex-wrap gap-3">
@@ -326,6 +315,8 @@ export default function DeckDetailsPage() {
             )}
           </div>
         </div>
+
+        {bracket && <BracketPanel deck={deck} cardLink={cardLink} />}
 
         {(hasGuide || hasPrimer || glance.length > 0) && (
           <div className="grid gap-6 mb-8 lg:grid-cols-[minmax(0,1fr)_17rem] items-start">
