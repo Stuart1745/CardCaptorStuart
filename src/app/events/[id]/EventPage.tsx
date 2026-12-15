@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { CalendarPlus, ChevronLeft, X } from "lucide-react";
 import { useEventsApi } from "@/components/useEventsApi";
+import { ContentWarnings } from "@/components/ContentWarnings";
 import { neutralBtn } from "@/components/formStyles";
 import { companionUrl, dollars, eventDay, eventTime, isOver, spotsLine, type EventView } from "@/lib/events";
 import { HostPanel, InvitePanel } from "./HostPanel";
@@ -82,6 +83,7 @@ export function EventPage({ initial }: { initial: EventView }) {
               <dd className={`${value} tabular-nums`}>{spotsLine(event)}</dd>
             </dl>
             {event.notes && <p className="mt-4 pt-4 border-t border-paper-200 dark:border-paper-800 whitespace-pre-line break-words max-w-prose text-paper-800 dark:text-paper-200">{event.notes}</p>}
+            {event.box && <ContentWarnings kind="box" id={event.box.id} className="mt-4 pt-3 border-t border-paper-200 dark:border-paper-800" />}
             {!event.cancelled && !over && <a href={`/events/${event.id}/calendar`} className={`${neutralBtn} mt-5`}><CalendarPlus className="w-4 h-4" aria-hidden /> Add to calendar</a>}
           </section>
 

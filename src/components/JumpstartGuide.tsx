@@ -20,15 +20,6 @@ export interface JumpstartData {
   glossary: Record<string, string>; cards: Record<string, JCard>; themes: JTheme[];
 }
 
-/** Which guide (if any) a box gets: Foundations Jumpstart, or the Foundations Beginner Box. */
-export function jumpstartProduct(type?: string, setCode?: string): string | null {
-  const t = (type ?? "").toLowerCase();
-  const set = (setCode ?? "").split(",")[0].trim().toUpperCase();
-  if (t.includes("beginner") && set === "FDN") return "fdn-beginner";
-  if ((t.includes("jumpstart") || t.includes("cube")) && set === "J25") return "j25";
-  return null;
-}
-
 const image = (id: string, size: "normal" | "large" = "normal") => `https://cards.scryfall.io/${size}/front/${id[0]}/${id[1]}/${id}.jpg`;
 const scryfall = (name: string) => `https://scryfall.com/search?q=${encodeURIComponent(`!"${name}"`)}`;
 const COLOR_NAMES: Record<string, string> = { W: "White", U: "Blue", B: "Black", R: "Red", G: "Green" };

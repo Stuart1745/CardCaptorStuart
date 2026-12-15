@@ -45,3 +45,12 @@ export function newBoxData(b: { name: string; setCode: string; type: string; tot
     imageUrl: b.imageUrl,
   };
 }
+
+/** Which guide (if any) a box gets: Foundations Jumpstart, or the Foundations Beginner Box. */
+export function jumpstartProduct(type?: string, setCode?: string): string | null {
+  const t = (type ?? "").toLowerCase();
+  const set = (setCode ?? "").split(",")[0].trim().toUpperCase();
+  if (t.includes("beginner") && set === "FDN") return "fdn-beginner";
+  if ((t.includes("jumpstart") || t.includes("cube")) && set === "J25") return "j25";
+  return null;
+}

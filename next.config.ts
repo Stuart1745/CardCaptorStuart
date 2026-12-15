@@ -63,6 +63,7 @@ const nextConfig: NextConfig = {
   // request time; make sure they ship with the server bundle.
   outputFileTracingIncludes: {
     '/api/archetypes': ['./data/limited-stats/**/*.json', './data/pack-contents/**/*.json'],
+    '/api/content-notes': ['./data/content-notes.json', './public/data/jumpstart/*.json'],
   },
 };
 

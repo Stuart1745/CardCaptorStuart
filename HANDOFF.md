@@ -165,6 +165,15 @@ To add guide text for a set by hand: read the Wizards prerelease guide and add t
 
 ---
 
+### Content warnings (Scryfall art tags)
+
+Play box pages, deck pages and events with a box show a closed "Content warnings" line (`components/ContentWarnings.tsx`): topics, then card names. Never card pictures or hover previews, since the picture is what people want to avoid.
+
+- `data/content-topics.json` holds the topics (each a Scryfall search, mostly its volunteers' `art:` tags) and `hide`, art checked by eye that doesn't show the topic. When unsure, leave the warning in. Check at full size: many tagged spiders and snakes are small.
+- `scripts/build_content_notes.py` turns it into `data/content-notes.json`. Run it after changing topics; the weekly stats job runs it too. `--raw FILE` also lists every match with its art, for checking.
+- `GET /api/content-notes?box=ID` or `?deck=ID` (`lib/server/contentNotes.ts`). A box gets everything its packs can hold, bonus sheets and Special Guests included; a Jumpstart or Beginner box its own card list; a deck its exact printings. A set outside `data/pack-contents` says it hasn't been checked.
+- Test: `npm run build && npm run test:content-notes`.
+
 ## Pre-Push Hook
 
 Every push runs: **typecheck → lint (warnings only) → build**. This blocks on any TypeScript or build error. Lint warnings are allowed (there are ~31 pre-existing warnings, mostly `<img>` tags and `any` types).

@@ -10,8 +10,9 @@ import { doc, getDoc, updateDoc } from "firebase/firestore";
 import { ManaIcon } from "@/components/ManaIcon";
 import { Sparkle } from "@/components/Sparkle";
 import { FloatingPreview } from "@/components/FloatingPreview";
-import { isReusableBox } from "@/lib/boxTypes";
-import { JumpstartGuide, jumpstartProduct } from "@/components/JumpstartGuide";
+import { isReusableBox, jumpstartProduct } from "@/lib/boxTypes";
+import { JumpstartGuide } from "@/components/JumpstartGuide";
+import { ContentWarnings } from "@/components/ContentWarnings";
 import { BoxEvPanel } from "@/components/BoxEvPanel";
 import { ArrowLeft, Package, Loader2, AlertCircle, BookOpen, Map as MapIcon, Star, Zap, Share2, Check, Settings, X, Image as ImageIcon } from "lucide-react";
 
@@ -1009,6 +1010,8 @@ export default function PlayboxDetailsPage() {
             )}
           </div>
         )}
+
+        {boxInfo.total > 0 && boxInfo.setCode && <ContentWarnings kind="box" id={id} className="mb-8" />}
 
         {user && boxInfo.total > 0 && !isReusableBox(boxInfo.type) && boxInfo.setCode && (
           // Expected value is for signed-in visitors (total > 0 = the box has loaded); what was

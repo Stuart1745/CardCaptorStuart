@@ -14,6 +14,7 @@ import { DEFAULT_DECKS, type Deck, type DeckCardEntry, deckSize, groupDeck, link
 import { ManaIcon } from "@/components/ManaIcon";
 import { FloatingPreview } from "@/components/FloatingPreview";
 import { BracketPanel } from "@/components/BracketPanel";
+import { ContentWarnings } from "@/components/ContentWarnings";
 import { RichText, linkCls } from "@/components/RichText";
 import { deckValues, formatPrice, valueKey, type DeckValue } from "@/lib/cardPrices";
 
@@ -315,6 +316,8 @@ export default function DeckDetailsPage() {
             )}
           </div>
         </div>
+
+        <ContentWarnings kind="deck" id={deck.id} version={deck.updatedAt} className="mb-6" />
 
         {bracket && <BracketPanel deck={deck} cardLink={cardLink} />}
 

@@ -1,7 +1,8 @@
 name: Refresh limited stats and pack contents
 
 # Rebuilds data/limited-stats/ from 17Lands' public datasets (CC BY 4.0) and
-# data/pack-contents/ from MTGJSON booster configs.
+# data/pack-contents/ from MTGJSON booster configs, and data/content-notes.json from
+# Scryfall's art tags.
 # Incremental: only sets whose 17Lands file changed are rebuilt, and new sets are picked up
 # automatically once 17Lands publishes them (~2 weeks after release). A commit to main
 # redeploys the app through Firebase App Hosting.
@@ -57,6 +58,11 @@ jobs:
           if [ "$FORCE" = "true" ]; then args="$args --force"; fi
           python -I scripts/build_pack_contents.py $args
 
+      - name: Build content warnings (Scryfall)
+        # After the pack contents, which say which sets to cover
+        if: ${{ !cancelled() }}
+        run: python -I scripts/build_content_notes.py
+
       - name: Commit changes
         # Keep the sets that built even if another set failed (the build step still
         # shows red so failures stay visible).
@@ -68,6 +74,6 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/limited-stats data/pack-contents
-          git commit -m "chore: refresh limited stats and pack contents"
+          git add data/limited-stats data/pack-contents data/content-notes.json
+          git commit -m "chore: refresh limited stats, pack contents and content warnings"
           git push

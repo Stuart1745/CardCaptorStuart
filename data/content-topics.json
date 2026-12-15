@@ -1,0 +1,58 @@
+{
+  "about": "What the content warnings look for. 'query' is a Scryfall search; its art: tags are added by volunteers. 'hide' lists art that was checked by eye and doesn't show the topic (illustration ID: card name). After a change, run: python scripts/build_content_notes.py",
+  "topics": [
+    { "id": "self-harm", "label": "Suicide or self-harm", "query": "ft:suicid or name:suicid or o:suicid or art:suicide or art:self-harm" },
+    { "id": "hanging", "label": "Hanging", "query": "art:noose" },
+    { "id": "torture", "label": "Torture or execution", "query": "art:torture or art:execution or art:guillotine" },
+    { "id": "gore", "label": "Gore", "query": "art:gore or art:dismemberment or art:severed-head or art:severed-hand" },
+    { "id": "body-horror", "label": "Body horror", "query": "art:body-horror" },
+    { "id": "blood", "label": "Blood", "query": "art:blood" },
+    { "id": "bodies", "label": "Dead bodies", "query": "art:corpse" },
+    { "id": "grief", "label": "Grief and funerals", "query": "art:grief or art:funeral or art:crying or art:coffin or art:buried-alive" },
+    { "id": "distress", "label": "Mental distress", "query": "art:insanity or art:madness" },
+    { "id": "slavery", "label": "Slavery", "query": "art:slave" },
+    { "id": "spiders", "label": "Spiders", "query": "art:spider or t:spider" },
+    { "id": "bugs", "label": "Bugs and swarms", "query": "t:insect or art:cockroach or art:centipede or art:maggot or art:leech or art:wasp or (art:insect art:swarm)" },
+    { "id": "snakes", "label": "Snakes", "query": "art:snake or t:snake" },
+    { "id": "rats", "label": "Rats", "query": "art:rat or t:rat" },
+    { "id": "clowns", "label": "Clowns", "query": "art:clown or t:clown" },
+    { "id": "dolls", "label": "Creepy dolls", "query": "art:doll" },
+    { "id": "holes", "label": "Clustered holes", "query": "art:trypophobia" },
+    { "id": "needles", "label": "Needles or surgery", "query": "art:needle or art:syringe or art:surgery" },
+    { "id": "drowning", "label": "Drowning", "query": "art:drowning" },
+    { "id": "falling", "label": "Falling from heights", "query": "art:falling" },
+    { "id": "guns", "label": "Guns", "query": "art:gun" },
+    { "id": "nudity", "label": "Nudity", "query": "art:nudity" },
+    { "id": "alcohol", "label": "Alcohol", "query": "art:alcohol" }
+  ],
+  "hide": {
+    "gore": {
+      "51cb6e43-de6b-432d-8018-2b08ba572b8e": "Dee Kay, Finder of the Lost",
+      "605ed253-5d0c-47fa-b462-1940fc326c81": "Phone a Friend",
+      "83b0cc99-5a03-46f2-9eb8-2346ef7581c2": "Zul Ashur, Lich Lord",
+      "92c11ae8-6501-4b39-8539-f95570216efb": "Jace's Machinations",
+      "5e4dee59-703b-4abe-9405-db9ee1e16835": "Rockfall Vale"
+    },
+    "grief": {
+      "9e98b0f2-8176-42c9-823f-b8f88295e5e6": "Unlucky Cabbage Merchant"
+    },
+    "holes": {
+      "a1c1bc6a-cc22-4509-9a53-6fea6ecd4378": "Plains"
+    },
+    "needles": {
+      "3353036b-dd51-4365-ba48-d454332afe4c": "Dundoolin Weaver"
+    },
+    "falling": {
+      "1339de69-bb3d-4925-a3c3-fd44da310958": "Colossal Dreadmaw",
+      "664bc8eb-63f6-472a-9d82-ad7362dcbf8b": "Galadhrim Ambush"
+    },
+    "guns": {
+      "96794d17-e36e-429b-845f-5973b2e6d671": "Kellan, Planar Trailblazer",
+      "f8e5cf69-292b-4361-8ff2-b12689d956f6": "Kellan, Planar Trailblazer",
+      "c03e2912-6310-46a6-9cf7-fa132a1b58fc": "Lightning Greaves"
+    },
+    "nudity": {
+      "ed0d150c-0ebf-461e-a840-487a2d200a66": "Snap"
+    }
+  }
+}
