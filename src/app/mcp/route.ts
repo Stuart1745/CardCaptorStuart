@@ -8,9 +8,10 @@ import { createServer } from "@/lib/server/mcp";
 // Card lookups and bracket checks wait on Scryfall and Commander Spellbook
 export const maxDuration = 120;
 
+// No requiredScopes: apps ask for exactly what the 401 names, and would never be offered editing.
+// Every token can read; createServer gives the changing tools only to tokens that can write.
 const gate = requireBearerAuth({
   verifier: { verifyAccessToken },
-  requiredScopes: ["read"],
   expectedResource: new URL(MCP_URL),
   resourceMetadataUrl: RESOURCE_METADATA_URL,
 });

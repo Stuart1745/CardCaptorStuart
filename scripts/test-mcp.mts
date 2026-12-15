@@ -73,6 +73,7 @@ try {
   const bare = await post("/mcp", { jsonrpc: "2.0", id: 1, method: "tools/list" });
   ok("no token is refused", bare.status === 401);
   ok("401 says where to sign in", bare.headers.get("www-authenticate")?.includes(`resource_metadata="${SITE}/.well-known/oauth-protected-resource/mcp"`), bare.headers.get("www-authenticate") ?? "");
+  ok("401 doesn't narrow what apps ask for", !/scope=/.test(bare.headers.get("www-authenticate") ?? ""));
   for (const p of ["", "/mcp"]) {
     const r = await (await fetch(`${SITE}/.well-known/oauth-protected-resource${p}`)).json() as Record<string, unknown>;
     ok(`resource metadata${p}`, r.resource === `${SITE}/mcp`);
