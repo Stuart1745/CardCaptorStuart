@@ -65,6 +65,7 @@ playBoxes/{boxId}             — box metadata (name, setCode, cost, marketPrice
                                 Default boxes "2"–"6" are seeded on the first ADMIN visit.
 decks/{deckId}                — Deck Hub decks (name, format, commander, thumbnail, link, colors,
                                 cards[], decklistText). Original 5 decks seeded on the first admin visit.
+events/{id}                   — play nights: details, Companion code and signups[] (closed to browsers; see Events)
 users/{uid}/receiptQueue/{id} — receipt inbox items (status: Draft/Approved/Rejected)
 users/{uid}/cards/{id}        — approved collection items
 ```
@@ -86,6 +87,21 @@ users/{uid}/cards/{id}        — approved collection items
 - **No secrets to manage:** tokens are random and only their SHA-256 hashes are stored. The server reaches Firestore as the App Hosting service account, which skips `firestore.rules`, so every route checks the caller itself.
 - **Collections (closed to browsers):** `mcpGrants`, `mcpTokens`, `mcpCodes` (a TTL policy on `expiresAt` clears out old tokens and codes), and `decks/{id}/history` (the last 30 versions, for `restore_deck`).
 - **Test:** `npm run build && npm run test:mcp` runs sign-in and every tool against a stand-in database. Add `-- --show` to read the answers.
+
+---
+
+## Events
+
+Play nights friends sign up for: `/events` (the list) and `/events/{id}` (one event). The host is whoever is in `ADMIN_EMAILS`.
+
+- **Invite only:** an event is found by its link. `/events` lists every event for the host, and for anyone else only the ones they signed up for on that device.
+- **No account for friends:** signing up leaves a random key in the `ccs_guest` cookie (HttpOnly), and the event holds its SHA-256 hash. That's what lets someone pay, or drop out, later. On another device, the host changes it for them.
+- **Who sees what** is decided in `viewEvent` (`src/lib/server/events.ts`): the address and Companion code need a spot; names and the Venmo name need a sign-up; payment is between that person and the host. `firestore.rules` keeps browsers out of the `events` collection, so everything goes through `/api/events`.
+- **Waitlist:** the first `capacity` names have a spot, in sign-up order. Saves are conditional on the version read, so two people can't take the last one.
+- **Venmo:** a link with the name, amount and note filled in (`venmoUrl`). Venmo tells the site nothing, so the friend says they paid and the host marks it received.
+- **Companion:** Wizards has no API, and its terms don't allow automated access, so the host makes the tournament in the app and pastes the event code. The join button is Wizards' own address (`/products/companion-app?shortCode=`), which its app is registered to open.
+- **Suggested price:** `seatCost` in `lib/boxTypes.ts`, shared with the MCP server's draft cost.
+- **Test:** `npm run build && npm run test:events`.
 
 ---
 

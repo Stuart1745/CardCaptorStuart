@@ -2,7 +2,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import type { BoxEv } from "@/lib/boxEv";
-import { DRAFT_PACKS, SEALED_PACKS, isReusableBox, newBoxData } from "@/lib/boxTypes";
+import { DRAFT_PACKS, SEALED_PACKS, isReusableBox, newBoxData, seatCost } from "@/lib/boxTypes";
 import type { MarketPrice } from "@/app/api/market-price/route";
 import { commit, getDoc, listDocs } from "../firestore";
 import { SITE } from "../oauth";
@@ -30,11 +30,9 @@ const releaseDates = (codes: string[]) => siteApi<{ releases: Record<string, str
 const evLine = (ev: BoxEv, total: number) =>
   `EV ${money(ev.perPack)} a pack, ${money(ev.perPack * DRAFT_PACKS)} for ${DRAFT_PACKS} (draft), ${money(ev.perPack * SEALED_PACKS)} for ${SEALED_PACKS} (sealed), ${money(ev.perPack * total)} for a full box`;
 
-/** What a seat in a draft costs: the higher of what its packs cost and their EV, to the nearest $5. */
 function draftSeat(b: Box, ev: BoxEv | null): string[] {
-  const paid = (Number(b.cost) || 0) / b.total * DRAFT_PACKS, worth = (ev?.perPack ?? 0) * DRAFT_PACKS;
-  if (isReusableBox(b.type) || !(paid || worth)) return [];
-  return [`  Draft cost per person $${Math.round(Math.max(paid, worth) / 5) * 5} (higher of paid ${money(paid)} and EV ${money(worth)}, to the nearest $5)`];
+  const seat = seatCost(b, ev?.perPack);
+  return seat ? [`  Draft cost per person $${seat.cost} (higher of paid ${money(seat.paid)} and EV ${money(seat.worth)}, to the nearest $5)`] : [];
 }
 
 const boxRef = z.string().min(1).max(100).describe("Box ID from list_play_boxes, or its exact name");

@@ -9,6 +9,7 @@
     "lint": "eslint src",
     "typecheck": "tsc --noEmit",
     "test:mcp": "tsx scripts/test-mcp.mts",
+    "test:events": "tsx scripts/test-events.mts",
     "validate": "npm run typecheck && npm run lint && npm run build"
   },
   "dependencies": {

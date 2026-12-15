@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { ThemeToggle } from "./ThemeToggle";
 import { LoginButton } from "./LoginButton";
 import { useAuth } from "./AuthProvider";
-import { Layers, Box, Package, Plug } from "lucide-react";
+import { Layers, Box, CalendarDays, Package, Plug } from "lucide-react";
 import { isAdminUser } from "@/lib/admin";
 
 export function Navigation() {
@@ -17,6 +17,7 @@ export function Navigation() {
   const links = [
     { href: "/play-box", label: "Play Box", icon: Package, requiresAdmin: false },
     { href: "/decks", label: "Decks", icon: Layers, requiresAdmin: false },
+    { href: "/events", label: "Events", icon: CalendarDays, requiresAdmin: false },
     { href: "/collection", label: "Collection", icon: Box, requiresAdmin: true },
     { href: "/connect", label: "Connect", icon: Plug, requiresAdmin: true },
   ].filter(link => !link.requiresAdmin || isAdmin);
@@ -45,7 +46,7 @@ export function Navigation() {
                       : "text-paper-600 dark:text-paper-300 hover:bg-paper-100 dark:hover:bg-paper-900 hover:text-paper-900 dark:hover:text-paper-50"
                   }`}
                 >
-                  {/* Four links only fit a phone without their icons */}
+                  {/* More than three links only fit a phone without their icons */}
                   <Icon className={`w-4 h-4 ${links.length > 3 ? "hidden sm:block" : ""}`} />
                   {link.label}
                 </Link>

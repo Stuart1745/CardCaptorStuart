@@ -13,6 +13,16 @@ export const isReusableBox = (type?: string) => /cube|jumpstart|beginner/i.test(
 export const DRAFT_PACKS = 3;
 export const SEALED_PACKS = 6;
 
+/**
+ * What a seat costs: the higher of what its packs cost and their EV, to the nearest $5.
+ * Null for boxes that are played and shuffled back in, or with nothing to go on.
+ */
+export function seatCost(b: { type: string; total: number; cost?: string | number }, evPerPack: number | null | undefined, packs = DRAFT_PACKS) {
+  const paid = (Number(b.cost) || 0) / b.total * packs, worth = (evPerPack ?? 0) * packs;
+  if (isReusableBox(b.type) || !(paid || worth)) return null;
+  return { paid, worth, cost: Math.round(Math.max(paid, worth) / 5) * 5 };
+}
+
 export const isJumpstartStyle = (type: string) => /jumpstart|beginner/i.test(type);
 
 /** Play Boosters replaced Draft Boosters in 2024; both are made for drafting. */

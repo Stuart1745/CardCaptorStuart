@@ -45,6 +45,18 @@ export default function PrivacyPage() {
         States. The site does not sell, rent or share your information with anyone, and does not use it for advertising.
       </p>
 
+      <h2>Signing up for an event</h2>
+      <p>
+        You don&apos;t need an account to sign up for an event. The site keeps the name you type, when you signed up and, if the
+        event has a price, whether you&apos;ve paid. The host and everyone else who signed up can see your name; only you and the
+        host can see your payment status. One cookie, kept for up to a year, lets this device change or cancel your sign-up. Your
+        sign-up is deleted when you cancel it or the host deletes the event.
+      </p>
+      <p>
+        Payments happen in Venmo and event pairings in Wizards&apos; Companion app, under their own policies. The site only links to
+        them: it never sees your Venmo account or your Wizards account.
+      </p>
+
       <h2>Connected AI apps</h2>
       <p>
         The site owner can connect an AI app (Claude, Gemini or Antigravity) to their own account. A connected app can read the

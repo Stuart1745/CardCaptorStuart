@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { doc, setDoc } from "firebase/firestore";
 import { Loader2, X, AlertCircle, Download, Info } from "lucide-react";
 import { db } from "@/lib/firebase";
+import { inputCls, labelCls } from "./formStyles";
 import {
   DECK_FORMATS, BRACKETS, type Deck, parseDecklist, deckFromText, newDeckId, fetchCardByName, coverArtFor, colorIdentityOf,
   parsePods, requestBracketEstimate,
@@ -17,10 +18,6 @@ Deck
 1 Arcane Signet
 1 Swords to Plowshares (CMM) 75
 ...`;
-
-const inputCls =
-  "w-full px-3 py-2 border border-paper-300 dark:border-paper-700 rounded-lg bg-paper-50 dark:bg-paper-800 text-paper-900 dark:text-paper-100 focus:outline-none focus:ring-2 focus:ring-sakura-500";
-const labelCls = "block text-sm font-semibold text-paper-700 dark:text-paper-300 mb-1.5";
 
 /** Create or edit a deck. Saves to Firestore decks/{id} (admin only by the rules). */
 export function DeckEditor({ deck, allPods = [], onClose, onSaved }: {

@@ -2,70 +2,17 @@
 // Nothing real is touched: Firestore is a stand-in in this process, filled with copies of the
 // site's public decks and boxes. Card and bracket lookups do go to Scryfall and Commander Spellbook.
 //   npm run build && npm run test:mcp
-import { spawn, execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { createServer } from "node:http";
+import { SITE, docs, finish, ok, put, ready } from "./test-site.mjs";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
 
-const PORT = 3111, DB_PORT = 3112, SITE = `http://localhost:${PORT}`;
-process.env.SITE_ORIGIN = SITE;
-process.env.FIRESTORE_EMULATOR_HOST = `127.0.0.1:${DB_PORT}`;
-
-let failed = 0, passed = 0;
-const ok = (what: string, pass: unknown, detail = "") => { if (pass) passed++; else { failed++; console.log(`FAIL ${what}${detail ? `\n     ${detail.slice(0, 600)}` : ""}`); } };
-
-// --- A stand-in Firestore ---
-type Raw = { name: string; fields: Record<string, unknown>; updateTime: string };
-const docs = new Map<string, Raw>();
-let tick = Date.now();
-const ROOT = "projects/cardcaptorstuart/databases/(default)/documents/";
-const put = (path: string, fields: Record<string, unknown>) => docs.set(path, { name: ROOT + path, fields, updateTime: new Date(tick++).toISOString() });
-const db = createServer(async (req, res) => {
-  let raw = "";
-  for await (const c of req) raw += c;
-  const url = new URL(req.url!, "http://x"), body = raw ? JSON.parse(raw) : null;
-  const path = decodeURIComponent(url.pathname).slice(4 + ROOT.length - 1).replace(/^\//, "");
-  const send = (status: number, data: unknown) => { res.writeHead(status, { "Content-Type": "application/json" }); res.end(JSON.stringify(data)); };
-  if (url.pathname.endsWith(":commit")) {
-    for (const w of body.writes) {
-      const p = (w.delete ?? w.update.name).slice(ROOT.length), have = docs.get(p), want = w.currentDocument;
-      if (want && (("exists" in want && want.exists !== !!have) || ("updateTime" in want && want.updateTime !== have?.updateTime))) return send(400, { error: { status: "FAILED_PRECONDITION" } });
-    }
-    for (const w of body.writes) {
-      const p = (w.delete ?? w.update.name).slice(ROOT.length);
-      if (w.delete) docs.delete(p);
-      else if (w.updateMask) {
-        const fields = { ...docs.get(p)?.fields };
-        for (const f of w.updateMask.fieldPaths) { if (f in (w.update.fields ?? {})) fields[f] = w.update.fields[f]; else delete fields[f]; }
-        put(p, fields);
-      } else put(p, w.update.fields);
-    }
-    return send(200, {});
-  }
-  if (url.pathname.endsWith(":runQuery")) {
-    const { from, where } = body.structuredQuery, f = where.fieldFilter;
-    return send(200, [...docs].filter(([p, d]) => p.startsWith(`${from[0].collectionId}/`) && JSON.stringify(d.fields[f.field.fieldPath]) === JSON.stringify(f.value)).map(([, document]) => ({ document })));
-  }
-  if (path.split("/").length % 2 === 0) { const d = docs.get(path); return d ? send(200, d) : send(404, { error: { status: "NOT_FOUND" } }); }
-  send(200, { documents: [...docs].filter(([p]) => p.startsWith(`${path}/`) && p.split("/").length === path.split("/").length + 1).map(([, d]) => d) });
-}).listen(DB_PORT, "127.0.0.1");
-
-for (const c of ["decks", "playBoxes"]) {
-  const r = await (await fetch(`https://firestore.googleapis.com/v1/${ROOT}${c}?pageSize=100`)).json() as { documents: Raw[] };
-  for (const d of r.documents) put(d.name.slice(ROOT.length), d.fields);
-}
 const deckCount = [...docs.keys()].filter(k => k.startsWith("decks/")).length;
 const card = (n: string, q: number, extra = {}) => ({ n, s: "fdn", sn: "Foundations", cn: "1", r: "R", q, id: "17844223-f9fb-4cd8-ba8e-d1db07e5ba55", a: "2026-01-01", p: 2.5, ...extra });
 put("users/owner1/collection/rares", { binder: { stringValue: "Rares" }, kind: { stringValue: "binder" }, importedAt: { timestampValue: "2026-12-01T12:00:00Z" }, cards: { stringValue: JSON.stringify([card("Sol Ring", 3), card("Blood Artist", 1, { f: "foil" })]) } });
 
-// --- The site ---
-const site = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", String(PORT)], { env: process.env, stdio: ["ignore", "pipe", "pipe"] });
-let log = "";
-site.stdout.on("data", d => (log += d)); site.stderr.on("data", d => (log += d));
-const stop = () => { if (process.platform === "win32") try { execFileSync("taskkill", ["/PID", String(site.pid), "/T", "/F"], { stdio: "ignore" }); } catch { /* gone */ } else site.kill(); db.close(); };
 try {
-  for (let i = 0; i < 60; i++) { try { await fetch(`${SITE}/brackets`); break; } catch { await new Promise(r => setTimeout(r, 500)); } }
+  await ready();
   const oauth = await import("../src/lib/server/oauth");
 
   // --- Discovery ---
@@ -230,11 +177,6 @@ try {
   ok("revoked: no more refresh", (await token({ grant_type: "refresh_token", refresh_token: r1.body.refresh_token, client_id: clientId })).body.error === "invalid_grant");
   ok("revoked: the other app still works", (await viewer.listTools()).tools.length === readTools.length);
 } catch (e) {
-  failed++;
-  console.log("FAIL stopped early:", e);
-} finally {
-  stop();
+  ok("ran to the end", false, e instanceof Error ? e.stack : String(e));
 }
-if (failed) console.log(`\nSite log:\n${log.slice(-2000)}`);
-console.log(`\n${passed} passed, ${failed} failed`);
-process.exit(failed ? 1 : 0);
+finish();
