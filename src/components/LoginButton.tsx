@@ -6,7 +6,9 @@ import { auth } from "@/lib/firebase";
 import { useAuth } from "./AuthProvider";
 import { LogIn, LogOut } from "lucide-react";
 
-export function LoginButton() {
+/** Sign in or out. In the nav the label gives way to the icon when space is short; `labeled` keeps it. */
+export function LoginButton({ labeled = false }: { labeled?: boolean }) {
+  const labelCls = labeled ? "" : "hidden sm:inline md:hidden lg:inline";
   const { user, loading } = useAuth();
 
   const handleSignIn = async () => {
@@ -51,7 +53,7 @@ export function LoginButton() {
           className="flex items-center gap-2 px-3 sm:px-4 py-2 text-sm font-medium text-paper-700 dark:text-paper-200 bg-white dark:bg-paper-800 border border-paper-300 dark:border-paper-700 rounded-lg hover:bg-paper-50 dark:hover:bg-paper-700 transition-colors"
         >
           <LogOut className="w-4 h-4" />
-          <span className="hidden sm:inline md:hidden lg:inline">Sign Out</span>
+          <span className={labelCls}>Sign Out</span>
         </button>
       </div>
     );
@@ -64,7 +66,7 @@ export function LoginButton() {
       className="flex items-center gap-2 px-3 sm:px-4 py-2 text-sm font-medium text-on-accent bg-accent hover:bg-accent-hover rounded-lg transition-colors shadow-sm"
     >
       <LogIn className="w-4 h-4" />
-      <span className="hidden sm:inline md:hidden lg:inline">Sign in with Google</span>
+      <span className={labelCls}>Sign in with Google</span>
     </button>
   );
 }

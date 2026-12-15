@@ -10,7 +10,7 @@ import { db } from "@/lib/firebase";
 import { collection, getDocs, addDoc, doc, writeBatch } from "firebase/firestore";
 import type { MarketPrice } from "@/app/api/market-price/route";
 import type { BoxEv } from "@/lib/boxEv";
-import { JUMPSTART_PACKS, isReusableBox } from "@/lib/boxTypes";
+import { DRAFT_PACKS, SEALED_PACKS, isReusableBox, newBoxData } from "@/lib/boxTypes";
 
 
 interface PlayBox {
@@ -94,20 +94,11 @@ const DEFAULT_BOXES: PlayBox[] = [
   }
 ];
 
-/** Packs each player opens: a booster draft is 3 packs, a sealed pool 6. */
-const DRAFT_PACKS = 3;
-const SEALED_PACKS = 6;
-
 /** The per-person costs a sealed box shows. Reusable boxes (cubes) have none. */
 const COST_COLUMNS = [
   { label: "Draft / person", head: `Draft ×${DRAFT_PACKS}`, packs: DRAFT_PACKS },
   { label: "Sealed / person", head: `Sealed ×${SEALED_PACKS}`, packs: SEALED_PACKS },
 ];
-const isJumpstartStyle = (type: string) => /jumpstart|beginner/i.test(type);
-
-/** Play Boosters replaced Draft Boosters in 2024; both are made for drafting. */
-const isDraftable = (type: string) => /draft|play booster/i.test(type);
-
 /**
  * Each product type has a fixed stationery color for its sticker, set symbol and packs-left
  * bar, so a box looks the same every time. Sakura is the action color and stays out of this set.
@@ -250,20 +241,7 @@ export default function PlayBoxPage() {
     if (!newBox.name || !newBox.setCode) return;
 
 
-    const boxData = {
-      name: newBox.name,
-      type: newBox.type,
-      capacity: isJumpstartStyle(newBox.type)
-        ? `Up to ${Math.max(2, Math.floor(newBox.total / JUMPSTART_PACKS))} players, ${JUMPSTART_PACKS} packs each`
-        : isDraftable(newBox.type) ? "Drafts up to 8 players" : "Pack cracking only",
-      remaining: newBox.total,
-      total: newBox.total,
-      format: isJumpstartStyle(newBox.type) ? "Jumpstart" : isDraftable(newBox.type) ? "Draft" : "Sealed",
-      cost: newBox.cost,
-      marketPrice: newBox.marketPrice,
-      setCode: newBox.setCode.toUpperCase(),
-      imageUrl: newBox.imageUrl
-    };
+    const boxData = newBoxData(newBox);
 
     if (db) {
       const docRef = await addDoc(collection(db, 'playBoxes'), boxData);

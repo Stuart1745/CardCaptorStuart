@@ -8,3 +8,30 @@ export const JUMPSTART_PACKS = 2;
  * nothing is used up, so they have no packs-left count and no per-person cost.
  */
 export const isReusableBox = (type?: string) => /cube|jumpstart|beginner/i.test(type ?? "");
+
+/** Packs each player opens: a booster draft is 3 packs, a sealed pool 6. */
+export const DRAFT_PACKS = 3;
+export const SEALED_PACKS = 6;
+
+export const isJumpstartStyle = (type: string) => /jumpstart|beginner/i.test(type);
+
+/** Play Boosters replaced Draft Boosters in 2024; both are made for drafting. */
+export const isDraftable = (type: string) => /draft|play booster/i.test(type);
+
+/** What a new box starts with, from what was typed in. */
+export function newBoxData(b: { name: string; setCode: string; type: string; total: number; cost: string; marketPrice: string; imageUrl: string }) {
+  return {
+    name: b.name,
+    type: b.type,
+    capacity: isJumpstartStyle(b.type)
+      ? `Up to ${Math.max(2, Math.floor(b.total / JUMPSTART_PACKS))} players, ${JUMPSTART_PACKS} packs each`
+      : isDraftable(b.type) ? "Drafts up to 8 players" : "Pack cracking only",
+    remaining: b.total,
+    total: b.total,
+    format: isJumpstartStyle(b.type) ? "Jumpstart" : isDraftable(b.type) ? "Draft" : "Sealed",
+    cost: b.cost,
+    marketPrice: b.marketPrice,
+    setCode: b.setCode.toUpperCase(),
+    imageUrl: b.imageUrl,
+  };
+}

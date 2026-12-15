@@ -103,6 +103,8 @@ export interface ParsedLine {
   tags?: string[];
   /** Marked *F* (foil) or *E* (etched) in the export */
   foil?: boolean;
+  /** Which line of the pasted text it came from (0 = first) */
+  row: number;
 }
 
 /** Archidekt's built-in categories are card types or boards, not roles. */
@@ -154,7 +156,7 @@ const LINE_RE = /^(?:(\d+)\s*x?\s+)?(.+?)(?:\s+\(([A-Za-z0-9]{2,6})\)(?:\s+([A-Z
 export function parseDecklist(text: string): ParsedLine[] {
   const out: ParsedLine[] = [];
   let board: Board = "main";
-  for (const raw of text.split(/\r?\n/)) {
+  for (const [row, raw] of text.split(/\r?\n/).entries()) {
     const line = raw.trim();
     if (!line) continue;
     const header = line.replace(/^\/\/\s*/, "").replace(/^#+\s*/, "").replace(/:$/, "").replace(/\s*\(\d+\)$/, "").trim().toLowerCase();
@@ -179,6 +181,7 @@ export function parseDecklist(text: string): ParsedLine[] {
       ...(key && lineBoard !== "sideboard" ? { key: true } : {}),
       ...(roles.length ? { tags: roles } : {}),
       ...(/\*[FE]\*/.test(markers) ? { foil: true } : {}),
+      row,
     });
   }
   return out;
@@ -198,7 +201,11 @@ interface ScryfallCard {
   card_faces?: { name: string; type_line?: string; oracle_text?: string; colors?: string[]; image_uris?: { normal?: string; art_crop?: string } }[];
 }
 
-const SCRYFALL_HEADERS = { Accept: "application/json", "Content-Type": "application/json" };
+// Scryfall asks servers to say who they are; browsers do that themselves
+const SCRYFALL_HEADERS = {
+  Accept: "application/json", "Content-Type": "application/json",
+  ...(typeof window === "undefined" ? { "User-Agent": "CardcaptorStuart/1.0 (+https://ccs.stuartrampy.me)" } : {}),
+};
 
 const frontImage = (c: ScryfallCard, kind: "normal" | "art_crop") =>
   c.image_uris?.[kind] ?? c.card_faces?.[0]?.image_uris?.[kind];
@@ -313,10 +320,32 @@ export async function resolveDecklist(lines: ParsedLine[], coverName?: string): 
   };
 }
 
+/**
+ * The cards for a deck from its decklist text, carrying over what the deck already knew: key
+ * cards (plus any named in `keyCards`) and role tags. Roles come from the paste first, then the
+ * deck's last version, then the card's rules text, so every card lands in a category.
+ */
+export async function deckFromText(text: string, opts: {
+  format: string; commander?: string; previous?: DeckCardEntry[]; keyCards?: string[];
+}): Promise<Omit<ResolveResult, "autoTags">> {
+  const { autoTags, ...r } = await resolveDecklist(parseDecklist(text), opts.commander);
+  const previous = opts.previous ?? [];
+  const keyNames = new Set([...previous.filter(c => c.key).map(c => c.name), ...(opts.keyCards ?? [])].map(n => n.toLowerCase()));
+  const isKey = (n: string) => keyNames.has(n.toLowerCase()) || keyNames.has(n.split(" // ")[0].toLowerCase());
+  const prevTags = new Map(previous.filter(c => c.tags?.length).map(c => [c.name.toLowerCase(), c.tags!]));
+  const cards = r.cards.map(c => (isKey(c.name) ? { ...c, key: true } : c)).map(c => {
+    if (c.tags?.length || c.board === "commander") return c;
+    const tags = prevTags.get(c.name.toLowerCase()) ?? autoTags[c.name];
+    return tags?.length ? { ...c, tags } : c;
+  });
+  // Commander has no sideboard: a pasted Sideboard/Maybeboard section is left out
+  return { ...r, cards: isCommanderDeck(opts) ? cards.filter(c => c.board !== "sideboard") : cards };
+}
+
 /** Fuzzy single-card lookup (for a cover card that isn't in the list). */
 export async function fetchCardByName(name: string): Promise<ScryfallCard | null> {
   try {
-    const res = await fetch(`https://api.scryfall.com/cards/named?fuzzy=${encodeURIComponent(name)}`, { headers: { Accept: "application/json" } });
+    const res = await fetch(`https://api.scryfall.com/cards/named?fuzzy=${encodeURIComponent(name)}`, { headers: SCRYFALL_HEADERS });
     return res.ok ? await res.json() as ScryfallCard : null;
   } catch {
     return null;
@@ -387,6 +416,9 @@ export function groupDeckByRole(cards: DeckCardEntry[]): { label: string; cards:
 
 export const deckSize = (cards: DeckCardEntry[]) =>
   cards.filter(c => c.board !== "sideboard").reduce((n, c) => n + c.qty, 0);
+
+/** A new deck's document id: its name plus a short random suffix. */
+export const newDeckId = (name: string) => `${slugify(name)}-${Math.random().toString(36).slice(2, 6)}`;
 
 export const slugify = (s: string) =>
   s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "deck";
@@ -497,11 +529,11 @@ export function bracketReasons(est: Pick<BracketEstimate, "combos" | "extraTurns
   return out;
 }
 
-/** Ask the server (Commander Spellbook) for a bracket estimate; null if it can't be reached. */
-export async function requestBracketEstimate(cards: DeckCardEntry[]): Promise<BracketEstimate | null> {
+/** Ask the server (Commander Spellbook) for a bracket estimate; null if it can't be reached. Server code passes the site's address. */
+export async function requestBracketEstimate(cards: DeckCardEntry[], site = ""): Promise<BracketEstimate | null> {
   const pick = (board: Board) => cards.filter(c => c.board === board).map(c => ({ card: c.name, quantity: c.qty }));
   try {
-    const res = await fetch("/api/estimate-bracket", {
+    const res = await fetch(`${site}/api/estimate-bracket`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ commanders: pick("commander"), main: pick("main") }),

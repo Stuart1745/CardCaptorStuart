@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Privacy Policy · Cardcaptor Stuart"
 // this page must describe the Gmail access before the scope is requested.
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy Policy" updated="November 23, 2026">
+    <LegalPage title="Privacy Policy" updated="December 15, 2026">
       <p>
         Cardcaptor Stuart (&ldquo;the site&rdquo;, at ccs.stuartrampy.me) is a personal, non-commercial site for tracking
         Magic: The Gathering sealed product, draft preparation and decklists. This policy explains what information the
@@ -43,6 +43,14 @@ export default function PrivacyPage() {
       <p>
         Data is stored in Google Cloud Firestore and the site is hosted on Firebase App Hosting, both in the United
         States. The site does not sell, rent or share your information with anyone, and does not use it for advertising.
+      </p>
+
+      <h2>Connected AI apps</h2>
+      <p>
+        The site owner can connect an AI app (Claude, Gemini or Antigravity) to their own account. A connected app can read the
+        owner&apos;s decks, play boxes and card collection and, if allowed, change decks and boxes. The site keeps the app&apos;s
+        name, when it was connected and a scrambled copy of its access key, until it is disconnected. No one else&apos;s
+        information is shared with these apps.
       </p>
 
       <h2>Third-party services</h2>

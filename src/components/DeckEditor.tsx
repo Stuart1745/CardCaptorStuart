@@ -5,7 +5,7 @@ import { doc, setDoc } from "firebase/firestore";
 import { Loader2, X, AlertCircle, Download, Info } from "lucide-react";
 import { db } from "@/lib/firebase";
 import {
-  DECK_FORMATS, BRACKETS, type Deck, parseDecklist, resolveDecklist, fetchCardByName, coverArtFor, colorIdentityOf, slugify,
+  DECK_FORMATS, BRACKETS, type Deck, parseDecklist, deckFromText, newDeckId, fetchCardByName, coverArtFor, colorIdentityOf,
   parsePods, requestBracketEstimate,
 } from "@/lib/decks";
 
@@ -21,9 +21,6 @@ Deck
 const inputCls =
   "w-full px-3 py-2 border border-paper-300 dark:border-paper-700 rounded-lg bg-paper-50 dark:bg-paper-800 text-paper-900 dark:text-paper-100 focus:outline-none focus:ring-2 focus:ring-sakura-500";
 const labelCls = "block text-sm font-semibold text-paper-700 dark:text-paper-300 mb-1.5";
-
-/** A new deck’s document id: its name plus a short random suffix. */
-const newDeckId = (name: string) => `${slugify(name)}-${Math.random().toString(36).slice(2, 6)}`;
 
 /** Create or edit a deck. Saves to Firestore decks/{id} (admin only by the rules). */
 export function DeckEditor({ deck, allPods = [], onClose, onSaved }: {
@@ -125,22 +122,8 @@ export function DeckEditor({ deck, allPods = [], onClose, onSaved }: {
 
       if (lines.length > 0) {
         setBusy(`Looking up ${lines.length} cards on Scryfall…`);
-        const r = await resolveDecklist(lines, commanderName);
-        // Keep the key-card marks from the previous version of the list, plus any the import named
-        const keyNames = new Set([...(deck?.cards ?? []).filter(c => c.key).map(c => c.name), ...importedKeys]
-          .map(n => n.toLowerCase()));
-        const isKey = (n: string) => keyNames.has(n.toLowerCase()) || keyNames.has(n.split(" // ")[0].toLowerCase());
-        cards = r.cards.map(c => (isKey(c.name) ? { ...c, key: true } : c));
-        // Role tags: from the paste first, else kept from the deck's last version, else read from
-        // the card's rules text, so every card lands in a category.
-        const prevTags = new Map((deck?.cards ?? []).filter(c => c.tags?.length).map(c => [c.name.toLowerCase(), c.tags!]));
-        cards = cards.map(c => {
-          if (c.tags?.length || c.board === "commander") return c;
-          const tags = prevTags.get(c.name.toLowerCase()) ?? r.autoTags[c.name];
-          return tags?.length ? { ...c, tags } : c;
-        });
-        // Commander has no sideboard: a pasted Sideboard/Maybeboard section is left out
-        if (isCommanderFormat) cards = cards.filter(c => c.board !== "sideboard");
+        const r = await deckFromText(decklist, { format, commander: commanderName, previous: deck?.cards, keyCards: importedKeys });
+        cards = r.cards;
         colors = r.colors;
         thumbnail = r.thumbnail ?? thumbnail;
         commanderName = r.commander ?? commanderName;

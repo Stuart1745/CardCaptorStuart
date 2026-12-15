@@ -77,6 +77,18 @@ users/{uid}/cards/{id}        — approved collection items
 
 ---
 
+## MCP Server (Claude, Gemini, Antigravity)
+
+`https://ccs.stuartrampy.me/mcp` lets AI apps work with the site. How to connect, and the list of connected apps: `/connect`.
+
+- **Tools:** `src/lib/server/mcp.ts` and `src/lib/server/mcp/` (decks, cards and collection, play boxes). A connection made as "View only" doesn't get the tools that change things. They share their logic with the pages (`lib/decks.ts`, `lib/boxTypes.ts`, `lib/bracketEdges.ts`), so change it there.
+- **Sign-in:** `src/lib/server/oauth.ts`, an OAuth 2.1 server (PKCE, dynamic registration). Only emails in `ADMIN_EMAILS` can approve an app, and codes only go to the addresses in `appForRedirect` (Claude, Gemini, Antigravity, this computer). To allow another app, add its redirect address there.
+- **No secrets to manage:** tokens are random and only their SHA-256 hashes are stored. The server reaches Firestore as the App Hosting service account, which skips `firestore.rules`, so every route checks the caller itself.
+- **Collections (closed to browsers):** `mcpGrants`, `mcpTokens`, `mcpCodes` (a TTL policy on `expiresAt` clears out old tokens and codes), and `decks/{id}/history` (the last 30 versions, for `restore_deck`).
+- **Test:** `npm run build && npm run test:mcp` runs sign-in and every tool against a stand-in database. Add `-- --show` to read the answers.
+
+---
+
 ## Key File Map
 
 | Path | What it does |

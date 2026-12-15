@@ -52,6 +52,13 @@ const nextConfig: NextConfig = {
       { source: "/__/firebase/init.json", destination: `${authHost}/__/firebase/init.json` },
     ];
   },
+  // The page that lets an app in must not be framed by another site, where a click could be tricked
+  async headers() {
+    return ["/oauth/:path*", "/connect"].map(source => ({
+      source,
+      headers: [{ key: "Content-Security-Policy", value: "frame-ancestors 'none'" }, { key: "X-Frame-Options", value: "DENY" }],
+    }));
+  },
   // The archetypes API reads precomputed 17Lands public-dataset stats and MTGJSON pack contents from disk at
   // request time; make sure they ship with the server bundle.
   outputFileTracingIncludes: {
