@@ -23,7 +23,8 @@ export function ContentWarnings({ kind, id, version, className = "" }: { kind: "
 
   const line = `text-sm text-paper-700 dark:text-paper-200 ${className}`;
   const heading = "font-semibold text-paper-900 dark:text-paper-100";
-  if (!notes) return null;
+  // Held in place while loading, so the page below doesn't jump down when it arrives
+  if (!notes) return <p className={line} aria-busy="true"><span className={heading}>Content warnings:</span> checking…</p>;
   if (notes === "failed") return <p className={line}><span className={heading}>Content warnings</span> couldn&apos;t be loaded. Reload the page to try again.</p>;
   if (!notes.checked) return <p className={line}><span className={heading}>Content warnings:</span> this set hasn&apos;t been checked.</p>;
   if (!notes.warnings.length) return <p className={line}><span className={heading}>Content warnings:</span> none found in the card art.</p>;

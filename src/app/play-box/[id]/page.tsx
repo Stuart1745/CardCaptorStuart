@@ -938,6 +938,9 @@ export default function PlayboxDetailsPage() {
             Back to Play Box
           </Link>
         )}
+
+        {/* Before the header, so the warning comes before the set's art */}
+        {boxInfo.total > 0 && boxInfo.setCode && <ContentWarnings kind="box" id={id} className="mb-5" />}
         
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 mb-8 bg-white dark:bg-paper-900 p-6 rounded-2xl border border-paper-200 dark:border-paper-800 shadow-sm relative overflow-hidden">
           
@@ -1010,8 +1013,6 @@ export default function PlayboxDetailsPage() {
             )}
           </div>
         )}
-
-        {boxInfo.total > 0 && boxInfo.setCode && <ContentWarnings kind="box" id={id} className="mb-8" />}
 
         {user && boxInfo.total > 0 && !isReusableBox(boxInfo.type) && boxInfo.setCode && (
           // Expected value is for signed-in visitors (total > 0 = the box has loaded); what was
@@ -1111,7 +1112,7 @@ export default function PlayboxDetailsPage() {
                                 <h3 className="font-semibold text-paper-900 dark:text-paper-100">{mech.name}</h3>
                                 <span className="flex gap-1 shrink-0">
                                   {mech.colors.length > 0
-                                    ? mech.colors.map(c => <ManaIcon key={c} symbol={c} size={18} />)
+                                    ? mech.colors.map(c => <ManaIcon key={c} symbol={c} size={22} />)
                                     : <span className="text-xs text-paper-500 dark:text-paper-400">Colorless</span>}
                                 </span>
                               </div>
@@ -1188,7 +1189,7 @@ export default function PlayboxDetailsPage() {
                         {archetype.colors.map((c, i) => (
                           <React.Fragment key={c}>
                             <span className="flex items-center gap-1">
-                              <ManaIcon symbol={COLOR_NAME_TO_SYMBOL[c] || c} size={16} />
+                              <ManaIcon symbol={COLOR_NAME_TO_SYMBOL[c] || c} size={20} />
                               <span className={getColorStyle(c)}>{c}</span>
                             </span>
                             {i < archetype.colors.length - 1 && <span className="text-paper-300 dark:text-paper-600">/</span>}

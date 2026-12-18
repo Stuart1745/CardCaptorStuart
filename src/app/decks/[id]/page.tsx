@@ -244,6 +244,9 @@ export default function DeckDetailsPage() {
           Back to Deck Hub
         </Link>
 
+        {/* Before the commander card, so the warning comes before any art */}
+        <ContentWarnings kind="deck" id={deck.id} version={deck.updatedAt} className="mb-6" />
+
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-8">
           <div className="flex flex-col sm:flex-row sm:items-center gap-5 sm:gap-8 min-w-0">
             {commanderCard ? (
@@ -263,8 +266,8 @@ export default function DeckDetailsPage() {
               <h1 className="text-3xl md:text-4xl font-brand font-bold text-paper-900 dark:text-paper-50"><span className="washi">{deck.name}</span></h1>
               <p className="text-paper-500 dark:text-paper-400 mt-1 flex flex-wrap items-center gap-2">
                 <span>{deck.format}{total > 0 ? ` · ${total} cards` : ""}{deck.commander ? ` · ${deck.commander}` : ""}</span>
-                <span className="flex gap-1">
-                  {deck.colors.map(c => <ManaIcon key={c} symbol={c} size={18} />)}
+                <span className="flex gap-1.5">
+                  {deck.colors.map(c => <ManaIcon key={c} symbol={c} size={28} />)}
                 </span>
               </p>
               {(bracket || deck.precon || (deck.pods && deck.pods.length > 0)) && (
@@ -316,8 +319,6 @@ export default function DeckDetailsPage() {
             )}
           </div>
         </div>
-
-        <ContentWarnings kind="deck" id={deck.id} version={deck.updatedAt} className="mb-6" />
 
         {bracket && <BracketPanel deck={deck} cardLink={cardLink} />}
 

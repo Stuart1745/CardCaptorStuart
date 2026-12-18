@@ -106,7 +106,7 @@ export function JumpstartGuide({ product }: { product: string }) {
               <h3 className="font-brand font-bold text-xl text-paper-900 dark:text-paper-50 flex flex-wrap items-center gap-2">
                 {t.name}
                 <span className="flex gap-1" aria-label={t.colors.map(c => COLOR_NAMES[c]).join(" and ") || "Colorless"}>
-                  {t.colors.map(c => <ManaIcon key={c} symbol={c} size={18} />)}
+                  {t.colors.map(c => <ManaIcon key={c} symbol={c} size={22} />)}
                 </span>
                 {t.learn && <span className="sticker text-xs font-bold px-2 py-0.5 rounded-md bg-butter text-amber-950">Learn to play</span>}
                 {t.source && <span className="sticker text-xs font-bold px-2 py-0.5 rounded-md bg-orange-200 text-orange-950">From the {t.source}</span>}
@@ -231,7 +231,7 @@ export function JumpstartGuide({ product }: { product: string }) {
             className={`inline-flex items-center gap-1.5 text-sm px-3 py-1.5 rounded-full border font-medium ${color === c
               ? "gel-circle bg-transparent border-transparent text-sakura-700 dark:text-sakura-300"
               : "bg-white dark:bg-paper-900 border-paper-200 dark:border-paper-700 text-paper-700 dark:text-paper-300 hover:bg-paper-50 dark:hover:bg-paper-800"}`}>
-            {c ? <ManaIcon symbol={c} size={16} /> : null}{c ? COLOR_NAMES[c] : "All"}
+            {c ? <ManaIcon symbol={c} size={20} /> : null}{c ? COLOR_NAMES[c] : "All"}
             <span className="text-paper-500">{c ? data.themes.filter(t => t.colors.includes(c)).length : data.themes.length}</span>
           </button>
         ))}
