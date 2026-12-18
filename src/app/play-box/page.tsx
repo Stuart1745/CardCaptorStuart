@@ -431,7 +431,7 @@ export default function PlayBoxPage() {
               const theme = typeTheme(box.type);
               const percentage = Math.round((box.remaining / box.total) * 100);
               // Two prices per box: what was paid (cost) and the current market price (marketPrice).
-              // The paid box price itself is admin-only; per-person figures are for everyone.
+              // What was paid is the owner's only, per pack and per person too: anyone could multiply back.
               const perPack = (price?: string) => {
                 const v = price ? parseFloat(price) : NaN;
                 return box.total && v > 0 ? v / box.total : null;
@@ -445,7 +445,7 @@ export default function PlayBoxPage() {
               const reusable = isReusableBox(box.type);
               const ev = user && !reusable ? evs[box.id] : null;
               const priceRows = reusable ? [] : [
-                paidPack !== null && { key: "paid", label: "Paid", pack: paidPack, box: isAdmin ? money(parseFloat(box.cost!)) : "box price" },
+                isAdmin && paidPack !== null && { key: "paid", label: "Paid", pack: paidPack, box: money(parseFloat(box.cost!)) },
                 marketPack !== null && { key: "market", label: "Market", pack: marketPack, box: money(parseFloat(marketText!)) },
                 ev && { key: "EV", label: "EV", pack: ev.perPack, box: money(ev.perPack * box.total) },
               ].filter(Boolean) as { key: string; label: string; pack: number; box: string }[];
