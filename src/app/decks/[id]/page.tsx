@@ -376,8 +376,10 @@ export default function DeckDetailsPage() {
               </section>
             )}
           </div>
+          {/* Not sticky: signed in, with prices, it can be taller than the screen, and a sticky
+              panel's bottom could then never be scrolled into view */}
           {glance.length > 0 && (
-            <aside className="bg-white dark:bg-paper-900 rounded-2xl border border-paper-200 dark:border-paper-800 shadow-sm p-5 lg:sticky lg:top-20">
+            <aside className="bg-white dark:bg-paper-900 rounded-2xl border border-paper-200 dark:border-paper-800 shadow-sm p-5">
               <h2 className="font-brand font-bold text-lg text-paper-900 dark:text-paper-100 mb-3">At a glance</h2>
               {value && value.total > 0 && (
                 <div className="mb-4 pb-4 border-b border-paper-100 dark:border-paper-800">
