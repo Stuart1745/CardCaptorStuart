@@ -28,8 +28,15 @@ export const isJumpstartStyle = (type: string) => /jumpstart|beginner/i.test(typ
 /** Play Boosters replaced Draft Boosters in 2024; both are made for drafting. */
 export const isDraftable = (type: string) => /draft|play booster/i.test(type);
 
-/** What a new box starts with, from what was typed in. */
-export function newBoxData(b: { name: string; setCode: string; type: string; total: number; cost: string; marketPrice: string; imageUrl: string }) {
+/**
+ * What was paid for a box lives in its own document, playBoxCosts/{box ID}, which only the owner
+ * can read (firestore.rules). The box itself is public, so it never holds the price.
+ */
+export const BOX_COSTS = "playBoxCosts";
+export interface BoxCost { cost: number }
+
+/** What a new box starts with, from what was typed in. Its price goes in BOX_COSTS. */
+export function newBoxData(b: { name: string; setCode: string; type: string; total: number; marketPrice: string; imageUrl: string }) {
   return {
     name: b.name,
     type: b.type,
@@ -39,7 +46,6 @@ export function newBoxData(b: { name: string; setCode: string; type: string; tot
     remaining: b.total,
     total: b.total,
     format: isJumpstartStyle(b.type) ? "Jumpstart" : isDraftable(b.type) ? "Draft" : "Sealed",
-    cost: b.cost,
     marketPrice: b.marketPrice,
     setCode: b.setCode.toUpperCase(),
     imageUrl: b.imageUrl,

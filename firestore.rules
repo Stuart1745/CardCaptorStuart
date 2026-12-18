@@ -19,6 +19,11 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // What was paid for each box: the owner's only. Kept out of playBoxes, which anyone can read.
+    match /playBoxCosts/{boxId} {
+      allow read, write: if isAdmin();
+    }
+
     // Deck Hub: anyone can view (QR codes are shared with playgroups); admin-only changes.
     match /decks/{deckId} {
       allow read: if true;

@@ -5,12 +5,12 @@ import { collection, getDocs } from "firebase/firestore";
 import { AlertCircle, X } from "lucide-react";
 import { db } from "@/lib/firebase";
 import type { BoxEv } from "@/lib/boxEv";
-import { DRAFT_PACKS, SEALED_PACKS, seatCost } from "@/lib/boxTypes";
+import { BOX_COSTS, DRAFT_PACKS, SEALED_PACKS, seatCost, type BoxCost } from "@/lib/boxTypes";
 import { EVENT_KINDS, dollars, type EventInput, type EventKind, type EventView } from "@/lib/events";
 import { inputCls, labelCls, primaryBtn, quietBtn } from "./formStyles";
 import { useEventsApi } from "./useEventsApi";
 
-interface Box { id: string; name: string; type: string; total: number; cost?: string; setCode?: string }
+interface Box { id: string; name: string; type: string; total: number; cost?: number; setCode?: string }
 
 const pad = (n: number) => String(n).padStart(2, "0");
 /** A date as a datetime-local input writes it, in this device's zone. */
@@ -45,8 +45,13 @@ export function EventForm({ event, like, onClose, onSaved }: { event?: EventView
   useEffect(() => {
     if (!db) return;
     let cancelled = false;
-    getDocs(collection(db, "playBoxes"))
-      .then(s => { if (!cancelled) setBoxes(s.docs.map(d => ({ ...d.data(), id: d.id }) as Box).sort((a, b) => a.name.localeCompare(b.name))); })
+    // What was paid lives in its own owner-only collection; only the host's form reads it
+    Promise.all([getDocs(collection(db, "playBoxes")), getDocs(collection(db, BOX_COSTS)).catch(() => null)])
+      .then(([s, c]) => {
+        if (cancelled) return;
+        const costs = new Map(c?.docs.map(d => [d.id, Number((d.data() as BoxCost).cost) || undefined]) ?? []);
+        setBoxes(s.docs.map(d => ({ ...d.data(), id: d.id, cost: costs.get(d.id) }) as Box).sort((a, b) => a.name.localeCompare(b.name)));
+      })
       .catch(() => { /* the event can be saved without a box */ });
     return () => { cancelled = true; };
   }, []);

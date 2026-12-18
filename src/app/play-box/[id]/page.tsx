@@ -6,11 +6,11 @@ import { useParams } from "next/navigation";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/components/AuthProvider";
 import { isAdminUser } from "@/lib/admin";
-import { doc, getDoc, updateDoc } from "firebase/firestore";
+import { deleteField, doc, getDoc, updateDoc, writeBatch } from "firebase/firestore";
 import { ManaIcon } from "@/components/ManaIcon";
 import { Sparkle } from "@/components/Sparkle";
 import { FloatingPreview } from "@/components/FloatingPreview";
-import { isReusableBox, jumpstartProduct } from "@/lib/boxTypes";
+import { BOX_COSTS, isReusableBox, jumpstartProduct, type BoxCost } from "@/lib/boxTypes";
 import { JumpstartGuide } from "@/components/JumpstartGuide";
 import { ContentWarnings } from "@/components/ContentWarnings";
 import { BoxEvPanel } from "@/components/BoxEvPanel";
@@ -360,6 +360,19 @@ export default function PlayboxDetailsPage() {
     return () => clearTimeout(t);
   }, [packToast]);
   const [editFormData, setEditFormData] = useState({ name: '', setCode: '', cost: '', marketPrice: '', imageUrl: '' });
+  // What was paid: the owner's only, from its own owner-only document (never the public box)
+  const [paidCost, setPaidCost] = useState<number | null>(null);
+  useEffect(() => {
+    if (!isAdmin || !db) return;
+    let cancelled = false;
+    getDoc(doc(db, BOX_COSTS, id)).then(s => {
+      if (cancelled) return;
+      const cost = Number((s.data() as BoxCost | undefined)?.cost) || 0;
+      setPaidCost(cost);
+      setEditFormData(f => ({ ...f, cost: cost ? cost.toFixed(2) : '' }));
+    }).catch(() => { /* the price just doesn't show */ });
+    return () => { cancelled = true; };
+  }, [isAdmin, id]);
   const [autoHeroImage, setAutoHeroImage] = useState<string | null>(null);
 
   const calculateMarketValue = () => {
@@ -421,7 +434,7 @@ export default function PlayboxDetailsPage() {
 
       if (localFallback) {
         setBox({ id, ...localFallback, cost: 0, packsOpen: 0, totalPacks: localFallback.total, inventory: [] });
-        setEditFormData({ name: localFallback.name, setCode: localFallback.setCode, cost: '0', marketPrice: '', imageUrl: '' });
+        setEditFormData(f => ({ ...f, name: localFallback.name, setCode: localFallback.setCode, marketPrice: '', imageUrl: '' }));
       }
 
       if (db) {
@@ -431,7 +444,7 @@ export default function PlayboxDetailsPage() {
             const matched = { id: snap.id, ...snap.data() } as any;
             foundBox = matched;
             setBox(matched);
-            setEditFormData({ name: matched.name, setCode: matched.setCode || matched.set || '', cost: matched.cost?.toString() || '0', marketPrice: matched.marketPrice?.toString() || '', imageUrl: matched.imageUrl || '' });
+            setEditFormData(f => ({ ...f, name: matched.name, setCode: matched.setCode || matched.set || '', marketPrice: matched.marketPrice?.toString() || '', imageUrl: matched.imageUrl || '' }));
           }
         } catch {
           // Firestore unavailable — keep local fallback already set above
@@ -911,15 +924,21 @@ export default function PlayboxDetailsPage() {
 
   const handleSaveEdit = async () => {
     if (!box) return;
-    const updatedBox = { ...box, name: editFormData.name, setCode: editFormData.setCode, cost: parseFloat(editFormData.cost) || 0, marketPrice: editFormData.marketPrice.trim(), imageUrl: editFormData.imageUrl };
+    const updatedBox = { ...box, name: editFormData.name, setCode: editFormData.setCode, marketPrice: editFormData.marketPrice.trim(), imageUrl: editFormData.imageUrl };
     setBox(updatedBox);
     setBoxInfo({ ...boxInfo, name: editFormData.name, setCode: editFormData.setCode, imageUrl: editFormData.imageUrl });
 
     try {
       if (db) {
-        // Exclude inventory (fetched from Scryfall dynamically — too large for Firestore)
-        const { inventory: _inv, ...boxToStore } = updatedBox as any;
-        await updateDoc(doc(db, 'playBoxes', box.id), boxToStore);
+        // Exclude inventory (fetched from Scryfall dynamically — too large for Firestore). What was
+        // paid goes in its own owner-only document; the public box never holds it.
+        const boxToStore: Record<string, unknown> = { ...updatedBox };
+        delete boxToStore.inventory;
+        delete boxToStore.cost;
+        const batch = writeBatch(db);
+        batch.update(doc(db, 'playBoxes', box.id), { ...boxToStore, cost: deleteField() });
+        batch.set(doc(db, BOX_COSTS, box.id), { cost: parseFloat(editFormData.cost) || 0 } satisfies BoxCost);
+        await batch.commit();
       }
     } catch { /* Firestore update failed silently */ }
 
@@ -1232,7 +1251,7 @@ export default function PlayboxDetailsPage() {
           // paid stays admin-only. Last on the page: how to play the set comes first.
           <BoxEvPanel setCode={boxInfo.setCode.split(",")[0].trim()} type={boxInfo.type || "Play Booster Box"}
             packs={boxInfo.total} remaining={boxInfo.remaining}
-            paid={isAdmin && !isSharedMode ? Number(box?.cost) || undefined : undefined} />
+            paid={isAdmin && !isSharedMode ? paidCost || undefined : undefined} />
         )}
       </div>
 

@@ -72,6 +72,7 @@ users/{uid}/cards/{id}        — approved collection items
 
 **Security rules** live in `firestore.rules` (deploy: `npx firebase-tools deploy --only firestore:rules --project cardcaptorstuart`):
 - `playBoxes`, `decks`: public read, admin-only write (`isAdmin()` = verified email in the list; keep in sync with `src/lib/admin.ts`)
+- `playBoxCosts/{boxId}`: what was paid for each box, `{ cost: number }`; owner-only read and write. Never put the price on the public `playBoxes` doc (moved out 2026-12-18): the list page, box page, event form and MCP tools read it from here, and only on the owner's account. Built-in starter boxes carry no price.
 - `users/{uid}/**`: owner-only read/write; everything else closed
 
 **Verify saves by reading Firestore, not the UI**: when Firebase isn't initialized the pages fall back to built-in boxes/decks and "saves" only change the screen.

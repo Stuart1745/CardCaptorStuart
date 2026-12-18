@@ -7,10 +7,10 @@ import { Package, Plus, X, DollarSign, Image as ImageIcon } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { isAdminUser } from "@/lib/admin";
 import { db } from "@/lib/firebase";
-import { collection, getDocs, addDoc, doc, writeBatch } from "firebase/firestore";
+import { collection, getDocs, addDoc, doc, setDoc, writeBatch } from "firebase/firestore";
 import type { MarketPrice } from "@/app/api/market-price/route";
 import type { BoxEv } from "@/lib/boxEv";
-import { DRAFT_PACKS, SEALED_PACKS, isReusableBox, newBoxData } from "@/lib/boxTypes";
+import { BOX_COSTS, DRAFT_PACKS, SEALED_PACKS, isReusableBox, newBoxData, type BoxCost } from "@/lib/boxTypes";
 
 
 interface PlayBox {
@@ -22,7 +22,6 @@ interface PlayBox {
   total: number;
   format: string;
   color?: string;
-  cost?: string;
   marketPrice?: string;
   setCode?: string;
   imageUrl?: string;
@@ -45,7 +44,6 @@ const DEFAULT_BOXES: PlayBox[] = [
     remaining: 30,
     total: 30,
     format: "Draft",
-    cost: "140.00",
     setCode: "TLA",
   },
   {
@@ -56,7 +54,6 @@ const DEFAULT_BOXES: PlayBox[] = [
     remaining: 30,
     total: 30,
     format: "Draft",
-    cost: "125.00",
     setCode: "TDM",
   },
   {
@@ -67,7 +64,6 @@ const DEFAULT_BOXES: PlayBox[] = [
     remaining: 36,
     total: 36,
     format: "Draft",
-    cost: "135.00",
     setCode: "ECL",
   },
   {
@@ -78,7 +74,6 @@ const DEFAULT_BOXES: PlayBox[] = [
     remaining: 36,
     total: 36,
     format: "Draft",
-    cost: "95.00",
     setCode: "UNF",
   },
   {
@@ -89,7 +84,6 @@ const DEFAULT_BOXES: PlayBox[] = [
     remaining: 30,
     total: 30,
     format: "Draft",
-    cost: "150.00",
     setCode: "FIN",
   }
 ];
@@ -120,6 +114,16 @@ const approx = (n: number) => (Math.abs(n * 100 - Math.round(n * 100)) > 1e-6 ? 
 export default function PlayBoxPage() {
   const { user } = useAuth();
   const isAdmin = isAdminUser(user);
+  // What was paid for each box: the owner's only (its own collection, owner-only in the rules)
+  const [costs, setCosts] = useState<Record<string, number>>({});
+  useEffect(() => {
+    if (!isAdmin || !db) return;
+    let cancelled = false;
+    getDocs(collection(db, BOX_COSTS))
+      .then(s => { if (!cancelled) setCosts(Object.fromEntries(s.docs.map(d => [d.id, Number((d.data() as BoxCost).cost) || 0]))); })
+      .catch(() => { /* prices just don't show */ });
+    return () => { cancelled = true; };
+  }, [isAdmin]);
   const router = useRouter();
   const [playBoxes, setPlayBoxes] = useState<PlayBox[]>(DEFAULT_BOXES);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -245,6 +249,11 @@ export default function PlayBoxPage() {
 
     if (db) {
       const docRef = await addDoc(collection(db, 'playBoxes'), boxData);
+      const cost = parseFloat(newBox.cost);
+      if (cost > 0) {
+        await setDoc(doc(db, BOX_COSTS, docRef.id), { cost } satisfies BoxCost);
+        setCosts(prev => ({ ...prev, [docRef.id]: cost }));
+      }
       setPlayBoxes(prev => [...prev, { ...boxData, id: docRef.id }]);
     } else {
       setPlayBoxes(prev => [...prev, { ...boxData, id: Date.now().toString() }]);
@@ -432,11 +441,12 @@ export default function PlayBoxPage() {
               const percentage = Math.round((box.remaining / box.total) * 100);
               // Two prices per box: what was paid (cost) and the current market price (marketPrice).
               // What was paid is the owner's only, per pack and per person too: anyone could multiply back.
-              const perPack = (price?: string) => {
-                const v = price ? parseFloat(price) : NaN;
+              const perPack = (price?: string | number) => {
+                const v = Number(price);
                 return box.total && v > 0 ? v / box.total : null;
               };
-              const paidPack = perPack(box.cost);
+              const cost = isAdmin ? costs[box.id] : undefined;
+              const paidPack = perPack(cost);
               // Market: today's TCGplayer price when found, else the price entered by hand
               const live = livePrices[box.id];
               const marketText = live ? live.marketPrice.toFixed(2) : box.marketPrice;
@@ -445,7 +455,7 @@ export default function PlayBoxPage() {
               const reusable = isReusableBox(box.type);
               const ev = user && !reusable ? evs[box.id] : null;
               const priceRows = reusable ? [] : [
-                isAdmin && paidPack !== null && { key: "paid", label: "Paid", pack: paidPack, box: money(parseFloat(box.cost!)) },
+                cost && paidPack !== null && { key: "paid", label: "Paid", pack: paidPack, box: money(cost) },
                 marketPack !== null && { key: "market", label: "Market", pack: marketPack, box: money(parseFloat(marketText!)) },
                 ev && { key: "EV", label: "EV", pack: ev.perPack, box: money(ev.perPack * box.total) },
               ].filter(Boolean) as { key: string; label: string; pack: number; box: string }[];
@@ -486,12 +496,12 @@ export default function PlayBoxPage() {
                         </p>
                       </div>
                     </div>
-                    {(isAdmin && box.cost) || marketText || ev ? (
+                    {cost || marketText || ev ? (
                       // Price stickers: paid (admin only) and current market
                       <div className="shrink-0 flex flex-col items-end gap-1.5">
-                        {isAdmin && box.cost && (
+                        {!!cost && (
                           <span title="What you paid for the box" className="sticker text-xs font-bold tabular-nums bg-butter text-amber-950 px-2 py-0.5 rounded-md">
-                            {money(parseFloat(box.cost))} paid
+                            {money(cost)} paid
                           </span>
                         )}
                         {marketText && (

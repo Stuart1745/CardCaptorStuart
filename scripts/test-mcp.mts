@@ -9,6 +9,8 @@ import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
 
 const deckCount = [...docs.keys()].filter(k => k.startsWith("decks/")).length;
 const card = (n: string, q: number, extra = {}) => ({ n, s: "fdn", sn: "Foundations", cn: "1", r: "R", q, id: "17844223-f9fb-4cd8-ba8e-d1db07e5ba55", a: "2026-01-01", p: 2.5, ...extra });
+// What was paid lives apart from the public box (playBoxCosts, owner-only)
+put("playBoxCosts/6", { cost: { doubleValue: 150 } });
 put("users/owner1/collection/rares", { binder: { stringValue: "Rares" }, kind: { stringValue: "binder" }, importedAt: { timestampValue: "2026-12-01T12:00:00Z" }, cards: { stringValue: JSON.stringify([card("Sol Ring", 3), card("Blood Artist", 1, { f: "foil" })]) } });
 
 try {
@@ -128,7 +130,7 @@ try {
   await expect("search_collection", "search_collection", { finish: "foil" }, ["Blood Artist", "paid $2.50"]);
   await expect("collection_summary", "collection_summary", {}, ["4 cards", "$10.00", "Dec 1, 2026"]);
   await expect("list_play_boxes", "list_play_boxes", {}, ["Reality Fracture", "EV $", "for 6 (sealed)", "Draft cost per person $", /Content warnings: [A-Z]/]);
-  await expect("get_play_box", "get_play_box", { box: "Final Fantasy" }, ["30 of 30", "Market price", "add the most", /## Content warnings\n- [\s\S]*\n- Guns \(\d+\): /, "any one pack has only a few", /Content warnings[\s\S]*add the most/]);
+  await expect("get_play_box", "get_play_box", { box: "Final Fantasy" }, ["30 of 30", "Cost $150.00 ($5.00 a pack)", "Market price", "add the most", /## Content warnings\n- [\s\S]*\n- Guns \(\d+\): /, "any one pack has only a few", /Content warnings[\s\S]*add the most/]);
   await expect("get_draft_guide", "get_draft_guide", { set: "tdm", top_cards: 3 }, ["Jeskai Flurry", "Mobilize", "17Lands"]);
 
   // Changing a deck: one swap leaves every other card exactly as it was
@@ -170,7 +172,11 @@ try {
   await expect("open a cube", "open_packs", { box: "fdn-jumpstart-cube" }, ["replayed"], true);
   await expect("add a box", "add_play_box", { set: "dsk", name: "Duskmourn", packs: 36, cost: 120 }, ["Added Duskmourn"]);
   await expect("add a box: bad set", "add_play_box", { set: "zzzz", name: "X", packs: 36 }, ["no set ZZZZ"], true);
+  const dsk = [...docs.keys()].find(k => k.startsWith("playBoxes/dsk-"))!.split("/")[1];
+  const paidFor = (id: string) => (docs.get(`playBoxCosts/${id}`)?.fields as { cost?: { doubleValue?: number; integerValue?: string } } | undefined)?.cost;
+  ok("a new box's price is kept apart", Number(paidFor(dsk)?.doubleValue ?? paidFor(dsk)?.integerValue) === 120 && !("cost" in (docs.get(`playBoxes/${dsk}`)?.fields ?? {})));
   await expect("update a box", "update_play_box", { box: "Duskmourn", cost: 99.5, packs_left: 20 }, ["99.50", "36 -> 20"]);
+  ok("a changed price is kept apart", Number(paidFor(dsk)?.doubleValue ?? paidFor(dsk)?.integerValue) === 99.5 && !("cost" in (docs.get(`playBoxes/${dsk}`)?.fields ?? {})));
 
   // --- Disconnecting ---
   ok("revoke", (await post("/oauth/revoke", new URLSearchParams({ token: r1.body.refresh_token }))).status === 200);

@@ -2,24 +2,28 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import type { BoxEv } from "@/lib/boxEv";
-import { DRAFT_PACKS, SEALED_PACKS, isReusableBox, newBoxData, seatCost } from "@/lib/boxTypes";
+import { BOX_COSTS, DRAFT_PACKS, SEALED_PACKS, isReusableBox, newBoxData, seatCost, type BoxCost } from "@/lib/boxTypes";
 import type { MarketPrice } from "@/app/api/market-price/route";
 import { notesForBox } from "../contentNotes";
 import { commit, getDoc, listDocs } from "../firestore";
 import { SITE } from "../oauth";
 import { OVERWRITE, READ, WRITE, day, money, plural, siteApi, text, warningLabels, warningsText } from "./shared";
 
-interface Box { id: string; name: string; type: string; format?: string; capacity?: string; remaining: number; total: number; cost?: string | number; marketPrice?: string; setCode?: string }
-const FIELDS = ["name", "type", "format", "capacity", "remaining", "total", "cost", "marketPrice", "setCode"];
+interface Box { id: string; name: string; type: string; format?: string; capacity?: string; remaining: number; total: number; cost?: number; marketPrice?: string; setCode?: string }
+const FIELDS = ["name", "type", "format", "capacity", "remaining", "total", "marketPrice", "setCode"];
 const firstSet = (b: Pick<Box, "setCode">) => (b.setCode ?? "").split(",")[0].trim().toUpperCase();
 const toBox = (d: { id: string; data: Omit<Box, "id"> }): Box => ({ ...d.data, id: d.id, name: d.data.name.trim() });
+
+// What was paid is kept apart from the public box (see BOX_COSTS); only these owner-only tools read it
+const costOf = async (id: string) => Number((await getDoc<BoxCost>(`${BOX_COSTS}/${id}`))?.data.cost) || undefined;
+const allCosts = async () => new Map((await listDocs<BoxCost>(BOX_COSTS)).map(d => [d.id, Number(d.data.cost) || undefined]));
 
 async function findBox(idOrName: string): Promise<{ box: Box; updateTime: string }> {
   const wanted = idOrName.trim();
   const direct = /^[\w-]{1,80}$/.test(wanted) ? await getDoc<Omit<Box, "id">>(`playBoxes/${wanted}`) : null;
-  if (direct) return { box: toBox(direct), updateTime: direct.updateTime };
+  if (direct) return { box: { ...toBox(direct), cost: await costOf(direct.id) }, updateTime: direct.updateTime };
   const named = (await listDocs<Omit<Box, "id">>("playBoxes", FIELDS)).filter(d => d.data.name.trim().toLowerCase() === wanted.toLowerCase());
-  if (named.length === 1) return { box: toBox(named[0]), updateTime: named[0].updateTime };
+  if (named.length === 1) return { box: { ...toBox(named[0]), cost: await costOf(named[0].id) }, updateTime: named[0].updateTime };
   throw new Error(named.length ? `${named.length} boxes are named "${wanted}". Use the ID: ${named.map(d => d.id).join(", ")}.` : `No play box "${wanted}". list_play_boxes shows every box and its ID.`);
 }
 
@@ -54,7 +58,8 @@ export function registerBoxTools(server: McpServer) {
     inputSchema: z.strictObject({ with_values: z.boolean().default(true).describe("Include market price and EV; false is faster") }),
     annotations: READ,
   }, async ({ with_values }) => {
-    const boxes = (await listDocs<Omit<Box, "id">>("playBoxes", FIELDS)).map(toBox);
+    const [docs, costs] = await Promise.all([listDocs<Omit<Box, "id">>("playBoxes", FIELDS), allCosts()]);
+    const boxes = docs.map(d => ({ ...toBox(d), cost: costs.get(d.id) }));
     const dates = await releaseDates([...new Set(boxes.map(firstSet).filter(Boolean))]);
     boxes.sort((a, b) => (dates[firstSet(b)] ?? "").localeCompare(dates[firstSet(a)] ?? "") || a.name.localeCompare(b.name));
     const lines: string[] = [];
@@ -150,8 +155,8 @@ export function registerBoxEdits(server: McpServer) {
     const known = await siteApi<{ releases: Record<string, string> }>(`/api/sets?codes=${set}`);
     if (!known.releases[set]) throw new Error(`Scryfall has no set ${set}. Check the code.`);
     const id = `${set.toLowerCase()}-${Math.random().toString(36).slice(2, 10)}`;
-    const data = newBoxData({ name: a.name.trim(), setCode: set, type: a.type, total: a.packs, cost: a.cost?.toFixed(2) ?? "", marketPrice: "", imageUrl: "" });
-    await commit([{ create: `playBoxes/${id}`, data }]);
+    const data = newBoxData({ name: a.name.trim(), setCode: set, type: a.type, total: a.packs, marketPrice: "", imageUrl: "" });
+    await commit([{ create: `playBoxes/${id}`, data }, ...(a.cost !== undefined ? [{ set: `${BOX_COSTS}/${id}`, data: { cost: a.cost } }] : [])]);
     return text(`Added ${data.name} (${id}): ${data.type}, ${plural(a.packs, "pack")}.`, `${SITE}/play-box/${id}`);
   });
 
@@ -172,12 +177,17 @@ export function registerBoxEdits(server: McpServer) {
     const total = a.packs_total ?? b.total, left = a.packs_left ?? Math.min(b.remaining, total);
     if (left > total) throw new Error(`A box of ${total} can't have ${left} packs left. Nothing was changed.`);
     const next: Partial<Box> = {
-      ...(a.name ? { name: a.name.trim() } : {}), ...(a.set ? { setCode: a.set.toUpperCase() } : {}), ...(a.cost !== undefined ? { cost: a.cost.toFixed(2) } : {}),
+      ...(a.name ? { name: a.name.trim() } : {}), ...(a.set ? { setCode: a.set.toUpperCase() } : {}),
       ...(left !== b.remaining ? { remaining: left } : {}), ...(total !== b.total ? { total } : {}),
     };
     const keys = Object.keys(next) as (keyof Box)[];
-    if (!keys.length) return text("Nothing to change.");
-    await commit([{ patch: `playBoxes/${b.id}`, data: next as Record<string, unknown>, ifUpdateTime: updateTime }]);
-    return text(`Updated ${b.name} (${b.id}):`, ...keys.map(k => `- ${k}: ${b[k] ?? "(none)"} -> ${next[k]}`));
+    const newCost = a.cost !== undefined && a.cost !== b.cost;
+    if (!keys.length && !newCost) return text("Nothing to change.");
+    await commit([
+      ...(keys.length ? [{ patch: `playBoxes/${b.id}`, data: next as Record<string, unknown>, ifUpdateTime: updateTime }] : []),
+      ...(newCost ? [{ set: `${BOX_COSTS}/${b.id}`, data: { cost: a.cost } }] : []),
+    ]);
+    return text(`Updated ${b.name} (${b.id}):`, ...keys.map(k => `- ${k}: ${b[k] ?? "(none)"} -> ${next[k]}`),
+      newCost && `- cost: ${b.cost ? money(b.cost) : "(none)"} -> ${money(a.cost!)}`);
   });
 }

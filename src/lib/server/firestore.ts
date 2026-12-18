@@ -116,6 +116,8 @@ export async function findDocs<T>(collection: string, field: string, value: stri
 export type Write =
   /** A new document; refused if one is already there */
   | { create: string; data: Record<string, unknown> }
+  /** The whole document, made or replaced, with no condition */
+  | { set: string; data: Record<string, unknown> }
   /** Change only the fields given (undefined removes one). Refused if the document is gone, or changed since `ifUpdateTime`. */
   | { patch: string; data: Record<string, unknown>; ifUpdateTime?: string }
   /** Refused if the document is already gone, when mustExist is set, or changed since `ifUpdateTime` */
@@ -128,6 +130,7 @@ export async function commit(writes: Write[]): Promise<void> {
     method: "POST",
     body: { writes: writes.map(w => {
       if ("create" in w) return { update: { name: `${ROOT}/${w.create}`, fields: encodeFields(w.data) }, currentDocument: { exists: false } };
+      if ("set" in w) return { update: { name: `${ROOT}/${w.set}`, fields: encodeFields(w.data) } };
       if ("patch" in w) {
         return {
           update: { name: `${ROOT}/${w.patch}`, fields: encodeFields(w.data) },
