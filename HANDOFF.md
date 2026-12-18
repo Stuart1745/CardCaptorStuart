@@ -171,7 +171,8 @@ Play box pages, deck pages and events with a box show a closed "Content warnings
 
 - `data/content-topics.json` holds the topics (each a Scryfall search, mostly its volunteers' `art:` tags) and `hide`, art checked by eye that doesn't show the topic. When unsure, leave the warning in. Check at full size: many tagged spiders and snakes are small.
 - `scripts/build_content_notes.py` turns it into `data/content-notes.json`. Run it after changing topics; the weekly stats job runs it too. `--raw FILE` also lists every match with its art, for checking.
-- `GET /api/content-notes?box=ID` or `?deck=ID` (`lib/server/contentNotes.ts`). A box gets everything its packs can hold, bonus sheets and Special Guests included; a Jumpstart or Beginner box its own card list; a deck its exact printings. A set outside `data/pack-contents` says it hasn't been checked.
+- `GET /api/content-notes?box=ID` or `?deck=ID` (`lib/server/contentNotes.ts`). A box gets everything its packs can hold, bonus sheets and Special Guests included; a Jumpstart or Beginner box its own card list (precomputed into the index as `products`); a deck its exact printings.
+- Never make server code read a file in `public/` (or list one in `outputFileTracingIncludes`). App Hosting's adapter (14.0.21) then skips copying the rest of `public/`, and every image on the site 404s; that happened 2026-12-15 to 12-17. `test:content-notes` checks for it. A set outside `data/pack-contents` says it hasn't been checked.
 - Test: `npm run build && npm run test:content-notes`.
 
 ## Pre-Push Hook

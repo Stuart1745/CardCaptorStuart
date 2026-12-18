@@ -12,12 +12,15 @@ interface Index {
   topics: { id: string; label: string }[];
   /** Set code -> topic number -> names of the cards its packs can hold */
   sets: Record<string, Record<string, string[]>>;
+  /** Fixed product (Jumpstart, Beginner Box) -> topic number -> names of its own cards */
+  products: Record<string, Record<string, string[]>>;
   /** Scryfall ID of a printing -> its name and topic numbers */
   cards: Record<string, [string, number[]]>;
 }
 
 let loading: Promise<Index> | null = null;
-// Paths are spelled out where they are read, so the build bundles only these files
+// The path is spelled out so the build bundles only this file. Never read public/ here: a traced
+// public/ file made App Hosting skip copying the rest of public/, and every image went missing.
 const index = () => (loading ??= readFile(path.join(process.cwd(), "data", "content-notes.json"), "utf8").then(s => JSON.parse(s) as Index).catch(e => { loading = null; throw e; }));
 
 function list(topics: Index["topics"], found: Map<number, Set<string>>): ContentNotes {
@@ -45,13 +48,13 @@ export async function notesForCards(ids: Iterable<string>): Promise<ContentNotes
 
 /** For everything that can come out of a box's packs, or the exact cards of a fixed product. */
 export async function notesForBox(box: { type?: string; setCode?: string }): Promise<ContentNotes> {
+  const { topics, sets, products } = await index(), found = new Map<number, Set<string>>();
   const product = jumpstartProduct(box.type, box.setCode);
   if (product) {
-    const raw = await readFile(path.join(process.cwd(), "public", "data", "jumpstart", `${product}.json`), "utf8");
-    const { cards } = JSON.parse(raw) as { cards: Record<string, unknown> };
-    return notesForCards(Object.keys(cards));
+    if (!Object.hasOwn(products, product)) return { checked: false, warnings: [] };
+    for (const [t, names] of Object.entries(products[product])) add(found, Number(t), names);
+    return list(topics, found);
   }
-  const { topics, sets } = await index(), found = new Map<number, Set<string>>();
   const codes = (box.setCode ?? "").split(",").map(s => s.trim().toUpperCase()).filter(s => Object.hasOwn(sets, s));
   if (!codes.length) return { checked: false, warnings: [] };
   for (const code of codes) for (const [t, names] of Object.entries(sets[code])) add(found, Number(t), names);

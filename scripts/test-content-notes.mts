@@ -1,7 +1,7 @@
 // End-to-end test of the content warnings: the right cards for a box, a deck and a fixed product,
 // and no pretending a set was checked when it wasn't. Nothing real is touched.
 //   npm run build && npm run test:content-notes
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { SITE, docs, finish, ok, put, ready } from "./test-site.mjs";
 import type { ContentNotes } from "../src/lib/contentNotes";
 
@@ -21,6 +21,12 @@ try {
   // --- The index ---
   ok("the index was made from these topics", JSON.stringify(index.topics.map(t => t.id)) === JSON.stringify(topics.topics.map(t => t.id)));
   ok("every ruled-out topic is a real one", Object.keys(topics.hide).every(id => topics.topics.some(t => t.id === id)));
+
+  ok("every fixed product is in the index", ["j25", "fdn-beginner"].every(p => Object.hasOwn((index as unknown as { products: object }).products, p)));
+  // A traced public/ file makes App Hosting skip copying the rest of public/ (every image went missing)
+  const traced = readdirSync(".next/server", { recursive: true, encoding: "utf8" }).filter(f => f.endsWith(".nft.json"))
+    .flatMap(f => (JSON.parse(readFileSync(`.next/server/${f}`, "utf8")) as { files: string[] }).files.filter(t => /(^|\/)public\//.test(t)).map(t => `${f}: ${t}`));
+  ok("no server code reads public/", traced.length === 0, traced.join("\n"));
 
   // --- Every real box and deck ---
   for (const key of docs.keys()) {

@@ -6,6 +6,7 @@ come from Scryfall searches, mostly on its volunteer-made art tags, so the art t
 printing's own. Output:
   cards  every matching paper printing: Scryfall ID -> [name, [topic numbers]]   (for decks)
   sets   for each set in data/pack-contents, what its packs can hold: topic number -> [names]
+  products  the same for each fixed product in public/data/jumpstart, from its exact cards
          A set's packs are its booster cards in any version, its bonus sheet (a masterpiece
          set under it) and the Special Guests released with it.
 
@@ -64,6 +65,22 @@ def art_id(c: dict) -> str:
     return c.get("illustration_id") or "+".join(f.get("illustration_id", "") for f in c.get("card_faces", []))
 
 
+def products(cards: dict[str, list]) -> dict[str, dict[str, list[str]]]:
+    """Each fixed product's warnings, from the matches among its exact printings.
+
+    Worked out here so the site never reads public/ from the server: a traced public/ file made
+    App Hosting skip copying the rest of public/ (every image went missing, 2026-12-15)."""
+    out = {}
+    for f in sorted((DATA.parent / "public" / "data" / "jumpstart").glob("*.json")):
+        found: dict[int, set[str]] = defaultdict(set)
+        for card_id in json.loads(f.read_text(encoding="utf8"))["cards"]:
+            name, ids = cards.get(card_id, ("", []))
+            for i in ids:
+                found[i].add(name)
+        out[f.stem] = {str(i): sorted(n) for i, n in sorted(found.items())}
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--raw")
@@ -111,6 +128,7 @@ def main() -> int:
         "sets": {s: {str(i): sorted(names) for i, names in sorted(v.items())} for s, v in sorted(sets.items())},
         "cards": {k: [c["name"], ids] for k, (c, ids) in sorted(matches.items())},
     }
+    out["products"] = products(out["cards"])
     path = DATA / "content-notes.json"
     old = json.loads(path.read_text(encoding="utf8")) if path.exists() else {}
     if {**old, "generatedAt": None} == {**out, "generatedAt": None}:
