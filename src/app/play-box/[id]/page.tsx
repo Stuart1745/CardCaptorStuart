@@ -1006,14 +1006,6 @@ export default function PlayboxDetailsPage() {
           </div>
         )}
 
-        {user && boxInfo.total > 0 && !isReusableBox(boxInfo.type) && boxInfo.setCode && (
-          // Expected value is for signed-in visitors (total > 0 = the box has loaded); what was
-          // paid stays admin-only
-          <BoxEvPanel setCode={boxInfo.setCode.split(",")[0].trim()} type={boxInfo.type || "Play Booster Box"}
-            packs={boxInfo.total} remaining={boxInfo.remaining}
-            paid={isAdmin && !isSharedMode ? Number(box?.cost) || undefined : undefined} />
-        )}
-
         {jsProduct ? (
           <JumpstartGuide product={jsProduct} />
         ) : (
@@ -1188,8 +1180,10 @@ export default function PlayboxDetailsPage() {
                           </React.Fragment>
                         ))}
                       </p>
-                      <span className={`sticker text-xs font-bold uppercase px-2 py-0.5 rounded-md ${getTierStyle(tier)}`}>
-                        Tier {tier}
+                      {/* The tier is the first thing to compare between archetypes, so it reads big */}
+                      <span className={`sticker inline-flex items-baseline gap-2 px-3.5 py-1.5 rounded-lg border ${getTierStyle(tier)}`}>
+                        <span className="text-sm font-bold uppercase tracking-wider">Tier</span>
+                        <span className="text-4xl font-extrabold leading-none">{tier}</span>
                       </span>
                     </div>
                     <h3 className="text-xl font-bold text-paper-900 dark:text-paper-100 mt-2">{archetype.name}</h3>
@@ -1213,7 +1207,7 @@ export default function PlayboxDetailsPage() {
           const colorless = manaFixing.filter(c => !c.type_line.includes("Land") && isColorlessHelper(c));
           const spells = manaFixing.filter(c => !c.type_line.includes("Land") && !isColorlessHelper(c));
           return (
-            <section>
+            <section className="mb-12">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mb-5">
                 <h2 className="font-brand font-bold text-xl text-paper-900 dark:text-paper-100 washi-block flex items-center gap-2">
                   <MapIcon className="w-5 h-5 text-sakura-600 dark:text-sakura-400" /> Mana Fixing
@@ -1231,6 +1225,14 @@ export default function PlayboxDetailsPage() {
           );
         })()}
         </>
+        )}
+
+        {user && boxInfo.total > 0 && !isReusableBox(boxInfo.type) && boxInfo.setCode && (
+          // Expected value is for signed-in visitors (total > 0 = the box has loaded); what was
+          // paid stays admin-only. Last on the page: how to play the set comes first.
+          <BoxEvPanel setCode={boxInfo.setCode.split(",")[0].trim()} type={boxInfo.type || "Play Booster Box"}
+            packs={boxInfo.total} remaining={boxInfo.remaining}
+            paid={isAdmin && !isSharedMode ? Number(box?.cost) || undefined : undefined} />
         )}
       </div>
 
