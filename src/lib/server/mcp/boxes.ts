@@ -4,9 +4,10 @@ import * as z from "zod/v4";
 import type { BoxEv } from "@/lib/boxEv";
 import { DRAFT_PACKS, SEALED_PACKS, isReusableBox, newBoxData, seatCost } from "@/lib/boxTypes";
 import type { MarketPrice } from "@/app/api/market-price/route";
+import { notesForBox } from "../contentNotes";
 import { commit, getDoc, listDocs } from "../firestore";
 import { SITE } from "../oauth";
-import { OVERWRITE, READ, WRITE, day, money, plural, siteApi, text } from "./shared";
+import { OVERWRITE, READ, WRITE, day, money, plural, siteApi, text, warningLabels, warningsText } from "./shared";
 
 interface Box { id: string; name: string; type: string; format?: string; capacity?: string; remaining: number; total: number; cost?: string | number; marketPrice?: string; setCode?: string }
 const FIELDS = ["name", "type", "format", "capacity", "remaining", "total", "cost", "marketPrice", "setCode"];
@@ -49,7 +50,7 @@ interface Guide {
 export function registerBoxTools(server: McpServer) {
   server.registerTool("list_play_boxes", {
     title: "List play boxes",
-    description: "Every sealed box the owner has, newest set first: packs left, what it cost, today's TCGplayer price, and the expected value (EV) of a pack, a draft (3 packs), a sealed pool (6 packs) and a box, plus a draft cost per person (the higher of paid and EV). EV counts cards worth $1 or more. Cubes, Jumpstart and Beginner boxes are replayed, not opened, so they have no EV.",
+    description: "Every sealed box the owner has, newest set first: packs left, what it cost, today's TCGplayer price, and the expected value (EV) of a pack, a draft (3 packs), a sealed pool (6 packs) and a box, plus a draft cost per person (the higher of paid and EV) and the content warnings in its card art. EV counts cards worth $1 or more. Cubes, Jumpstart and Beginner boxes are replayed, not opened, so they have no EV.",
     inputSchema: z.strictObject({ with_values: z.boolean().default(true).describe("Include market price and EV; false is faster") }),
     annotations: READ,
   }, async ({ with_values }) => {
@@ -66,6 +67,7 @@ export function registerBoxTools(server: McpServer) {
           `  ${isReusableBox(b.type) ? `${plural(b.total, "pack")}, replayed` : `${b.remaining} of ${b.total} packs left`}${Number(b.cost) ? ` · cost ${money(Number(b.cost))}` : ""}${market ? ` · market ${money(market.marketPrice)}` : b.marketPrice ? ` · market $${b.marketPrice} (entered by hand)` : ""}`,
           ...(ev ? [`  ${evLine(ev, b.total)}`] : []),
           ...(with_values ? draftSeat(b, ev) : []),
+          `  Content warnings: ${await notesForBox(b).then(warningLabels, () => "couldn't be loaded")}`,
         ].join("\n");
       })));
     }
@@ -74,18 +76,19 @@ export function registerBoxTools(server: McpServer) {
 
   server.registerTool("get_play_box", {
     title: "Get a play box",
-    description: "One sealed box in detail: packs left, cost, today's price, expected value by rarity and the cards that add the most to it. For how to draft the set, use get_draft_guide.",
+    description: "One sealed box in detail: content warnings (the cards whose art shows spiders, blood, guns and so on, by name), packs left, cost, today's price, expected value by rarity and the cards that add the most to it. For how to draft the set, use get_draft_guide.",
     inputSchema: z.strictObject({ box: boxRef }),
     annotations: READ,
   }, async ({ box: ref }) => {
     const { box: b } = await findBox(ref);
-    const [ev, market] = await Promise.all([evOf(b), marketOf(b)]);
+    const [ev, market, warnings] = await Promise.all([evOf(b), marketOf(b), warningsText(notesForBox(b), "box")]);
     return text(
       `# ${b.name} (${b.id})`, `${SITE}/play-box/${b.id}`,
       `${b.setCode} · ${b.type}${b.capacity ? ` · ${b.capacity}` : ""}`,
       isReusableBox(b.type) ? `${plural(b.total, "pack")}, replayed rather than opened` : `${b.remaining} of ${b.total} packs left`,
       Number(b.cost) > 0 && `Cost ${money(Number(b.cost))} (${money(Number(b.cost) / b.total)} a pack)`,
       market && `Market price ${money(market.marketPrice)} (${market.source})`,
+      `\n${warnings}`,
       ev && `\n${evLine(ev, b.total)}. Counts cards worth ${money(ev.bulkFloor)} or more; with bulk it is ${money(ev.allCardsPerPack)} a pack. An average: one box can land well above or below.`,
       ev && `By rarity, per pack: ${ev.byRarity.map(r => `${r.label} ${money(r.perPack)}`).join(", ")}`,
       ev && `\nCards that add the most:\n${ev.top.map(c => `- ${c.name}${c.foil ? " (foil)" : ""}: ${money(c.price)}, one in ${Math.round(1 / c.perPack).toLocaleString("en-US")} packs`).join("\n")}`,

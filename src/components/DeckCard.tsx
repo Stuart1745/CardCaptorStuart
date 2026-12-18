@@ -58,7 +58,7 @@ export function DeckCard({ deck, onPodSelect, value }: { deck: Deck; onPodSelect
               )}
             </div>
             <div className="flex gap-1.5 shrink-0">
-              {deck.colors.map(c => <ManaIcon key={c} symbol={c} size={24} />)}
+              {deck.colors.map(c => <ManaIcon key={c} symbol={c} size={30} />)}
             </div>
           </div>
 

@@ -25,7 +25,6 @@ const namedImage = (name: string) => `https://api.scryfall.com/cards/named?exact
 const scryfallSearch = (name: string) => `https://scryfall.com/search?q=${encodeURIComponent(`!"${name}"`)}`;
 const sectionId = (label: string) => `cards-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
 
-
 export default function DeckDetailsPage() {
   const params = useParams();
   const id = params?.id as string;
@@ -239,80 +238,31 @@ export default function DeckDetailsPage() {
   return (
     <main className="flex-1 bg-transparent p-4 md:p-8">
       <div className="max-w-7xl mx-auto">
-        <Link href="/decks" className="inline-flex items-center gap-2 text-sm text-paper-500 dark:text-paper-400 hover:text-sakura-600 dark:hover:text-sakura-400 mb-6 transition-colors">
-          <ArrowLeft className="w-4 h-4" />
-          Back to Deck Hub
-        </Link>
-
-        {/* Before the commander card, so the warning comes before any art */}
-        <ContentWarnings kind="deck" id={deck.id} version={deck.updatedAt} className="mb-6" />
-
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-8">
-          <div className="flex flex-col sm:flex-row sm:items-center gap-5 sm:gap-8 min-w-0">
-            {commanderCard ? (
-              <a href={commanderCard.scryfallUri ?? "#"} target="_blank" rel="noopener noreferrer"
-                aria-label={`${commanderCard.name} on Scryfall`}
-                onMouseEnter={e => showPreview(commanderCard, e.currentTarget)} onMouseLeave={hidePreview}
-                onFocus={e => showPreview(commanderCard, e.currentTarget, true)} onBlur={hidePreview}
-                className="w-36 sm:w-48 lg:w-56 shrink-0 aspect-[488/680] rounded-[4.5%/3.2%] overflow-hidden shadow-lg ring-1 ring-paper-900/10 dark:ring-white/10 bg-paper-200 dark:bg-paper-800 hover:ring-2 hover:ring-sakura-500 transition-shadow duration-150">
-                <img src={commanderCard.image} alt={commanderCard.name} className="w-full h-full object-cover" />
-              </a>
-            ) : (
-              <div className="w-24 h-24 rounded-full overflow-hidden border-4 border-white dark:border-paper-800 shadow-lg shrink-0 bg-paper-200 dark:bg-paper-800">
-                {deck.thumbnail && <img src={deck.thumbnail} alt={deck.commander ?? deck.name} className="w-full h-full object-cover" />}
-              </div>
-            )}
-            <div className="min-w-0">
-              <h1 className="text-3xl md:text-4xl font-brand font-bold text-paper-900 dark:text-paper-50"><span className="washi">{deck.name}</span></h1>
-              <p className="text-paper-500 dark:text-paper-400 mt-1 flex flex-wrap items-center gap-2">
-                <span>{deck.format}{total > 0 ? ` · ${total} cards` : ""}{deck.commander ? ` · ${deck.commander}` : ""}</span>
-                <span className="flex gap-1.5">
-                  {deck.colors.map(c => <ManaIcon key={c} symbol={c} size={28} />)}
-                </span>
-              </p>
-              {(bracket || deck.precon || (deck.pods && deck.pods.length > 0)) && (
-                <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                  {deck.precon && (
-                    <span className="sticker text-xs font-bold px-2 py-1 rounded-md bg-sky-200 text-sky-950">Precon · {preconLabel(deck)}</span>
-                  )}
-                  {bracket && (
-                    <span title={bracket.detail} className={`sticker text-xs font-bold px-2 py-1 rounded-md ${bracket.estimated
-                      ? "border border-dashed border-paper-400 text-paper-700 dark:text-paper-300"
-                      : "bg-butter text-amber-950"}`}>
-                      {bracket.estimated ? `${bracket.label} (estimated)` : bracket.label}
-                    </span>
-                  )}
-                  {deck.pods?.map(p => (
-                    <Link key={p} href={`/decks?pod=${encodeURIComponent(p)}`} title={`All decks in ${p}`} className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-sakura-50 dark:bg-sakura-900/30 text-sakura-800 dark:text-sakura-200 border border-sakura-200 dark:border-sakura-800/60 py-1 hover:bg-sakura-100 dark:hover:bg-sakura-900/50 transition-colors"><Users className="w-3 h-3" aria-hidden /> {p}</Link>
-                  ))}
-                </div>
-              )}
-              {deck.description && (
-                <div className="mt-3 max-w-2xl text-paper-700 dark:text-paper-200 leading-relaxed">
-                  <RichText text={deck.description} cardLink={cardLink} autoLink={autoLink} />
-                </div>
-              )}
-            </div>
-          </div>
-          <div className="flex flex-wrap gap-3">
+        {/* One toolbar: the way back on the left, what you can do with the deck on the right */}
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 mb-5">
+          <Link href="/decks" className="inline-flex items-center gap-2 text-sm text-paper-500 dark:text-paper-400 hover:text-sakura-600 dark:hover:text-sakura-400 transition-colors">
+            <ArrowLeft className="w-4 h-4" />
+            Back to Deck Hub
+          </Link>
+          <div className="flex flex-wrap items-center gap-2">
             {deck.link && (
               <a href={deck.link} target="_blank" rel="noopener noreferrer"
-                className="flex items-center gap-2 px-4 py-2 bg-paper-100 dark:bg-paper-800 text-paper-700 dark:text-paper-300 rounded-lg hover:bg-paper-200 dark:hover:bg-paper-700 font-medium">
+                className="flex items-center gap-2 px-3 py-1.5 text-sm bg-paper-100 dark:bg-paper-800 text-paper-700 dark:text-paper-300 rounded-lg hover:bg-paper-200 dark:hover:bg-paper-700 font-medium">
                 <ExternalLink className="w-4 h-4" /> {linkLabel(deck.link)}
               </a>
             )}
             <button type="button" onClick={() => setIsShareOpen(true)}
-              className="flex items-center gap-2 px-4 py-2 bg-paper-100 dark:bg-paper-800 text-paper-700 dark:text-paper-300 rounded-lg hover:bg-paper-200 dark:hover:bg-paper-700 font-medium">
+              className="flex items-center gap-2 px-3 py-1.5 text-sm bg-paper-100 dark:bg-paper-800 text-paper-700 dark:text-paper-300 rounded-lg hover:bg-paper-200 dark:hover:bg-paper-700 font-medium">
               <Share2 className="w-4 h-4" /> Share
             </button>
             {isAdmin && (
               <>
                 <button type="button" onClick={() => setIsEditorOpen(true)}
-                  className="flex items-center gap-2 px-4 py-2 bg-accent text-on-accent rounded-lg hover:bg-accent-hover font-medium shadow-sm">
+                  className="flex items-center gap-2 px-3 py-1.5 text-sm bg-accent text-on-accent rounded-lg hover:bg-accent-hover font-medium shadow-sm">
                   <Edit3 className="w-4 h-4" /> Edit Deck
                 </button>
                 <button type="button" onClick={() => setConfirmDelete(true)}
-                  className="flex items-center gap-2 px-4 py-2 text-red-600 dark:text-red-400 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 font-medium">
+                  className="flex items-center gap-2 px-3 py-1.5 text-sm text-red-600 dark:text-red-400 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 font-medium">
                   <Trash2 className="w-4 h-4" /> Delete
                 </button>
               </>
@@ -320,11 +270,79 @@ export default function DeckDetailsPage() {
           </div>
         </div>
 
-        {bracket && <BracketPanel deck={deck} cardLink={cardLink} />}
+        {confirmDelete && (
+          <div role="alert" className="mb-5 p-4 rounded-xl border border-red-200 dark:border-red-800/50 bg-red-50 dark:bg-red-900/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <p className="text-red-800 dark:text-red-300">Delete <strong>{deck.name}</strong>? This can&apos;t be undone.{deleteError && <span className="block text-sm mt-1">{deleteError}</span>}</p>
+            <div className="flex gap-2">
+              <button type="button" onClick={() => { setConfirmDelete(false); setDeleteError(null); }}
+                className="px-4 py-2 rounded-lg text-paper-700 dark:text-paper-300 hover:bg-white/60 dark:hover:bg-paper-800 font-medium">Keep deck</button>
+              <button type="button" onClick={handleDelete}
+                className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white font-medium">Delete deck</button>
+            </div>
+          </div>
+        )}
 
-        {(hasGuide || hasPrimer || glance.length > 0) && (
-          <div className="grid gap-6 mb-8 lg:grid-cols-[minmax(0,1fr)_17rem] items-start">
-            {hasGuide || hasPrimer ? (
+        {/* Before the commander card, so the warning comes before any art */}
+        <ContentWarnings kind="deck" id={deck.id} version={deck.updatedAt} className="mb-6" />
+
+        {/* The deck on the left, At a glance in the right rail from the top, so the header's empty side is used */}
+        <div className={`grid gap-6 mb-8 items-start ${glance.length > 0 ? "lg:grid-cols-[minmax(0,1fr)_17rem]" : ""}`}>
+          <div className="min-w-0 [&>*:last-child]:mb-0">
+            {/* Phones: the commander card sits beside the name instead of alone on its own row */}
+            <header className={`grid gap-x-4 sm:gap-x-7 gap-y-4 items-start mb-8 ${commanderCard ? "grid-cols-[6.5rem_minmax(0,1fr)] sm:grid-cols-[10rem_minmax(0,1fr)] xl:grid-cols-[13rem_minmax(0,1fr)]" : "grid-cols-[auto_minmax(0,1fr)]"}`}>
+              {commanderCard ? (
+                <a href={commanderCard.scryfallUri ?? "#"} target="_blank" rel="noopener noreferrer"
+                  aria-label={`${commanderCard.name} on Scryfall`}
+                  onMouseEnter={e => showPreview(commanderCard, e.currentTarget)} onMouseLeave={hidePreview}
+                  onFocus={e => showPreview(commanderCard, e.currentTarget, true)} onBlur={hidePreview}
+                  className="sm:row-span-2 w-full aspect-[488/680] rounded-[4.5%/3.2%] overflow-hidden shadow-lg ring-1 ring-paper-900/10 dark:ring-white/10 bg-paper-200 dark:bg-paper-800 hover:ring-2 hover:ring-sakura-500 transition-shadow duration-150">
+                  <img src={commanderCard.image} alt={commanderCard.name} className="w-full h-full object-cover" />
+                </a>
+              ) : (
+                <div className="sm:row-span-2 w-20 h-20 sm:w-24 sm:h-24 rounded-full overflow-hidden border-4 border-white dark:border-paper-800 shadow-lg shrink-0 bg-paper-200 dark:bg-paper-800">
+                  {deck.thumbnail && <img src={deck.thumbnail} alt={deck.commander ?? deck.name} className="w-full h-full object-cover" />}
+                </div>
+              )}
+              <div className="min-w-0 self-center sm:self-start sm:pt-2">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                  <h1 className="text-2xl sm:text-3xl md:text-4xl font-brand font-bold text-paper-900 dark:text-paper-50 text-balance"><span className="washi">{deck.name}</span></h1>
+                  {deck.colors.length > 0 && (
+                    <span className="flex gap-1.5">
+                      {deck.colors.map(c => <ManaIcon key={c} symbol={c} size={34} />)}
+                    </span>
+                  )}
+                </div>
+                <p className="text-sm sm:text-base text-paper-500 dark:text-paper-400 mt-2">
+                  {deck.format}{total > 0 ? ` · ${total} cards` : ""}{deck.commander ? ` · ${deck.commander}` : ""}
+                </p>
+                {(bracket || deck.precon || (deck.pods && deck.pods.length > 0)) && (
+                  <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                    {deck.precon && (
+                      <span className="sticker text-xs font-bold px-2 py-1 rounded-md bg-sky-200 text-sky-950">Precon · {preconLabel(deck)}</span>
+                    )}
+                    {bracket && (
+                      <span title={bracket.detail} className={`sticker text-xs font-bold px-2 py-1 rounded-md ${bracket.estimated
+                        ? "border border-dashed border-paper-400 text-paper-700 dark:text-paper-300"
+                        : "bg-butter text-amber-950"}`}>
+                        {bracket.estimated ? `${bracket.label} (estimated)` : bracket.label}
+                      </span>
+                    )}
+                    {deck.pods?.map(p => (
+                      <Link key={p} href={`/decks?pod=${encodeURIComponent(p)}`} title={`All decks in ${p}`} className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full bg-sakura-50 dark:bg-sakura-900/30 text-sakura-800 dark:text-sakura-200 border border-sakura-200 dark:border-sakura-800/60 py-1 hover:bg-sakura-100 dark:hover:bg-sakura-900/50 transition-colors"><Users className="w-3 h-3" aria-hidden /> {p}</Link>
+                    ))}
+                  </div>
+                )}
+              </div>
+              {deck.description && (
+                <div className="col-span-2 sm:col-span-1 sm:col-start-2 max-w-2xl text-paper-700 dark:text-paper-200 leading-relaxed">
+                  <RichText text={deck.description} cardLink={cardLink} autoLink={autoLink} />
+                </div>
+              )}
+            </header>
+
+            {bracket && <BracketPanel deck={deck} cardLink={cardLink} />}
+
+            {(hasGuide || hasPrimer) && (
               <section className="bg-white dark:bg-paper-900 rounded-2xl border border-paper-200 dark:border-paper-800 shadow-sm min-w-0">
                 <div role="tablist" aria-label="Deck guide" className="flex flex-wrap items-end gap-1 px-3 md:px-4 pt-3 border-b border-paper-100 dark:border-paper-800">
                   {hasGuide && (
@@ -356,73 +374,61 @@ export default function DeckDetailsPage() {
                   )}
                 </div>
               </section>
-            ) : <div className="hidden lg:block" />}
-            {glance.length > 0 && (
-              <aside className="bg-white dark:bg-paper-900 rounded-2xl border border-paper-200 dark:border-paper-800 shadow-sm p-5 lg:sticky lg:top-20">
-                <h2 className="font-brand font-bold text-lg text-paper-900 dark:text-paper-100 mb-3">At a glance</h2>
-                {value && value.total > 0 && (
-                  <div className="mb-4 pb-4 border-b border-paper-100 dark:border-paper-800">
-                    <p className="text-xs font-semibold text-paper-600 dark:text-paper-400">Deck value</p>
-                    <p className="text-2xl font-bold tabular-nums text-paper-900 dark:text-paper-50">{formatPrice(value.total)}</p>
-                    <p className="text-[11px] leading-snug text-paper-500 dark:text-paper-400 mt-0.5">
-                      These exact printings{(deck.cards ?? []).some(c => c.foil) ? " and foils" : ""} at today&apos;s TCGplayer market price{value.unpriced ? `; ${value.unpriced} card${value.unpriced === 1 ? "" : "s"} with no price` : ""}.
-                    </p>
-                    {topCards.length > 0 && (
-                      <ol className="mt-3 space-y-1 text-sm">
-                        {topCards.map(c => (
-                          <li key={valueKey(c)} className="flex items-baseline justify-between gap-3">
-                            <span className="truncate">{cardLink(c.name, c.name.split(" // ")[0], `top-${c.name}`)}{c.foil ? <span className="text-[11px] text-paper-500 dark:text-paper-400"> foil</span> : null}</span>
-                            <span className="shrink-0 tabular-nums text-paper-600 dark:text-paper-300">{formatPrice(priceOf(c)! * c.qty)}</span>
-                          </li>
-                        ))}
-                      </ol>
-                    )}
-                  </div>
-                )}
-                <ul className="space-y-0.5 text-sm">
-                  {glance.map(g => (
-                    <li key={g.label}>
-                      <a href={`#${sectionId(g.label)}`} className="flex items-center justify-between gap-3 rounded-md px-2 py-1 -mx-2 hover:bg-paper-50 dark:hover:bg-paper-800 text-paper-700 dark:text-paper-200">
-                        <span className="truncate">{g.label}</span>
-                        <span className="tabular-nums text-paper-500 dark:text-paper-400">{g.count}</span>
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-                {curve.some(n => n > 0) && (
-                  <div className="mt-4 pt-4 border-t border-paper-100 dark:border-paper-800">
-                    <p className="text-xs font-semibold text-paper-600 dark:text-paper-400 mb-2">Mana curve (nonland)</p>
-                    <div className="flex items-end gap-1 h-16" aria-hidden>
-                      {curve.map((n, i) => (
-                        <div key={i} className="flex-1 flex flex-col justify-end h-full" title={`${n} at ${i === 7 ? "7+" : i}`}>
-                          <div className="w-full rounded-t bg-sakura-300 dark:bg-sakura-700" style={{ height: `${(n / Math.max(...curve)) * 100}%`, minHeight: n ? 2 : 0 }} />
-                        </div>
-                      ))}
-                    </div>
-                    <div className="flex gap-1 mt-1 text-[11px] text-paper-500 dark:text-paper-400 tabular-nums" aria-hidden>
-                      {curve.map((_, i) => <span key={i} className="flex-1 text-center">{i === 7 ? "7+" : i}</span>)}
-                    </div>
-                    <p className="sr-only">Mana curve: {curve.map((n, i) => `${n} at ${i === 7 ? "7 or more" : i}`).join(", ")}</p>
-                  </div>
-                )}
-              </aside>
             )}
           </div>
-        )}
+          {glance.length > 0 && (
+            <aside className="bg-white dark:bg-paper-900 rounded-2xl border border-paper-200 dark:border-paper-800 shadow-sm p-5 lg:sticky lg:top-20">
+              <h2 className="font-brand font-bold text-lg text-paper-900 dark:text-paper-100 mb-3">At a glance</h2>
+              {value && value.total > 0 && (
+                <div className="mb-4 pb-4 border-b border-paper-100 dark:border-paper-800">
+                  <p className="text-xs font-semibold text-paper-600 dark:text-paper-400">Deck value</p>
+                  <p className="text-2xl font-bold tabular-nums text-paper-900 dark:text-paper-50">{formatPrice(value.total)}</p>
+                  <p className="text-[11px] leading-snug text-paper-500 dark:text-paper-400 mt-0.5">
+                    These exact printings{(deck.cards ?? []).some(c => c.foil) ? " and foils" : ""} at today&apos;s TCGplayer market price{value.unpriced ? `; ${value.unpriced} card${value.unpriced === 1 ? "" : "s"} with no price` : ""}.
+                  </p>
+                  {topCards.length > 0 && (
+                    <ol className="mt-3 space-y-1 text-sm">
+                      {topCards.map(c => (
+                        <li key={valueKey(c)} className="flex items-baseline justify-between gap-3">
+                          <span className="truncate">{cardLink(c.name, c.name.split(" // ")[0], `top-${c.name}`)}{c.foil ? <span className="text-[11px] text-paper-500 dark:text-paper-400"> foil</span> : null}</span>
+                          <span className="shrink-0 tabular-nums text-paper-600 dark:text-paper-300">{formatPrice(priceOf(c)! * c.qty)}</span>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                </div>
+              )}
+              <ul className="space-y-0.5 text-sm">
+                {glance.map(g => (
+                  <li key={g.label}>
+                    <a href={`#${sectionId(g.label)}`} className="flex items-center justify-between gap-3 rounded-md px-2 py-1 -mx-2 hover:bg-paper-50 dark:hover:bg-paper-800 text-paper-700 dark:text-paper-200">
+                      <span className="truncate">{g.label}</span>
+                      <span className="tabular-nums text-paper-500 dark:text-paper-400">{g.count}</span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+              {curve.some(n => n > 0) && (
+                <div className="mt-4 pt-4 border-t border-paper-100 dark:border-paper-800">
+                  <p className="text-xs font-semibold text-paper-600 dark:text-paper-400 mb-2">Mana curve (nonland)</p>
+                  <div className="flex items-end gap-1 h-16" aria-hidden>
+                    {curve.map((n, i) => (
+                      <div key={i} className="flex-1 flex flex-col justify-end h-full" title={`${n} at ${i === 7 ? "7+" : i}`}>
+                        <div className="w-full rounded-t bg-sakura-300 dark:bg-sakura-700" style={{ height: `${(n / Math.max(...curve)) * 100}%`, minHeight: n ? 2 : 0 }} />
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex gap-1 mt-1 text-[11px] text-paper-500 dark:text-paper-400 tabular-nums" aria-hidden>
+                    {curve.map((_, i) => <span key={i} className="flex-1 text-center">{i === 7 ? "7+" : i}</span>)}
+                  </div>
+                  <p className="sr-only">Mana curve: {curve.map((n, i) => `${n} at ${i === 7 ? "7 or more" : i}`).join(", ")}</p>
+                </div>
+              )}
+            </aside>
+          )}
+        </div>
         {isAdmin && !deck.description && !deck.playGuide && !deck.primer && (
           <p className="mb-8 text-sm text-paper-500 dark:text-paper-400">No description, play guide or primer yet. Add them with Edit Deck.</p>
-        )}
-
-        {confirmDelete && (
-          <div role="alert" className="mb-8 p-4 rounded-xl border border-red-200 dark:border-red-800/50 bg-red-50 dark:bg-red-900/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <p className="text-red-800 dark:text-red-300">Delete <strong>{deck.name}</strong>? This can&apos;t be undone.{deleteError && <span className="block text-sm mt-1">{deleteError}</span>}</p>
-            <div className="flex gap-2">
-              <button type="button" onClick={() => { setConfirmDelete(false); setDeleteError(null); }}
-                className="px-4 py-2 rounded-lg text-paper-700 dark:text-paper-300 hover:bg-white/60 dark:hover:bg-paper-800 font-medium">Keep deck</button>
-              <button type="button" onClick={handleDelete}
-                className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white font-medium">Delete deck</button>
-            </div>
-          </div>
         )}
 
         {groups.length === 0 ? (

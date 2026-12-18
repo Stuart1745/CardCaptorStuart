@@ -932,76 +932,68 @@ export default function PlayboxDetailsPage() {
   return (
     <main className="flex-1 bg-transparent p-4 md:p-8">
       <div className="max-w-7xl mx-auto">
-        {!isSharedMode && (
-          <Link href="/play-box" className="inline-flex items-center gap-2 text-sm text-paper-500 dark:text-paper-400 hover:text-sakura-600 dark:hover:text-sakura-400 mb-6 transition-colors">
-            <ArrowLeft className="w-4 h-4" />
-            Back to Play Box
-          </Link>
-        )}
+        {/* One toolbar: the way back on the left, what you can do with the box on the right */}
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 mb-5">
+          {isSharedMode ? (
+            <span className="px-3 py-1.5 bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800 rounded-lg text-sm font-bold flex items-center gap-2">
+              <Share2 className="w-4 h-4" />
+              Read-Only Shared View
+            </span>
+          ) : (
+            <Link href="/play-box" className="inline-flex items-center gap-2 text-sm text-paper-500 dark:text-paper-400 hover:text-sakura-600 dark:hover:text-sakura-400 transition-colors">
+              <ArrowLeft className="w-4 h-4" />
+              Back to Play Box
+            </Link>
+          )}
+          {!isSharedMode && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" onClick={handleShare}
+                className="flex items-center gap-2 px-3 py-1.5 text-sm bg-paper-100 text-paper-700 dark:bg-paper-800 dark:text-paper-300 rounded-lg hover:bg-paper-200 dark:hover:bg-paper-700 transition-colors font-semibold">
+                {copied ? <Check className="w-4 h-4 text-emerald-500" /> : <Share2 className="w-4 h-4" />}
+                {copied ? "Copied Link!" : "Share Link"}
+              </button>
+              {isAdmin && (
+                <button type="button" onClick={() => setIsEditModalOpen(true)}
+                  className="flex items-center gap-2 px-3 py-1.5 text-sm bg-paper-100 text-paper-700 dark:bg-paper-800 dark:text-paper-300 rounded-lg hover:bg-paper-200 dark:hover:bg-paper-700 transition-colors font-semibold">
+                  <Settings className="w-4 h-4" /> Edit
+                </button>
+              )}
+              {isAdmin && !isReusableBox(boxInfo.type) && (
+                <button type="button" onClick={() => changePacks(-1)} disabled={isSavingPack || boxInfo.remaining <= 0}
+                  className="flex items-center gap-2 px-4 py-1.5 text-sm bg-accent text-on-accent rounded-lg hover:bg-accent-hover transition-colors font-semibold shadow-sm disabled:opacity-50 disabled:cursor-not-allowed">
+                  <Package className="w-4 h-4" /> {boxInfo.remaining <= 0 ? "Box Empty" : "Open Pack"}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
 
         {/* Before the header, so the warning comes before the set's art */}
-        {boxInfo.total > 0 && boxInfo.setCode && <ContentWarnings kind="box" id={id} className="mb-5" />}
-        
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 mb-8 bg-white dark:bg-paper-900 p-6 rounded-2xl border border-paper-200 dark:border-paper-800 shadow-sm relative overflow-hidden">
-          
+        {boxInfo.total > 0 && boxInfo.setCode && <ContentWarnings kind="box" id={id} className="mb-6" />}
 
-          <div className="relative z-10">
-            <div className="flex items-center gap-3 mb-2">
-              <Package className="w-8 h-8 text-sakura-600 dark:text-sakura-400" />
-              <h1 className="text-3xl md:text-4xl font-brand font-bold text-paper-900 dark:text-paper-50">
-                <span className="washi">{boxInfo.name}</span>
-              </h1>
-            </div>
-            <p className="text-paper-500 dark:text-paper-400 mt-1 flex flex-wrap gap-x-2 gap-y-1 items-center">
+        {/* The set's art beside the name, like a deck's commander card, instead of far off on the right */}
+        <header className="flex items-center gap-5 sm:gap-7 mb-8">
+          {boxInfo.imageUrl || autoHeroImage ? (
+            // The set's art, shown whole as a photo taped into the letter (no fading wash)
+            // eslint-disable-next-line @next/next/no-img-element
+            <span className="taped-photo shrink-0 w-24 sm:w-36 lg:w-44"><img src={(boxInfo.imageUrl || autoHeroImage) as string} alt="" className="block w-full aspect-[626/457] object-cover" /></span>
+          ) : (
+            <Package className="w-8 h-8 shrink-0 text-sakura-600 dark:text-sakura-400" aria-hidden />
+          )}
+          <div className="min-w-0">
+            <h1 className="text-2xl sm:text-3xl md:text-4xl font-brand font-bold text-paper-900 dark:text-paper-50 text-balance">
+              <span className="washi">{boxInfo.name}</span>
+            </h1>
+            <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm sm:text-base text-paper-500 dark:text-paper-400">
               <span className="sticker bg-mint text-emerald-950 px-2 py-0.5 rounded-md text-xs font-bold uppercase tracking-wider">
                 {boxInfo.type || "Play Booster Box"}
               </span>
-              • Set: {boxInfo.setCode} • {isReusableBox(boxInfo.type) ? `${boxInfo.total} packs, reusable` : `${boxInfo.remaining} / ${boxInfo.total} Packs Remaining`}
+              <span>Set: {boxInfo.setCode}</span>
+              <span aria-hidden className="hidden sm:inline">·</span>
+              <span>{isReusableBox(boxInfo.type) ? `${boxInfo.total} packs, reusable` : `${boxInfo.remaining} / ${boxInfo.total} Packs Remaining`}</span>
             </p>
           </div>
-          <div className="relative z-10 flex flex-wrap items-center gap-4 md:gap-6">
-          {(boxInfo.imageUrl || autoHeroImage) && (
-            // The set's art, shown whole as a photo taped into the letter (no fading wash)
-            // eslint-disable-next-line @next/next/no-img-element
-            <span className="taped-photo hidden sm:block shrink-0 w-32 lg:w-40"><img src={(boxInfo.imageUrl || autoHeroImage) as string} alt="" className="block w-full aspect-[626/457] object-cover" /></span>
-          )}
-          <div className="flex flex-wrap gap-2 sm:gap-3">
-            {!isSharedMode && (
-              <button 
-                onClick={handleShare}
-                className="flex items-center gap-2 px-4 py-2.5 bg-paper-100 text-paper-700 dark:bg-paper-800 dark:text-paper-300 rounded-lg hover:bg-paper-200 dark:hover:bg-paper-700 transition-colors font-semibold shadow-sm"
-              >
-                {copied ? <Check className="w-4 h-4 text-emerald-500" /> : <Share2 className="w-4 h-4" />} 
-                {copied ? "Copied Link!" : "Share Link"}
-              </button>
-            )}
-            {!isSharedMode && isAdmin && (
-              <button 
-                onClick={() => setIsEditModalOpen(true)}
-                className="flex items-center gap-2 px-4 py-2.5 bg-paper-100 text-paper-700 dark:bg-paper-800 dark:text-paper-300 rounded-lg hover:bg-paper-200 dark:hover:bg-paper-700 transition-colors font-semibold shadow-sm"
-              >
-                <Settings className="w-4 h-4" /> Edit
-              </button>
-            )}
-            {!isSharedMode && isAdmin && !isReusableBox(boxInfo.type) && (
-              <button 
-                type="button"
-                onClick={() => changePacks(-1)}
-                disabled={isSavingPack || boxInfo.remaining <= 0}
-                className="flex items-center gap-2 px-6 py-2.5 bg-accent text-on-accent rounded-lg hover:bg-accent-hover transition-colors font-semibold shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <Package className="w-4 h-4" /> {boxInfo.remaining <= 0 ? "Box Empty" : "Open Pack"}
-              </button>
-            )}
-            {isSharedMode && (
-              <span className="px-4 py-2 bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800 rounded-lg text-sm font-bold flex items-center gap-2 relative z-10">
-                <Share2 className="w-4 h-4" />
-                Read-Only Shared View
-              </span>
-            )}
-          </div>
-          </div>
-        </div>
+        </header>
 
         {packToast && (
           <div role="status" aria-live="polite"
@@ -1110,9 +1102,9 @@ export default function PlayboxDetailsPage() {
                             >
                               <div className="flex items-center justify-between gap-3">
                                 <h3 className="font-semibold text-paper-900 dark:text-paper-100">{mech.name}</h3>
-                                <span className="flex gap-1 shrink-0">
+                                <span className="flex gap-1.5 shrink-0">
                                   {mech.colors.length > 0
-                                    ? mech.colors.map(c => <ManaIcon key={c} symbol={c} size={22} />)
+                                    ? mech.colors.map(c => <ManaIcon key={c} symbol={c} size={28} />)
                                     : <span className="text-xs text-paper-500 dark:text-paper-400">Colorless</span>}
                                 </span>
                               </div>
@@ -1189,7 +1181,7 @@ export default function PlayboxDetailsPage() {
                         {archetype.colors.map((c, i) => (
                           <React.Fragment key={c}>
                             <span className="flex items-center gap-1">
-                              <ManaIcon symbol={COLOR_NAME_TO_SYMBOL[c] || c} size={20} />
+                              <ManaIcon symbol={COLOR_NAME_TO_SYMBOL[c] || c} size={24} />
                               <span className={getColorStyle(c)}>{c}</span>
                             </span>
                             {i < archetype.colors.length - 1 && <span className="text-paper-300 dark:text-paper-600">/</span>}

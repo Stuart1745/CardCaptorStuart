@@ -173,7 +173,8 @@ Play box pages, deck pages and events with a box show a closed "Content warnings
 - `scripts/build_content_notes.py` turns it into `data/content-notes.json`. Run it after changing topics; the weekly stats job runs it too. `--raw FILE` also lists every match with its art, for checking.
 - `GET /api/content-notes?box=ID` or `?deck=ID` (`lib/server/contentNotes.ts`). A box gets everything its packs can hold, bonus sheets and Special Guests included; a Jumpstart or Beginner box its own card list (precomputed into the index as `products`); a deck its exact printings.
 - Never make server code read a file in `public/` (or list one in `outputFileTracingIncludes`). App Hosting's adapter (14.0.21) then skips copying the rest of `public/`, and every image on the site 404s; that happened 2026-12-15 to 12-17. `test:content-notes` checks for it. A set outside `data/pack-contents` says it hasn't been checked.
-- Test: `npm run build && npm run test:content-notes`.
+- The MCP tools give the same warnings: `get_play_box` and `get_deck` list them by name (`warningsText` in `lib/server/mcp/shared.ts`), `list_play_boxes` just the topics. `/mcp` lists `data/content-notes.json` in `outputFileTracingIncludes` for this.
+- Test: `npm run build && npm run test:content-notes` (and `test:mcp` for the tools).
 
 ## Pre-Push Hook
 

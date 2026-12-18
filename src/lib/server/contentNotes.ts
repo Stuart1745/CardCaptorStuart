@@ -64,6 +64,9 @@ export async function notesForBox(box: { type?: string; setCode?: string }): Pro
 /** A deck card's printing: saved with it, or read from the picture it shows. */
 const printingOf = (c: Deck["cards"][number]) => c.image?.match(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/)?.[0] ?? c.printing;
 
+/** For a deck's own printings. */
+export const notesForDeck = (cards: Deck["cards"]) => notesForCards(cards.flatMap(c => printingOf(c) ?? []));
+
 /** Null when there is no such box or deck. */
 export async function contentNotes(kind: "box" | "deck", id: string): Promise<ContentNotes | null> {
   if (kind === "box") {
@@ -71,5 +74,5 @@ export async function contentNotes(kind: "box" | "deck", id: string): Promise<Co
     return box && notesForBox(box.data);
   }
   const deck = await getDoc<Deck>(`decks/${id}`);
-  return deck && notesForCards((deck.data.cards ?? []).flatMap(c => printingOf(c) ?? []));
+  return deck && notesForDeck(deck.data.cards ?? []);
 }

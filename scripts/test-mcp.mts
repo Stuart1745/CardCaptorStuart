@@ -113,7 +113,8 @@ try {
   const has = (id: string, name: string) => !!deck(id)?.cards.arrayValue?.values.some(v => v.mapValue.fields.name.stringValue === name);
 
   await expect("list_decks", "list_decks", {}, [`${deckCount} decks`, "fin-ffx", "Bracket 3 · Clash"]);
-  await expect("get_deck by name", "get_deck", { deck: "Mono white humans" }, ["mono-white-humans-b3mb", "Greymond", "has a primer", "100 cards"]);
+  await expect("get_deck by name", "get_deck", { deck: "Mono white humans" }, ["mono-white-humans-b3mb", "Greymond", "has a primer", "100 cards", /Content warnings/]);
+  await expect("get_deck warnings come first, by name", "get_deck", { deck: "fin-ffvi" }, [/## Content warnings\n- \w[^\n]*\(\d+\): [^\n]+\n[\s\S]*## Cards/, "Scryfall's volunteers"]);
   await expect("get_deck decklist", "get_deck", { deck: "mono-white-humans-b3mb", view: "decklist" }, ["(SLX) 18"]);
   await expect("get_deck unknown", "get_deck", { deck: "nope" }, ["list_decks"], true);
   await expect("get_deck path trick", "get_deck", { deck: "../users/owner1" }, ["No deck"], true);
@@ -126,8 +127,8 @@ try {
   await expect("check_collection", "check_collection", { names: ["Sol Ring", "Mana Crypt"] }, ["Owned: 1 of 2", "Mana Crypt"]);
   await expect("search_collection", "search_collection", { finish: "foil" }, ["Blood Artist", "paid $2.50"]);
   await expect("collection_summary", "collection_summary", {}, ["4 cards", "$10.00", "Dec 1, 2026"]);
-  await expect("list_play_boxes", "list_play_boxes", {}, ["Reality Fracture", "EV $", "for 6 (sealed)", "Draft cost per person $"]);
-  await expect("get_play_box", "get_play_box", { box: "Final Fantasy" }, ["30 of 30", "Market price", "add the most"]);
+  await expect("list_play_boxes", "list_play_boxes", {}, ["Reality Fracture", "EV $", "for 6 (sealed)", "Draft cost per person $", /Content warnings: [A-Z]/]);
+  await expect("get_play_box", "get_play_box", { box: "Final Fantasy" }, ["30 of 30", "Market price", "add the most", /## Content warnings\n- [\s\S]*\n- Guns \(\d+\): /, "any one pack has only a few", /Content warnings[\s\S]*add the most/]);
   await expect("get_draft_guide", "get_draft_guide", { set: "tdm", top_cards: 3 }, ["Jeskai Flurry", "Mobilize", "17Lands"]);
 
   // Changing a deck: one swap leaves every other card exactly as it was

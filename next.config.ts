@@ -65,6 +65,7 @@ const nextConfig: NextConfig = {
     '/api/archetypes': ['./data/limited-stats/**/*.json', './data/pack-contents/**/*.json'],
     // Never list public/ files here: App Hosting then skips copying the rest of public/
     '/api/content-notes': ['./data/content-notes.json'],
+    '/mcp': ['./data/content-notes.json'],
   },
 };
 

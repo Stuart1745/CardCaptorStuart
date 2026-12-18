@@ -9,9 +9,10 @@ import {
   groupDeckByRole, isCommanderDeck, newDeckId, parseDecklist, parsePods, requestBracketEstimate, resolveDecklist, type Deck, type DeckCardEntry,
 } from "@/lib/decks";
 import { gameChangerAlternatives, isGameChanger } from "@/lib/gameChangers";
+import { notesForDeck } from "../contentNotes";
 import { commit, getDoc, listDocs, type Write } from "../firestore";
 import { SITE } from "../oauth";
-import { OVERWRITE, READ, WRITE, day, deckSummaries, findDeck, plural, siteApi, text, type Caller } from "./shared";
+import { OVERWRITE, READ, WRITE, day, deckSummaries, findDeck, plural, siteApi, text, warningsText, type Caller } from "./shared";
 
 const deckRef = z.string().min(1).max(100).describe("Deck ID from list_decks, or its exact name");
 const deckUrl = (id: string) => `${SITE}/decks/${id}`;
@@ -37,7 +38,7 @@ export function registerDeckTools(server: McpServer) {
 
   server.registerTool("get_deck", {
     title: "Get a deck",
-    description: "One deck in full: description, how to play it, bracket and every card. View 'roles' groups cards by job, 'types' by card type, and 'decklist' returns the plain text with exact printings, ready to paste or edit.",
+    description: "One deck in full: content warnings (the cards whose art shows spiders, blood, guns and so on, by name), description, how to play it, bracket and every card. View 'roles' groups cards by job, 'types' by card type, and 'decklist' returns the plain text with exact printings, ready to paste or edit.",
     inputSchema: z.strictObject({
       deck: deckRef,
       view: z.enum(["roles", "types", "decklist"]).default("roles"),
@@ -46,7 +47,7 @@ export function registerDeckTools(server: McpServer) {
     annotations: { ...READ, openWorldHint: false },
   }, async ({ deck: ref, view, include_primer }) => {
     const { deck: d } = await findDeck(ref);
-    const bracket = deckBracket(d);
+    const bracket = deckBracket(d), warnings = await warningsText(notesForDeck(d.cards), "deck");
     const line = (c: DeckCardEntry) => {
       const marks = [c.key && "key card", isGameChanger(c.name) && "Game Changer", c.foil && "foil", view === "roles" && (c.tags?.length ?? 0) > 1 && `also ${c.tags!.slice(1).join(", ")}`, view === "types" && c.tags?.length && c.tags.join(", ")].filter(Boolean);
       return `- ${c.qty} ${c.name}${/\bLand\b/.test(c.type) ? "" : ` [${c.cmc}]`}${marks.length ? ` (${marks.join("; ")})` : ""}`;
@@ -55,6 +56,7 @@ export function registerDeckTools(server: McpServer) {
       `# ${d.name} (${d.id})`, deckUrl(d.id),
       [d.format, d.commander, colorText(d.colors), plural(deckSize(d.cards), "card"), bracket && `${bracket.label}${bracket.estimated ? " (estimated)" : ""}`, d.precon && `precon: ${d.precon}`].filter(Boolean).join(" · "),
       !!d.pods?.length && `Pods: ${d.pods.join(", ")}`, d.link && `Link: ${d.link}`, `Changed ${day(d.updatedAt)}`,
+      `\n${warnings}`,
       d.description && `\n## Description\n${d.description}`,
       d.playGuide && `\n## How to play\n${d.playGuide}`,
       d.primer && (include_primer ? `\n## Primer\n${d.primer}` : `\nIt has a primer (${plural(d.primer.split(/\s+/).length, "word")}); set include_primer to read it.`),

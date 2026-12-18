@@ -1,5 +1,6 @@
 // Pieces the MCP tools share.
 import type { CallToolResult } from "@modelcontextprotocol/server";
+import type { ContentNotes } from "@/lib/contentNotes";
 import type { Deck } from "@/lib/decks";
 import { SITE } from "../oauth";
 import { getDoc, listDocs, type Doc } from "../firestore";
@@ -77,3 +78,19 @@ export async function scryfallPrintings(ids: string[]): Promise<Map<string, Scry
   }
   return out;
 }
+
+/** Content warnings as the site shows them: card names only. Never fails the tool that asks. */
+export async function warningsText(notes: Promise<ContentNotes>, kind: "box" | "deck"): Promise<string> {
+  const n = await notes.catch(() => null);
+  if (!n) return "Content warnings: couldn't be loaded just now.";
+  if (!n.checked) return "Content warnings: this set hasn't been checked.";
+  if (!n.warnings.length) return "Content warnings: none found in the card art.";
+  return [
+    "## Content warnings",
+    ...n.warnings.map(w => `- ${w.label} (${w.cards.length}): ${w.cards.join("; ")}`),
+    `${kind === "box" ? "Cards these packs can hold; any one pack has only a few. " : ""}Most come from how Scryfall's volunteers tag card art, so some will be missing.`,
+  ].join("\n");
+}
+
+/** Just the labels, for a list. */
+export const warningLabels = (n: ContentNotes) => (n.checked ? (n.warnings.length ? n.warnings.map(w => w.label).join(", ") : "none found") : "not checked");
