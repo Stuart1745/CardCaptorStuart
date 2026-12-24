@@ -19,7 +19,7 @@ const name = z.string().trim().min(1).max(80);
 const quantity = z.number().int().min(1).max(9999);
 const card = z.strictObject({
   n: z.string().min(1).max(300), s: z.string().max(10), sn: z.string().max(200), cn: z.string().max(20), r: z.string().max(2), q: quantity,
-  id: z.uuid(), f: z.enum(["foil", "etched"]).optional(), p: z.number().min(0).max(1_000_000).optional(), c: z.string().max(20).optional(), a: z.string().max(10),
+  id: z.uuid(), f: z.enum(["foil", "etched"]).optional(), p: z.number().min(0).max(1_000_000).optional(), c: z.string().max(20).optional(), l: z.string().max(10).optional(), a: z.string().max(10),
   misprint: z.boolean().optional(), altered: z.boolean().optional(), signed: z.boolean().optional(), proxy: z.boolean().optional(),
 });
 const pick = z.strictObject({ from: id, key: z.string().max(200), q: quantity });
@@ -29,13 +29,17 @@ const Request_ = z.strictObject({
   /** Made up by the browser for each change, and the same when it tries again */
   request: z.string().regex(/^[\w-]{8,64}$/),
   ops: z.array(z.discriminatedUnion("op", [
-    z.strictObject({ op: z.literal("create"), id, name }),
+    z.strictObject({ op: z.literal("create"), id, name, kind: z.enum(["binder", "deck", "list"]).optional() }),
     z.strictObject({ op: z.literal("rename"), id, name }),
     z.strictObject({ op: z.literal("delete"), id, moveTo: id.nullable() }),
     z.strictObject({ op: z.literal("add"), to: id, cards: cards.min(1) }),
     z.strictObject({ op: z.literal("move"), picks: z.array(pick).min(1).max(20_000), to: id }),
     z.strictObject({ op: z.literal("remove"), picks: z.array(pick).min(1).max(20_000) }),
     z.strictObject({ op: z.literal("edit"), pick, card }),
+    z.strictObject({ op: z.literal("change"), picks: z.array(pick).min(1).max(20_000), set: z.strictObject({
+      f: z.enum(["foil", "etched"]).nullable().optional(), c: z.string().max(20).nullable().optional(), l: z.string().max(10).nullable().optional(), p: z.number().min(0).max(1_000_000).nullable().optional(),
+      misprint: z.boolean().optional(), altered: z.boolean().optional(), signed: z.boolean().optional(), proxy: z.boolean().optional(),
+    }) }),
     z.strictObject({ op: z.literal("replaceAll"), binders: z.array(fileBinder).min(1).max(300) }),
     z.strictObject({ op: z.literal("restore"), binders: z.array(z.strictObject({ id, rev: z.number().int().nullable(), was: fileBinder.nullable() })).min(1).max(300) }),
   ])).min(1).max(700),
@@ -62,7 +66,7 @@ function touched(ops: CollectionOp[]): string[] | undefined {
     if (o.op === "create" || o.op === "rename" || o.op === "replaceAll" || o.op === "restore") return undefined;
     if (o.op === "delete") { ids.add(o.id); if (o.moveTo) ids.add(o.moveTo); }
     if (o.op === "add" || o.op === "move") ids.add(o.to);
-    if (o.op === "move" || o.op === "remove") for (const p of o.picks) ids.add(p.from);
+    if (o.op === "move" || o.op === "remove" || o.op === "change") for (const p of o.picks) ids.add(p.from);
     if (o.op === "edit") ids.add(o.pick.from);
   }
   return [...ids];

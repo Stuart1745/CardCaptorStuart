@@ -111,10 +111,12 @@ Play nights friends sign up for: `/events` (the list) and `/events/{id}` (one ev
 
 `/collection`, owner only: binders and decks with what each is worth. It replaced ManaBox (2026-12-23), so **the site is in charge**; nothing may overwrite it from a file.
 
-- **Changes** are operations (`CollectionOp` in `src/lib/collection.ts`: add, move, remove, edit, create, rename, delete, restore). The page applies them at once with `applyOps`, and `POST /api/collection` applies the same function on the server and saves in one commit. A failed step changes nothing. Each request has an ID the binder remembers, so a retry isn't done twice.
-- **Rows** are told apart by `rowKey` (printing, finish, condition, price paid, date, marks), never by position. Identical rows are merged.
+- **Changes** are operations (`CollectionOp` in `src/lib/collection.ts`: add, move, remove, edit, change, create, rename, delete, restore). The page applies them at once with `applyOps`, and `POST /api/collection` applies the same function on the server and saves in one commit. A failed step changes nothing. Each request has an ID the binder remembers, so a retry isn't done twice.
+- **Rows** are told apart by `rowKey` (printing, finish, condition, price paid, date, marks, language), never by position. Identical rows are merged.
 - **Undo** puts back the binders a change touched, and is refused if anything changed them since (`rev`).
 - **ManaBox import:** while no binder is marked `edited`, a file replaces everything. After that it only adds copies the site doesn't have, counted per printing and finish across every binder. Export writes the same CSV columns.
+- **Lists** (`kind: "list"`) hold cards that are wanted. They never count as owned: not in totals, the scanner, imports or the MCP tools (`isList`).
+- **Paid:** a card added or scanned without a price gets today's, so gains count from that day. Proxies are worth $0.
 - **Prices** come from Scryfall in the browser (`src/lib/cardPrices.ts`), kept 12 hours; older ones are shown while new ones load.
 - Test: `npm run build && npm run test:collection`.
 

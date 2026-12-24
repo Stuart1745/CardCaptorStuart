@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { ArrowLeft, Plus } from "lucide-react";
+import { ArrowLeft, Pencil, Plus } from "lucide-react";
 import type { CollectionBinder } from "@/lib/collection";
 import { formatPrice } from "@/lib/cardPrices";
 import { inputCls, labelCls, neutralBtn, primaryBtn, quietBtn } from "../formStyles";
@@ -10,10 +10,12 @@ import { ScanRow, type ScanRowProps } from "./ScanRow";
 import type { Scanned } from "./ScanView";
 
 /** Go through everything that was scanned, each card beside its photo, before any of it is saved. */
-export function ReviewScans({ tray, photos, row, binders, to, onTo, worth, error, undo, onAdd, onBack, onSave }: {
+export function ReviewScans({ tray, photos, row, binders, to, onTo, worth, error, undo, onAdd, onChangeAll, onBack, onSave }: {
   tray: Scanned[]; photos: Record<string, string>; row: (s: Scanned) => ScanRowProps;
   binders: CollectionBinder[] | null; to: string; onTo: (id: string) => void; worth: number; error: string | null;
-  undo: { text: string; onUndo: () => void } | null; onAdd: () => void; onBack: () => void; onSave: () => void;
+  undo: { text: string; onUndo: () => void } | null; onAdd: () => void;
+  /** Change the same things about every card shown (their keys) */
+  onChangeAll: (keys: string[]) => void; onBack: () => void; onSave: () => void;
 }) {
   const [only, setOnly] = useState(false);
   useEffect(() => { window.scrollTo(0, 0); }, []);
@@ -37,6 +39,7 @@ export function ReviewScans({ tray, photos, row, binders, to, onTo, worth, error
           </div>
         )}
         <button type="button" onClick={() => { setOnly(false); onAdd(); }} className={neutralBtn}><Plus className="w-4 h-4" aria-hidden /> Add a missed card</button>
+        {shown.length > 0 && <button type="button" onClick={() => onChangeAll(shown.map(({ s }) => s.key))} className={neutralBtn}><Pencil className="w-4 h-4" aria-hidden /> Edit all</button>}
       </div>
       {undo && <p role="status" className="mt-3 text-sm">{undo.text}. <button type="button" onClick={undo.onUndo} className="py-1 font-semibold underline underline-offset-2">Undo</button></p>}
       <ul className="mt-2 divide-y divide-paper-200 dark:divide-paper-800">

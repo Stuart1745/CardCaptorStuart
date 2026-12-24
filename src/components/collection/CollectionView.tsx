@@ -4,14 +4,15 @@ import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Papa from "papaparse";
-import { ArrowLeft, Download, FolderInput, FolderPlus, Loader2, Pencil, Plus, ScanLine, Search, SlidersHorizontal, Trash2, Upload, X } from "lucide-react";
-import { CONDITION_LABEL, countOf, newBinderId, paidOf, rowKey, toManaBoxRows, type CardPick, type CollectionBinder, type CollectionCard } from "@/lib/collection";
-import { CARD_TYPES, formatPrice, knownPrintings, pricePrintings, printingPrice, type PriceRows } from "@/lib/cardPrices";
+import { ArrowLeft, Copy, Download, FolderInput, FolderPlus, Loader2, Pencil, Plus, ScanLine, Search, SlidersHorizontal, Trash2, Upload, X } from "lucide-react";
+import { CONDITIONS, CONDITION_LABEL, LANGUAGES, countOf, isList, newBinderId, paidOf, rowKey, toLines, toManaBoxRows, type CardPick, type CollectionBinder, type CollectionCard } from "@/lib/collection";
+import { CARD_TYPES, cardPrice, formatPrice, knownPrintings, pricePrintings, scryfallGet, type PriceRows } from "@/lib/cardPrices";
 import { dangerBtn, inputCls, labelCls, neutralBtn, primaryBtn, quietBtn } from "../formStyles";
 import { FloatingPreview } from "../FloatingPreview";
 import { ManaBoxImporter } from "../ManaBoxImporter";
 import { AddCardDialog, CardDialog } from "./CardDialogs";
-import { BinderOptions, BinderPicker, Dialog, Problem, cardImage, plural, whole } from "./ui";
+import { BinderOptions, BinderPicker, BulkDialog, Dialog, MARKS, Problem, aboutCopy, cardImage, plural, whole } from "./ui";
+import { PasteList } from "./PasteList";
 import { useCollection, type CollectionApi } from "./useCollection";
 
 type Item = CollectionCard & { from: string; binder: string; rk: string; key: string };
@@ -22,7 +23,7 @@ const SORTS = {
 type Sort = keyof typeof SORTS;
 const COLORS = { W: "White", U: "Blue", B: "Black", R: "Red", G: "Green", M: "Multicolor", C: "Colorless" } as const;
 const RARITIES = { M: "Mythic", R: "Rare", U: "Uncommon", C: "Common", S: "Special", B: "Bonus" } as const;
-const NO_FILTERS = { finish: "", color: "", type: "", rarity: "", over: "", under: "" };
+const NO_FILTERS = { finish: "", color: "", type: "", rarity: "", set: "", condition: "", language: "", mark: "", over: "", under: "" };
 
 const PAGE = 60;
 const selectCls = "py-2 px-3 rounded-lg border border-paper-200 dark:border-paper-700 bg-white dark:bg-paper-900 text-paper-900 dark:text-paper-100 max-w-full";
@@ -54,7 +55,7 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
       .catch(() => { if (!stop.signal.aborted) { setIncomplete(true); setProgress(null); } });
     return () => stop.abort();
   }, [ids, retry]);
-  const priceOf = (c: CollectionCard) => printingPrice(rows?.[c.id], c.f);
+  const priceOf = (c: CollectionCard) => cardPrice(rows, c);
   /** Enough is priced to show a total: everything has been heard of at least once */
   const priced = !!rows && (!progress || ids.split(",").every(id => id in rows));
 
@@ -64,21 +65,44 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
   const [showFilters, setShowFilters] = useState(false);
   const [sort, setSort] = useState<Sort>("value");
   const [shown, setShown] = useState(PAGE);
-  const filterCount = Object.values(filters).filter(Boolean).length;
+  /** One line for each card, all its printings together */
+  const [together, setTogether] = useState(false);
+  /** Names of the cards a Scryfall search found, to look for by rules text, mana value and so on */
+  const [found, setFound] = useState<{ q: string; names: Set<string> } | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [askError, setAskError] = useState<string | null>(null);
+  const ask = async (q: string) => {
+    setAskError(null);
+    if (!q.trim()) return setFound(null);
+    setAsking(true);
+    try {
+      const names = new Set<string>();
+      for (let page = 1; page <= 12; page++) {
+        const r = await scryfallGet<{ data: { name: string }[]; has_more: boolean }>(`/cards/search?unique=cards&page=${page}&q=${encodeURIComponent(q)}`);
+        for (const c of r?.data ?? []) names.add(c.name);
+        if (!r?.has_more) break;
+        if (page === 12) setAskError("That matches more than 2,100 cards, so only the first ones are looked for. Narrow it down to be sure.");
+      }
+      setFound({ q, names }); setShown(PAGE);
+    } catch { setAskError("Scryfall couldn't answer that. Check the search and try again."); }
+    finally { setAsking(false); }
+  };
+  const filterCount = Object.values(filters).filter(Boolean).length + (found ? 1 : 0);
   const setFilter = (f: Partial<typeof NO_FILTERS>) => { setFilters(v => ({ ...v, ...f })); setShown(PAGE); };
   const listing = !!current || open === "all" || !!query.trim() || filterCount > 0;
 
-  const items = useMemo<Item[]>(() => (current ? [current] : binders ?? []).flatMap(b =>
+  const items = useMemo<Item[]>(() => (current ? [current] : (binders ?? []).filter(b => !isList(b))).flatMap(b =>
     b.cards.map(c => { const rk = rowKey(c); return { ...c, from: b.id, binder: b.binder, rk, key: `${b.id}/${rk}` }; })), [binders, current]);
 
   const filtered = useMemo(() => {
     if (!listing) return [];
     const q = query.trim().toLowerCase(), f = filters;
-    const price = (c: CollectionCard) => printingPrice(rows?.[c.id], c.f) ?? 0;
+    const price = (c: CollectionCard) => cardPrice(rows, c) ?? 0;
     const color = (c: CollectionCard) => { const s = rows?.[c.id]?.[3] ?? ""; return s.length > 1 ? "M" : s || "C"; };
     const type = (c: CollectionCard) => rows?.[c.id]?.[4] ?? "Other";
     const list = items.filter(c =>
       (!f.finish || (f.finish === "foil") === !!c.f) && (!f.color || color(c) === f.color) && (!f.type || type(c) === f.type) && (!f.rarity || c.r === f.rarity)
+      && (!f.set || c.s === f.set) && (!f.condition || (c.c ?? "near_mint") === f.condition) && (!f.language || (c.l ?? "en") === f.language) && (!f.mark || !!c[f.mark as keyof typeof MARKS]) && (!found || found.names.has(c.n))
       && (!f.over || price(c) >= Number(f.over)) && (!f.under || price(c) < Number(f.under))
       && (!q || c.n.toLowerCase().includes(q) || c.s === q || c.sn.toLowerCase().includes(q)));
     const val = (c: CollectionCard) => price(c) * c.q, gain = (c: CollectionCard) => val(c) - (c.p ?? 0) * c.q;
@@ -92,7 +116,14 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
       rarity: (a, b) => order(["M", "R", "S", "B", "U", "C"], a.r) - order(["M", "R", "S", "B", "U", "C"], b.r),
     };
     return list.sort((a, b) => by[sort](a, b) || a.n.localeCompare(b.n));
-  }, [items, listing, query, filters, sort, rows]);
+  }, [items, listing, query, filters, sort, rows, found]);
+  const names = useMemo(() => {
+    if (!together) return [];
+    const by = new Map<string, Item[]>();
+    for (const c of filtered) by.set(c.n, [...(by.get(c.n) ?? []), c]);
+    return [...by];
+  }, [together, filtered]);
+  const sets = useMemo(() => Object.fromEntries([...new Map(items.map(c => [c.s, c.sn]))].sort((a, b) => a[1].localeCompare(b[1]))), [items]);
 
   const worth = (cards: CollectionCard[]) => cards.reduce((n, c) => n + (priceOf(c) ?? 0) * c.q, 0);
   const inView: CollectionCard[] = listing ? filtered : items;
@@ -105,7 +136,9 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
   const allPicked = filtered.length > 0 && filtered.every(c => picked.has(c.key));
   const picks = (): CardPick[] => chosen.map(c => ({ from: c.from, key: c.rk, q: c.q }));
 
-  const [dialog, setDialog] = useState<"add" | "move" | "new" | "rename" | "delete" | "import" | null>(null);
+  const [dialog, setDialog] = useState<"add" | "move" | "new" | "newList" | "rename" | "delete" | "import" | "change" | null>(null);
+  const [copied, setCopied] = useState(false);
+  const copy = async (cards: CollectionCard[]) => { try { await navigator.clipboard.writeText(toLines(cards)); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { setNotice({ text: "This browser didn't allow copying.", bad: true }); } };
   const [editing, setEditing] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [deleteTo, setDeleteTo] = useState("");
@@ -137,7 +170,9 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
   if (!binders) return <p className="flex items-center gap-2 text-paper-600 dark:text-paper-300"><Loader2 className="w-4 h-4 animate-spin" aria-hidden /> Loading your collection…</p>;
 
   const empty = binders.length === 0;
-  const groups = [["Binders", binders.filter(b => b.kind !== "deck")], ["Decks", binders.filter(b => b.kind === "deck")]] as const;
+  const groups = [["Binders", binders.filter(b => b.kind !== "deck" && !isList(b))], ["Decks", binders.filter(b => b.kind === "deck")], ["Lists", binders.filter(isList)]] as const;
+  const wanted = !!current && isList(current);
+  const have = wanted ? new Set(binders.filter(b => !isList(b)).flatMap(b => b.cards.map(c => c.n))) : null;
   const change1 = totals.market - totals.paid;
 
   return (
@@ -159,6 +194,7 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
           ) : (
             <>
               <button type="button" onClick={() => show("new")} className={neutralBtn}><FolderPlus className="w-4 h-4" aria-hidden /> New binder</button>
+              <button type="button" onClick={() => show("newList")} className={neutralBtn}><FolderPlus className="w-4 h-4" aria-hidden /> New list</button>
               <button type="button" onClick={() => show("import")} className={neutralBtn}><Upload className="w-4 h-4" aria-hidden /> Import</button>
               {!empty && <button type="button" onClick={() => exportCsv(binders, "collection")} className={neutralBtn}><Download className="w-4 h-4" aria-hidden /> Export</button>}
             </>
@@ -176,7 +212,12 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
       ) : (
         <>
           <dl className="grid grid-cols-2 lg:grid-cols-4 gap-px rounded-xl overflow-hidden border border-paper-200 dark:border-paper-800 bg-paper-200 dark:bg-paper-800 mb-5">
-            {([
+            {(wanted ? [
+              ["Costs today", priced ? whole(totals.market) : "Pricing…", ""],
+              ["Cards", totals.cards.toLocaleString("en-US"), ""],
+              ["Already have", `${new Set(items.filter(c => have!.has(c.n)).map(c => c.n)).size} of ${new Set(items.map(c => c.n)).size}`, ""],
+              ["Still to buy", priced ? whole(worth(items.filter(c => !have!.has(c.n)))) : "Pricing…", ""],
+            ] as const : [
               ["Worth today", priced ? whole(totals.market) : "Pricing…", ""],
               ["Paid", whole(totals.paid), ""],
               ["Up or down", priced ? signed(change1) : "—", priced ? (change1 >= 0 ? upCls : downCls) : ""],
@@ -220,8 +261,9 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
           </div>
           {showFilters && (
             <div className="flex flex-wrap items-center gap-2 mb-4">
-              {([["color", "Any color", COLORS], ["type", "Any type", Object.fromEntries([...CARD_TYPES, "Other"].map(t => [t, t]))], ["rarity", "Any rarity", RARITIES], ["finish", "Any finish", { foil: "Foil", normal: "Not foil" }]] as const).map(([k, any, options]) => (
-                <select key={k} aria-label={any.replace("Any ", "")} value={filters[k]} onChange={e => setFilter({ [k]: e.target.value })} className={selectCls}>
+              {([["color", "Any color", COLORS], ["type", "Any type", Object.fromEntries([...CARD_TYPES, "Other"].map(t => [t, t]))], ["rarity", "Any rarity", RARITIES], ["finish", "Any finish", { foil: "Foil", normal: "Not foil" }],
+                ["set", "Any set", sets], ["condition", "Any condition", Object.fromEntries(CONDITIONS.map(c => [c, CONDITION_LABEL[c]]))], ["language", "Any language", LANGUAGES], ["mark", "Any mark", MARKS]] as const).map(([k, any, options]) => (
+                <select key={k} aria-label={any.replace("Any ", "")} value={filters[k]} onChange={e => setFilter({ [k]: e.target.value })} className={`${selectCls} max-w-44`}>
                   <option value="">{any}</option>
                   {Object.entries(options).map(([v, label]) => <option key={v} value={v}>{label}</option>)}
                 </select>
@@ -229,7 +271,15 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
               {([["over", "$ or more"], ["under", "Under $"]] as const).map(([k, label]) => (
                 <input key={k} type="number" inputMode="decimal" min={0} step="any" aria-label={k === "over" ? "Worth at least, in dollars" : "Worth less than, in dollars"} placeholder={label} value={filters[k]} onChange={e => setFilter({ [k]: e.target.value })} className={`${selectCls} w-28 placeholder:text-paper-500`} />
               ))}
-              {filterCount > 0 && <button type="button" onClick={() => setFilter(NO_FILTERS)} className={quietBtn}>Clear</button>}
+              {filterCount > 0 && <button type="button" onClick={() => { setFilter(NO_FILTERS); setFound(null); setAskError(null); }} className={quietBtn}>Clear</button>}
+              <form className="basis-full flex flex-wrap items-end gap-2" onSubmit={e => { e.preventDefault(); void ask(String(new FormData(e.currentTarget).get("ask") ?? "")); }}>
+                <div className="flex-1 min-w-56 max-w-xl">
+                  <label className={labelCls} htmlFor="ask">Scryfall search: rules text, mana value, legality</label>
+                  <input id="ask" name="ask" type="search" key={found ? "on" : "off"} defaultValue={found?.q ?? ""} placeholder="o:draw mv<=2 legal:commander" autoCapitalize="none" className={inputCls} />
+                </div>
+                <button type="submit" disabled={asking} className={neutralBtn}>{asking && <Loader2 className="w-4 h-4 animate-spin" aria-hidden />} Find</button>
+                {askError && <div className="basis-full"><Problem>{askError}</Problem></div>}
+              </form>
             </div>
           )}
 
@@ -256,10 +306,26 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
                   <span className="p-3"><input type="checkbox" className="block w-5 h-5" checked={allPicked} onChange={() => setPicked(allPicked ? new Set() : new Set(filtered.map(c => c.key)))} /></span>
                   {allPicked ? "All selected" : `Select all ${filtered.length.toLocaleString("en-US")}`}
                 </label>
-                <span className="text-xs text-paper-600 dark:text-paper-300">Worth today</span>
+                <button type="button" aria-pressed={together} onClick={() => { setTogether(v => !v); setShown(PAGE); }} className={quietBtn}>{together ? "Show each printing" : "Group printings"}</button>
               </div>
               <ul className="divide-y divide-paper-100 dark:divide-paper-800">
-                {filtered.slice(0, shown).map(c => {
+                {together ? names.slice(0, shown).map(([n, list]) => {
+                  const all = list.every(c => picked.has(c.key));
+                  return (
+                    <li key={n} className="flex items-center pl-1">
+                      <label className="p-3 cursor-pointer"><input type="checkbox" className="block w-5 h-5" checked={all} onChange={() => setPicked(p => { const s = new Set(p); for (const c of list) if (all) s.delete(c.key); else s.add(c.key); return s; })} aria-label={`Select every ${n}`} /></label>
+                      <button type="button" onClick={() => { setTogether(false); setQuery(n); }} className="group flex-1 min-w-0 flex items-center gap-3 py-2 pr-4 text-left">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={cardImage(list[0].id, "small")} alt="" loading="lazy" className="w-10 shrink-0 aspect-[488/680] rounded-[5%/3.5%] bg-paper-200 dark:bg-paper-800" />
+                        <span className="flex-1 min-w-0">
+                          <span className="block font-medium truncate group-hover:text-sakura-700 dark:group-hover:text-sakura-300">{countOf(list) > 1 && <span className="tabular-nums">{countOf(list)}× </span>}{n}</span>
+                          <span className="block text-xs text-paper-600 dark:text-paper-300 truncate">{[...new Set(list.map(c => c.s.toUpperCase()))].join(", ")}</span>
+                        </span>
+                        <span className="shrink-0 tabular-nums text-sm font-semibold">{formatPrice(worth(list))}</span>
+                      </button>
+                    </li>
+                  );
+                }) : filtered.slice(0, shown).map(c => {
                   const now = priceOf(c), up = now !== null && c.p !== undefined ? (now - c.p) * c.q : null;
                   return (
                     <li key={c.key} className={`flex items-center pl-1 ${picked.has(c.key) ? "bg-sakura-50 dark:bg-sakura-950/40" : ""}`}>
@@ -272,7 +338,7 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
                           <span className="block font-medium truncate group-hover:text-sakura-700 dark:group-hover:text-sakura-300">{c.q > 1 && <span className="tabular-nums">{c.q}× </span>}{c.n}</span>
                           <span className="block text-xs text-paper-600 dark:text-paper-300 truncate">
                             {c.f && <span className="mr-1.5 font-semibold text-sakura-700 dark:text-sakura-300">{c.f === "etched" ? "Etched" : "Foil"}</span>}
-                            {c.s.toUpperCase()} #{c.cn}{c.c ? `, ${CONDITION_LABEL[c.c] ?? c.c}` : ""}{!current && <>, in {c.binder}</>}
+                            {c.s.toUpperCase()} #{c.cn}{aboutCopy(c) && `, ${aboutCopy(c)}`}{wanted && have!.has(c.n) && ", already in your collection"}{!current && <>, in {c.binder}</>}
                           </span>
                         </span>
                         <span className="shrink-0 text-right tabular-nums text-sm">
@@ -284,15 +350,15 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
                   );
                 })}
               </ul>
-              {filtered.length > shown && (
+              {(together ? names : filtered).length > shown && (
                 <div className="p-2 border-t border-paper-100 dark:border-paper-800 text-center">
-                  <button type="button" onClick={() => setShown(n => n + PAGE * 2)} className="p-2 text-sm font-semibold text-sakura-700 dark:text-sakura-300 hover:underline underline-offset-2">Show more ({(filtered.length - shown).toLocaleString("en-US")} left)</button>
+                  <button type="button" onClick={() => setShown(n => n + PAGE * 2)} className="p-2 text-sm font-semibold text-sakura-700 dark:text-sakura-300 hover:underline underline-offset-2">Show more ({((together ? names : filtered).length - shown).toLocaleString("en-US")} left)</button>
                 </div>
               )}
             </div>
           )}
           <p className="mt-4 text-xs text-paper-600 dark:text-paper-300">
-            Worth is the TCGplayer market price of each exact printing and finish, from Scryfall, refreshed daily. Condition isn&apos;t taken into account.
+            Worth is the TCGplayer market price of each exact printing and finish, from Scryfall, refreshed daily. Condition and language aren&apos;t taken into account, and proxies count as $0.
           </p>
         </>
       )}
@@ -314,9 +380,11 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
           {chosen.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-2xl shadow-lg border border-paper-200 dark:border-paper-700 bg-white dark:bg-paper-900">
               <p className="text-sm tabular-nums"><span className="font-semibold">{plural(countOf(chosen), "card")}</span>{priced && `, ${formatPrice(worth(chosen))}`}</p>
-              <div className="flex gap-1">
+              <div className="flex flex-wrap gap-1">
                 <button type="button" onClick={() => setPicked(new Set())} className={quietBtn}>Clear</button>
                 <button type="button" onClick={() => { if (!change([{ op: "remove", picks: picks() }], `Removed ${plural(countOf(chosen), "card")}`)) setPicked(new Set()); }} className={dangerBtn}>Remove</button>
+                <button type="button" onClick={() => void copy(chosen)} className={quietBtn}><Copy className="w-4 h-4" aria-hidden /> {copied ? "Copied" : "Copy"}</button>
+                <button type="button" onClick={() => show("change")} className={quietBtn}><Pencil className="w-4 h-4" aria-hidden /> Edit</button>
                 <button type="button" onClick={() => show("move")} className={primaryBtn}><FolderInput className="w-4 h-4" aria-hidden /> Move</button>
               </div>
             </div>
@@ -325,23 +393,29 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
       )}
 
       {dialog === "add" && <AddCardDialog binders={binders} binderId={current?.id} change={change} onClose={() => setDialog(null)} />}
+      {dialog === "change" && <BulkDialog title={`Edit ${plural(countOf(chosen), "card")}`} onClose={() => setDialog(null)} onSave={set => {
+        const e = change([{ op: "change", picks: picks(), set }], `Changed ${plural(countOf(chosen), "card")}`);
+        if (!e) { setPicked(new Set()); setDialog(null); }
+        return e;
+      }} />}
       {dialog === "move" && (
         <Dialog title={`Move ${plural(countOf(chosen), "card")} to`} onClose={() => setDialog(null)}>
           <BinderPicker binders={binders.filter(b => b.id !== current?.id)} onPick={id => move(id, binders.find(b => b.id === id)!.binder, false)} onNew={name => move(newBinderId(name, binders.map(b => b.id)), name.trim(), true)} />
         </Dialog>
       )}
-      {(dialog === "new" || dialog === "rename") && (
-        <Dialog title={dialog === "new" ? "New binder" : "Rename binder"} onClose={() => setDialog(null)}>
+      {(dialog === "new" || dialog === "newList" || dialog === "rename") && (
+        <Dialog title={dialog === "new" ? "New binder" : dialog === "newList" ? "New list" : `Rename ${current?.binder ?? ""}`} onClose={() => setDialog(null)}>
           <form className="space-y-4" onSubmit={e => {
             e.preventDefault();
-            const id = dialog === "new" ? newBinderId(text, binders.map(b => b.id)) : current!.id;
-            const problem = dialog === "new" ? change([{ op: "create", id, name: text }], `Made ${text.trim()}`) : change([{ op: "rename", id, name: text }], `Renamed to ${text.trim()}`);
+            const making = dialog !== "rename", id = making ? newBinderId(text, binders.map(b => b.id)) : current!.id;
+            const problem = making ? change([{ op: "create", id, name: text, ...(dialog === "newList" ? { kind: "list" as const } : {}) }], `Made ${text.trim()}`) : change([{ op: "rename", id, name: text }], `Renamed to ${text.trim()}`);
             setError(problem);
-            if (!problem) { setDialog(null); if (dialog === "new") go(id); }
+            if (!problem) { setDialog(null); if (making) go(id); }
           }}>
+            {dialog === "newList" && <p className="text-sm text-paper-600 dark:text-paper-300">For cards you want, not ones you own. They don&apos;t count toward what your collection is worth.</p>}
             <div><label className={labelCls} htmlFor="binder-name">Name</label><input id="binder-name" autoFocus value={text} onChange={e => setText(e.target.value)} maxLength={80} className={inputCls} /></div>
             {error && <Problem>{error}</Problem>}
-            <button type="submit" disabled={!text.trim()} className={primaryBtn}>{dialog === "new" ? "Create" : "Rename"}</button>
+            <button type="submit" disabled={!text.trim()} className={primaryBtn}>{dialog === "rename" ? "Rename" : "Create"}</button>
           </form>
         </Dialog>
       )}
@@ -367,7 +441,7 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
           </div>
         </Dialog>
       )}
-      {dialog === "import" && <Dialog title="Import from ManaBox" onClose={() => setDialog(null)}><ManaBoxImporter binders={binders} change={change} onDone={() => setDialog(null)} /></Dialog>}
+      {dialog === "import" && <Dialog title="Import" onClose={() => setDialog(null)}><ManaBoxImporter binders={binders} change={change} onDone={() => setDialog(null)} /><PasteList binders={binders} change={change} onDone={() => setDialog(null)} /></Dialog>}
       {edited && <CardDialog key={edited.key} card={binders.find(b => b.id === edited.from)!.cards.find(c => rowKey(c) === edited.rk)!} binder={binders.find(b => b.id === edited.from)!} binders={binders} price={priceOf(edited)} change={change} onClose={() => setEditing(null)} />}
       {preview && (
         <FloatingPreview anchor={preview.anchor} maxWidth={280} interactive={false} side="right">
@@ -383,7 +457,7 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
 function BinderTile({ binder: b, rows, onOpen }: { binder: CollectionBinder; rows: PriceRows | null; onOpen: () => void }) {
   let market = 0, top: { id: string; price: number } | null = null;
   for (const c of b.cards) {
-    const price = printingPrice(rows?.[c.id], c.f) ?? 0;
+    const price = cardPrice(rows, c) ?? 0;
     market += price * c.q;
     if (!top || price > top.price) top = { id: c.id, price };
   }
@@ -402,7 +476,7 @@ function BinderTile({ binder: b, rows, onOpen }: { binder: CollectionBinder; row
         {rows && (
           <span className="shrink-0 text-right tabular-nums">
             <span className="block text-lg font-bold">{whole(market)}</span>
-            {paid > 0 && <span className={`block text-xs ${market >= paid ? upCls : downCls}`}>{signed(market - paid)}</span>}
+            {paid > 0 && !isList(b) && <span className={`block text-xs ${market >= paid ? upCls : downCls}`}>{signed(market - paid)}</span>}
           </span>
         )}
       </button>

@@ -27,6 +27,8 @@ export interface CollectionCard {
   p?: number;
   /** Condition when not near mint (excellent, good, light_played...) */
   c?: string;
+  /** Language when not English, as ManaBox writes it: es, fr, de, it, pt, ja, ko, ru, zhs, zht */
+  l?: string;
   /** Date added, YYYY-MM-DD */
   a: string;
   misprint?: boolean; altered?: boolean; signed?: boolean; proxy?: boolean;
@@ -35,7 +37,7 @@ export interface CollectionCard {
 export interface CollectionBinder {
   id: string;
   binder: string;
-  /** ManaBox binder type: binder, deck or list */
+  /** ManaBox binder type: binder, deck, or list (cards wanted, not owned) */
   kind: string;
   cards: CollectionCard[];
   importedAt?: string;
@@ -71,6 +73,7 @@ export function binderFromManaBox(rows: Record<string, string>[]): FileBinder[] 
     if (r["Foil"] === "foil" || r["Foil"] === "etched") card.f = r["Foil"];
     if (!Number.isNaN(price)) card.p = price;
     if (r["Condition"] && r["Condition"] !== "near_mint") card.c = r["Condition"];
+    if (r["Language"] && r["Language"] !== "en") card.l = r["Language"].slice(0, 10);
     if (r["Misprint"] === "true") card.misprint = true;
     if (r["Altered"] === "true") card.altered = true;
     if (r["Signed"] === "true") card.signed = true;
@@ -97,7 +100,7 @@ export const CONDITIONS = ["near_mint", "mint", "excellent", "good", "light_play
 export interface CardPick { from: string; key: string; q: number }
 
 export type CollectionOp =
-  | { op: "create"; id: string; name: string }
+  | { op: "create"; id: string; name: string; kind?: "binder" | "deck" | "list" }
   | { op: "rename"; id: string; name: string }
   /** Delete a binder: its cards go to `moveTo`, or are deleted with it when that is null */
   | { op: "delete"; id: string; moveTo: string | null }
@@ -106,17 +109,25 @@ export type CollectionOp =
   | { op: "remove"; picks: CardPick[] }
   /** Change copies of a row: finish, condition, price paid, or the printing itself */
   | { op: "edit"; pick: CardPick; card: CollectionCard }
+  /** Change the same things about many cards */
+  | { op: "change"; picks: CardPick[]; set: CardChange }
   /** Make the collection match a ManaBox file. Offered only while nothing has been changed on the site. */
   | { op: "replaceAll"; binders: FileBinder[] }
   /** Undo: put binders back as they were, if nothing has changed them since (`rev`; null = it doesn't exist now) */
   | { op: "restore"; binders: { id: string; rev: number | null; was: FileBinder | null }[] };
+
+/** What to change about cards: left out stays as it is, null goes back to normal (not foil, near mint, English, no price) */
+export interface CardChange { f?: "foil" | "etched" | null; c?: string | null; l?: string | null; p?: number | null; misprint?: boolean; altered?: boolean; signed?: boolean; proxy?: boolean }
+
+/** A list holds cards that are wanted. Everything else is owned. */
+export const isList = (b: { kind: string }) => b.kind === "list";
 
 /** Something wrong with the change itself, worded for the person making it. */
 export class CollectionError extends Error {}
 
 /** What makes two copies the same row: printing, finish, condition, price paid, date and marks. */
 export const rowKey = (c: CollectionCard) =>
-  [c.id, c.f ?? "", c.c ?? "", c.p ?? "", c.a, c.misprint ? "m" : "", c.altered ? "a" : "", c.signed ? "s" : "", c.proxy ? "p" : ""].join("|");
+  [c.id, c.f ?? "", c.c ?? "", c.p ?? "", c.a, c.misprint ? "m" : "", c.altered ? "a" : "", c.signed ? "s" : "", c.proxy ? "p" : "", c.l ?? ""].join("|");
 
 export const countOf = (cards: { q: number }[]) => cards.reduce((n, c) => n + c.q, 0);
 export const paidOf = (cards: CollectionCard[]) => Math.round(cards.reduce((n, c) => n + (c.p ?? 0) * c.q, 0) * 100) / 100;
@@ -165,7 +176,7 @@ export function applyOps(before: CollectionBinder[], ops: CollectionOp[]): Map<s
     if (o.op === "create") {
       free(o.name);
       if (now.has(o.id)) throw new CollectionError("That binder already exists.");
-      set({ id: o.id, binder: o.name.trim(), kind: "binder", cards: [], rev: 0 });
+      set({ id: o.id, binder: o.name.trim(), kind: o.kind ?? "binder", cards: [], rev: 0 });
     } else if (o.op === "rename") {
       free(o.name, o.id);
       set({ ...get(o.id), binder: o.name.trim() });
@@ -188,6 +199,11 @@ export function applyOps(before: CollectionBinder[], ops: CollectionOp[]): Map<s
       take([o.pick]);
       const b = get(o.pick.from);
       set({ ...b, cards: addTo(b.cards, [o.card]) });
+    } else if (o.op === "change") {
+      for (const id of new Set(o.picks.map(p => p.from))) {
+        const b = get(id), { left, taken } = takeFrom(b, o.picks.filter(p => p.from === id));
+        set({ ...b, cards: addTo(left, taken.map(c => Object.fromEntries(Object.entries({ ...c, ...o.set }).filter(([, v]) => v !== null && v !== false && v !== undefined)) as unknown as CollectionCard)) });
+      }
     } else if (o.op === "replaceAll") {
       const old = new Map(now);
       now.clear();
@@ -214,7 +230,7 @@ export function addFileOps(have: CollectionBinder[], file: FileBinder[]): Collec
     if (same) return [{ op: "add", to: same.id, cards: f.cards }];
     const id = newBinderId(f.binder, ids);
     ids.add(id);
-    return [{ op: "create", id, name: f.binder }, { op: "add", to: id, cards: f.cards }];
+    return [{ op: "create", id, name: f.binder, ...(f.kind === "deck" || f.kind === "list" ? { kind: f.kind } : {}) }, { op: "add", to: id, cards: f.cards }];
   });
 }
 
@@ -231,16 +247,17 @@ export function newBinderId(name: string, taken: Iterable<string>): string {
  * so cards moved here since don't count as new. Rows that match exactly are taken as already here
  * first, then the oldest, which leaves the most recently added copies as the new ones.
  */
-export function newInFile(have: Pick<CollectionBinder, "cards">[], file: FileBinder[]): FileBinder[] {
-  const kind = (c: CollectionCard) => `${c.id}|${c.f ?? ""}`;
+export function newInFile(have: Pick<CollectionBinder, "cards" | "kind">[], file: FileBinder[]): FileBinder[] {
+  // A card on a list isn't owned, so lists are only compared with lists
+  const kindOf = (list: boolean, c: CollectionCard) => `${list ? "wanted " : ""}${c.id}|${c.f ?? ""}`;
   const owned = new Map<string, number>(), exact = new Set<string>();
-  for (const c of have.flatMap(b => b.cards)) { owned.set(kind(c), (owned.get(kind(c)) ?? 0) + c.q); exact.add(rowKey(c)); }
-  const rows = file.flatMap(b => b.cards.map(c => ({ b: b.id, c })))
+  for (const b of have) for (const c of b.cards) { const k = kindOf(isList(b), c); owned.set(k, (owned.get(k) ?? 0) + c.q); exact.add(rowKey(c)); }
+  const rows = file.flatMap(b => b.cards.map(c => ({ b: b.id, c, k: kindOf(isList(b), c) })))
     .sort((x, y) => Number(exact.has(rowKey(y.c))) - Number(exact.has(rowKey(x.c))) || x.c.a.localeCompare(y.c.a));
   const fresh = new Map<string, CollectionCard[]>();
-  for (const { b, c } of rows) {
-    const here = Math.min(c.q, owned.get(kind(c)) ?? 0);
-    owned.set(kind(c), (owned.get(kind(c)) ?? 0) - here);
+  for (const { b, c, k } of rows) {
+    const here = Math.min(c.q, owned.get(k) ?? 0);
+    owned.set(k, (owned.get(k) ?? 0) - here);
     if (c.q > here) fresh.set(b, [...(fresh.get(b) ?? []), { ...c, q: c.q - here }]);
   }
   return file.filter(b => fresh.has(b.id)).map(b => ({ ...b, cards: fresh.get(b.id)! }));
@@ -252,6 +269,16 @@ const LONG_RARITY = Object.fromEntries(Object.entries(RARITY).map(([long, short]
 export const toManaBoxRows = (binders: FileBinder[]): Record<string, string | number>[] => binders.flatMap(b => b.cards.map(c => ({
   "Binder Name": b.binder, "Binder Type": b.kind, "Name": c.n, "Set code": c.s.toUpperCase(), "Set name": c.sn, "Collector number": c.cn,
   "Foil": c.f ?? "normal", "Rarity": LONG_RARITY[c.r] ?? c.r, "Quantity": c.q, "Scryfall ID": c.id, "Purchase price": c.p ?? "",
-  "Misprint": String(!!c.misprint), "Altered": String(!!c.altered), "Condition": c.c ?? "near_mint", "Language": "en",
+  "Misprint": String(!!c.misprint), "Altered": String(!!c.altered), "Condition": c.c ?? "near_mint", "Language": c.l ?? "en",
   "Purchase price currency": c.p === undefined ? "" : "USD", "Signed": String(!!c.signed), "Proxy": String(!!c.proxy), "Added": c.a,
 })));
+
+/** Languages by ManaBox's code */
+export const LANGUAGES: Record<string, string> = {
+  en: "English", es: "Spanish", fr: "French", de: "German", it: "Italian", pt: "Portuguese", ja: "Japanese", ko: "Korean", ru: "Russian",
+  zhs: "Chinese (Simplified)", zht: "Chinese (Traditional)", ph: "Phyrexian",
+};
+
+/** Cards as lines other tools read: "2 Sol Ring (C21) 263 *F*" */
+export const toLines = (cards: Pick<CollectionCard, "q" | "n" | "s" | "cn" | "f">[]) =>
+  cards.map(c => `${c.q} ${c.n} (${c.s.toUpperCase()}) ${c.cn}${c.f ? (c.f === "etched" ? " *E*" : " *F*") : ""}`).join("\n");

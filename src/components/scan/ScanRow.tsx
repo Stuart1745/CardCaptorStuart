@@ -1,14 +1,17 @@
 "use client";
 
 import React from "react";
-import { Minus, Plus, Trash2 } from "lucide-react";
+import { Minus, Pencil, Plus, Trash2 } from "lucide-react";
 import { formatPrice } from "@/lib/cardPrices";
 import { neutralBtn } from "../formStyles";
-import { cardImage } from "../collection/ui";
+import { aboutCopy, cardImage } from "../collection/ui";
 import type { Scanned } from "./ScanView";
 
 export interface ScanRowProps {
   scan: Scanned; price: number | null;
+  /** Whether it is already in the collection, and where */
+  have: string;
+  onDetails: () => void;
   onFix: () => void; onMore: (by: number) => void; onFinish: () => void; onRemove: () => void;
   /** The printing is right as it is */
   onSure: () => void;
@@ -17,7 +20,7 @@ export interface ScanRowProps {
 }
 
 /** One scanned card. `photo`, what the camera saw, is shown beside it while reviewing; `place` is where it is in the pile. */
-export function ScanRow({ scan: s, price, photo, place, onFix, onMore, onFinish, onRemove, onSure, onAgain }: ScanRowProps & { photo?: string | null; place?: number }) {
+export function ScanRow({ scan: s, price, have, photo, place, onDetails, onFix, onMore, onFinish, onRemove, onSure, onAgain }: ScanRowProps & { photo?: string | null; place?: number }) {
   const picture = "w-full h-fit aspect-[488/680] rounded-[5%/3.5%] bg-paper-200 dark:bg-paper-800";
   return (
     <li className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 py-4">
@@ -35,6 +38,8 @@ export function ScanRow({ scan: s, price, photo, place, onFix, onMore, onFinish,
         <button type="button" onClick={onFix} className={`py-1 text-left text-sm underline underline-offset-2 decoration-dotted ${s.unsure ? "font-semibold text-amber-800 dark:text-amber-300" : "text-paper-600 dark:text-paper-300"}`}>
           {s.card.setName} #{s.card.number}{s.unsure ? ": check the printing" : ""}
         </button>
+        {have && <p className="text-sm text-paper-600 dark:text-paper-300">{have}</p>}
+        {aboutCopy(s) && <p className="text-sm font-medium">{aboutCopy(s)}</p>}
         {place && <p className="text-sm text-paper-600 dark:text-paper-300 tabular-nums">Card {place} from the top</p>}
         {s.unsure && place && <button type="button" onClick={onSure} className={`${neutralBtn} mt-1.5`}>This printing is right</button>}
         {s.again && (
@@ -52,7 +57,8 @@ export function ScanRow({ scan: s, price, photo, place, onFix, onMore, onFinish,
             className={`px-3 py-2 rounded-lg text-sm font-medium ${s.f ? "bg-accent text-on-accent" : "bg-paper-100 dark:bg-paper-800 text-paper-700 dark:text-paper-200"} disabled:opacity-70`}>
             {s.f === "etched" ? "Etched" : s.f ? "Foil" : "Normal"}{s.by === "guess" ? "?" : ""}
           </button>
-          <button type="button" aria-label={`Remove ${s.card.name}`} onClick={onRemove} className="ml-auto p-2.5 rounded-lg text-paper-600 dark:text-paper-300 hover:bg-paper-100 dark:hover:bg-paper-800"><Trash2 className="w-4 h-4" aria-hidden /></button>
+          {place && <button type="button" onClick={onDetails} className={neutralBtn}><Pencil className="w-4 h-4" aria-hidden /> Details</button>}
+        <button type="button" aria-label={`Remove ${s.card.name}`} onClick={onRemove} className="ml-auto p-2.5 rounded-lg text-paper-600 dark:text-paper-300 hover:bg-paper-100 dark:hover:bg-paper-800"><Trash2 className="w-4 h-4" aria-hidden /></button>
       </div>
     </li>
   );

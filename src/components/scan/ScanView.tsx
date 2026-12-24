@@ -1,15 +1,15 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Flashlight, Loader2, Plus, Volume2, VolumeX, X } from "lucide-react";
-import { newBinderId, type CollectionCard, type CollectionOp } from "@/lib/collection";
-import { formatPrice, pricePrintings, printingPrice, type PriceRows } from "@/lib/cardPrices";
+import { Flashlight, Loader2, Settings2, Volume2, VolumeX, X } from "lucide-react";
+import { CONDITIONS, CONDITION_LABEL, countOf, isList, newBinderId, type CardChange, type CollectionCard, type CollectionOp } from "@/lib/collection";
+import { cardPrice, formatPrice, pricePrintings, printingPrice, type PriceRows } from "@/lib/cardPrices";
 import { FOIL_LINE } from "@/lib/scan/foil";
 import { track } from "@/lib/usage";
 import { inputCls, labelCls, neutralBtn, primaryBtn } from "../formStyles";
 import { PrintingPicker } from "../collection/PrintingPicker";
-import { Dialog, Problem, cardImage, plural, todayDate } from "../collection/ui";
+import { BulkDialog, CopyFields, Dialog, Languages, NEW_COPY, Problem, cardImage, copyOf, detailsOf, plural, readPaid, todayDate, type CopyDetails } from "../collection/ui";
 import { useCollection, type CollectionApi } from "../collection/useCollection";
 import { GUIDE } from "@/lib/scan/matcher";
 import { ReviewScans } from "./ReviewScans";
@@ -24,6 +24,8 @@ export interface Scanned {
   by: "only" | "set" | "guess" | "tap"; unsure: boolean;
   /** Read twice in a row: two copies, or the same one again? */
   again?: boolean;
+  /** Condition, language and marks as in the collection. Without a price paid, it is saved with today's. */
+  c?: string; l?: string; p?: number; misprint?: boolean; altered?: boolean; signed?: boolean; proxy?: boolean;
 }
 /** Pictures kept from a scan, to measure and tune the scanner: small ones as it was held, or one photo (JPEG). The rest is in the usage log, under the same key. */
 export type ScanPictures = { looks: Uint8Array[] } | { photo: Uint8Array };
@@ -42,6 +44,23 @@ function finishOf(card: ScanCard, mode: Finish): Pick<Scanned, "f" | "by"> {
   return mode === "auto" ? { f: undefined, by: "guess" } : { f: mode === "foil" ? foil : undefined, by: "set" };
 }
 
+/** Everything about one scanned copy */
+function ScanDetails({ scan, onSave, onClose }: { scan: Scanned; onSave: (d: Partial<Scanned>) => void; onClose: () => void }) {
+  const [d, setD] = useState<CopyDetails>(() => ({ ...NEW_COPY, ...detailsOf(scan) }));
+  const [error, setError] = useState<string | null>(null);
+  const save = () => {
+    const paid = readPaid(d.paid);
+    if (paid === null) return setError("Type the price as a number, like 4.50, or leave it empty.");
+    onSave({ ...copyOf(d, paid), q: Math.max(1, d.q) });
+  };
+  return (
+    <Dialog title={scan.card.name} onClose={onClose} footer={<div className="flex justify-end"><button type="button" onClick={save} className={primaryBtn}>Done</button></div>}>
+      <CopyFields value={d} onChange={setD} finishes={scan.card.finishes} paidHint="Today's price" />
+      {error && <Problem>{error}</Problem>}
+    </Dialog>
+  );
+}
+
 /** A foil-only version of a card the same set also has without foil looks just like it: worth a check */
 const foilTwin = (card: ScanCard, options: ScanCard[], mode: Finish) =>
   mode === "auto" && !card.finishes.includes("nonfoil") && options.some(o => o.set === card.set && o.finishes.includes("nonfoil"));
@@ -56,9 +75,9 @@ export function ScanView({ api, keep }: { api: CollectionApi | null; keep?: (key
   const [size, setSize] = useState({ w: 720, h: 1280 });
   const [torch, setTorch] = useState<boolean | null>(null);
   const [tray, setTray] = useState<Scanned[]>([]);
-  const [settings, setSettings] = useState<{ sets: string[]; finish: Finish; to: string; sound: boolean }>({ sets: [], finish: "auto", to: "", sound: true });
+  const [settings, setSettings] = useState<{ sets: string[]; finish: Finish; to: string; sound: boolean; condition: string; language: string; priceSounds: boolean; skipCheap: boolean }>({ sets: [], finish: "auto", to: "", sound: true, condition: "near_mint", language: "en", priceSounds: false, skipCheap: false });
   const [rows, setRows] = useState<PriceRows>({});
-  const [dialog, setDialog] = useState<"sets" | "add" | { fix: string } | null>(null);
+  const [dialog, setDialog] = useState<"sets" | "add" | "settings" | { bulk: string[] } | { fix: string } | { details: string } | null>(null);
   const [reviewing, setReviewing] = useState(false);
   /** What the camera saw of each card, as image links */
   const [photos, setPhotos] = useState<Record<string, string>>({});
@@ -66,7 +85,9 @@ export function ScanView({ api, keep }: { api: CollectionApi | null; keep?: (key
   const [setSearch, setSetSearch] = useState("");
   const [error, setError] = useState<string | null>(null);
   const session = useRef("");
-  const finish = useRef<Finish>("auto"), sound = useRef(true);
+  const finish = useRef<Finish>("auto"), sound = useRef(true), priceSounds = useRef(false), copy = useRef<Pick<Scanned, "c" | "l">>({});
+  /** Cards whose price hasn't been heard yet */
+  const unheard = useRef(new Set<string>());
   const newest = useRef<{ key: string; name: string } | null>(null), twice = useRef(new Set<string>()), sent = useRef<Scanned[]>([]), added = useRef(0);
   const keeper = useRef(keep);
   useEffect(() => { keeper.current = keep; }, [keep]);
@@ -105,8 +126,9 @@ export function ScanView({ api, keep }: { api: CollectionApi | null; keep?: (key
         const again = newest.current?.name === m.card.name;
         if (again) twice.current.add(key);
         newest.current = { key, name: m.card.name };
+        unheard.current.add(m.card.id);
         track("scan card", { key, id: m.card.id, name: m.card.name, set: m.card.set, number: m.card.number, score: r3(m.score), next: m.next, nextScore: r3(m.nextScore), ms: Math.round(m.ms), gap: Math.round(m.gap), options: m.options.length, again, landed: m.landed });
-        update(t => [{ key, card: m.card, options: m.options, q: 1, again, unsure: !m.settled || foilTwin(m.card, m.options, finish.current), ...finishOf(m.card, finish.current) }, ...t]);
+        update(t => [{ key, card: m.card, options: m.options, q: 1, again, ...copy.current, unsure: !m.settled || foilTwin(m.card, m.options, finish.current), ...finishOf(m.card, finish.current) }, ...t]);
       } else if (m.type === "done") {
         // The next card can go down. Buzzing would shake the phone, so only when the sound is off.
         track("scan done", { key, ms: Math.round(m.ms) });
@@ -121,7 +143,10 @@ export function ScanView({ api, keep }: { api: CollectionApi | null; keep?: (key
       }
     }
   }, [update]);
-  useEffect(() => { sound.current = settings.sound; }, [settings.sound]);
+  useEffect(() => {
+    sound.current = settings.sound; priceSounds.current = settings.priceSounds;
+    copy.current = { c: settings.condition === "near_mint" ? undefined : settings.condition, l: settings.language === "en" ? undefined : settings.language };
+  }, [settings]);
   useEffect(() => { finish.current = settings.finish; send({ type: "limit", sets: settings.sets, finish: settings.finish }); track("scan limit", { sets: settings.sets, finish: settings.finish }); }, [settings.sets, settings.finish, state.step, index]);
 
   // --- Camera ---
@@ -178,13 +203,35 @@ export function ScanView({ api, keep }: { api: CollectionApi | null; keep?: (key
   useEffect(() => {
     if (!ids) return;
     // Not stopped when another card comes in: at a card a second no price would ever arrive
-    const t = setTimeout(() => void pricePrintings(ids.split(",")).then(r => setRows(now => ({ ...now, ...r.rows }))).catch(() => {}), 400);
+    const t = setTimeout(() => void pricePrintings(ids.split(",")).then(r => {
+      setRows(now => ({ ...now, ...r.rows }));
+      const best = Math.max(0, ...[...unheard.current].filter(id => id in r.rows).map(id => { unheard.current.delete(id); return printingPrice(r.rows[id], finish.current === "foil" ? "foil" : undefined) ?? 0; }));
+      if (sound.current && priceSounds.current && best >= 1) play(best >= 10 ? "big" : "some");
+    }).catch(() => {}), 400);
     return () => clearTimeout(t);
   }, [ids]);
   const edit = (key: string, s: Partial<Scanned>) => update(t => t.map(x => (x.key === key ? { ...x, ...s } : x)));
-  const count = tray.reduce((n, s) => n + s.q, 0), worth = tray.reduce((n, s) => n + (printingPrice(rows[s.card.id], s.f) ?? 0) * s.q, 0);
+  const priceOf = (s: Scanned) => cardPrice(rows, { id: s.card.id, f: s.f, proxy: s.proxy });
+  const count = tray.reduce((n, s) => n + s.q, 0), worth = tray.reduce((n, s) => { const price = priceOf(s) ?? 0; return n + (settings.skipCheap && price < 1 ? 0 : price * s.q); }, 0);
   const to = binders?.find(b => b.id === settings.to) ?? binders?.find(b => /unsorted/i.test(b.binder)) ?? binders?.[0];
-  const fixing = typeof dialog === "object" && dialog ? tray.find(s => s.key === dialog.fix) : undefined;
+  const about = (k: "fix" | "details") => (dialog && typeof dialog === "object" && k in dialog ? tray.find(s => s.key === (dialog as Record<string, string>)[k]) : undefined);
+  const fixing = about("fix"), detailing = about("details");
+  /** Where each card already is, by name */
+  const owned = useMemo(() => {
+    const by = new Map<string, { q: number; at: Map<string, number>; lists: string[] }>();
+    for (const b of binders ?? []) for (const c of b.cards) {
+      const o = by.get(c.n) ?? { q: 0, at: new Map<string, number>(), lists: [] };
+      if (isList(b)) { if (!o.lists.includes(b.binder)) o.lists.push(b.binder); }
+      else { o.q += c.q; o.at.set(b.binder, (o.at.get(b.binder) ?? 0) + c.q); }
+      by.set(c.n, o);
+    }
+    return by;
+  }, [binders]);
+  const have = (name: string) => {
+    if (!binders) return "";
+    const o = owned.get(name), at = [...(o?.at ?? [])].sort((a, b) => b[1] - a[1]);
+    return [o?.q ? `You have ${o.q}: ${at.slice(0, 2).map(([b, n]) => `${n} in ${b}`).join(", ")}${at.length > 2 ? ` and ${at.length - 2} more places` : ""}` : "New to your collection", o?.lists.length ? `wanted in ${o.lists.join(", ")}` : ""].filter(Boolean).join("; ");
+  };
 
   const remove = (x: Scanned) => {
     track("scan remove", { key: x.key, id: x.card.id, name: x.card.name, again: x.again });
@@ -195,12 +242,12 @@ export function ScanView({ api, keep }: { api: CollectionApi | null; keep?: (key
   const sameOrTwo = (x: Scanned, two: boolean) => { track("scan again", { key: x.key, two }); if (two) edit(x.key, { again: false }); else remove(x); };
   const more = (x: Scanned, by: number) => { track("scan count", { key: x.key, q: x.q + by }); edit(x.key, { q: Math.max(1, x.q + by) }); };
   const flip = (x: Scanned) => edit(x.key, { f: x.f ? undefined : x.card.finishes.includes("foil") ? "foil" : "etched", by: "tap" });
-  const row = (x: Scanned) => ({ scan: x, price: printingPrice(rows[x.card.id], x.f), onFix: () => setDialog({ fix: x.key }), onMore: (n: number) => more(x, n), onFinish: () => flip(x), onRemove: () => remove(x), onSure: () => { track("scan sure", { key: x.key }); edit(x.key, { unsure: false }); }, onAgain: (two: boolean) => sameOrTwo(x, two) });
+  const row = (x: Scanned) => ({ scan: x, price: priceOf(x), have: have(x.card.name), onDetails: () => setDialog({ details: x.key }), onFix: () => setDialog({ fix: x.key }), onMore: (n: number) => more(x, n), onFinish: () => flip(x), onRemove: () => remove(x), onSure: () => { track("scan sure", { key: x.key }); edit(x.key, { unsure: false }); }, onAgain: (two: boolean) => sameOrTwo(x, two) });
 
   const save = () => {
     if (!binders || !tray.length) return;
     // Paid: what it goes for today, so gains count from the day it came in
-    const cards = tray.map((s): CollectionCard => ({ id: s.card.id, n: s.card.name, s: s.card.set, sn: s.card.setName, cn: s.card.number, r: s.card.rarity, q: s.q, a: todayDate(), f: s.f, p: printingPrice(rows[s.card.id], s.f) ?? undefined }));
+    const cards = tray.map((s): CollectionCard => ({ id: s.card.id, n: s.card.name, s: s.card.set, sn: s.card.setName, cn: s.card.number, r: s.card.rarity, q: s.q, a: todayDate(), f: s.f, c: s.c, l: s.l, p: s.p ?? (s.proxy || (to && isList(to)) ? undefined : priceOf(s) ?? undefined), misprint: s.misprint, altered: s.altered, signed: s.signed, proxy: s.proxy }));
     const id = to?.id ?? newBinderId("Scanned", binders.map(b => b.id));
     const ops: CollectionOp[] = [...(to ? [] : [{ op: "create" as const, id, name: "Scanned" }]), { op: "add", to: id, cards }];
     const e = change(ops, `Added ${plural(count, "card")} to ${to?.binder ?? "Scanned"}`);
@@ -230,7 +277,7 @@ export function ScanView({ api, keep }: { api: CollectionApi | null; keep?: (key
       {reviewing && (
         <ReviewScans tray={tray} photos={photos} row={row} binders={binders} to={to?.id ?? ""} onTo={id => set({ to: id })} worth={worth} error={error}
           undo={undo && { text: undo.text, onUndo: () => { update(() => undo.tray); setUndo(null); } }}
-          onAdd={() => setDialog("add")} onBack={() => { setReviewing(false); setUndo(null); }} onSave={save} />
+          onAdd={() => setDialog("add")} onChangeAll={keys => setDialog({ bulk: keys })} onBack={() => { setReviewing(false); setUndo(null); }} onSave={save} />
       )}
       {/* The camera stays on underneath while reviewing, but nothing is read */}
       <div className={reviewing ? "hidden" : "grid lg:grid-cols-[minmax(0,26rem)_1fr] gap-5 items-start"} onPointerDown={() => send({ type: "touched" })}>
@@ -267,6 +314,7 @@ export function ScanView({ api, keep }: { api: CollectionApi | null; keep?: (key
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={() => setDialog("settings")} className={neutralBtn}><Settings2 className="w-4 h-4" aria-hidden /> Settings</button>
           <button type="button" onClick={() => setDialog("sets")} disabled={!index} className={neutralBtn}>
             {settings.sets.length === 0 ? "Any set" : settings.sets.length <= 3 ? settings.sets.map(s => s.toUpperCase()).join(", ") : `${settings.sets.length} sets`}
           </button>
@@ -336,6 +384,32 @@ export function ScanView({ api, keep }: { api: CollectionApi | null; keep?: (key
           }} />
         </Dialog>
       )}
+      {dialog === "settings" && (
+        <Dialog title="Scanning settings" onClose={() => setDialog(null)} footer={<div className="flex justify-end"><button type="button" onClick={() => setDialog(null)} className={primaryBtn}>Done</button></div>}>
+          <div className="space-y-4">
+            <p className="text-sm text-paper-600 dark:text-paper-300">Cards you scan from now on are recorded with these. Change single cards in the review.</p>
+            <div className="grid grid-cols-2 gap-4">
+              <div><label className={labelCls} htmlFor="scan-c">Condition</label><select id="scan-c" value={settings.condition} onChange={e => set({ condition: e.target.value })} className={inputCls}>{CONDITIONS.map(c => <option key={c} value={c}>{CONDITION_LABEL[c]}</option>)}</select></div>
+              <div><label className={labelCls} htmlFor="scan-l">Language</label><select id="scan-l" value={settings.language} onChange={e => set({ language: e.target.value })} className={inputCls}><Languages /></select></div>
+            </div>
+            {([["priceSounds", "Extra sound for cards worth $1 or more, and a bigger one from $10"], ["skipCheap", "Leave cards under $1 out of the total"]] as const).map(([k, label]) => (
+              <label key={k} className="flex items-center gap-3 py-1 cursor-pointer"><input type="checkbox" className="w-5 h-5 shrink-0" checked={settings[k]} onChange={e => set({ [k]: e.target.checked })} /> {label}</label>
+            ))}
+          </div>
+        </Dialog>
+      )}
+      {dialog && typeof dialog === "object" && "bulk" in dialog && <BulkDialog title={`Edit ${plural(countOf(tray.filter(s => dialog.bulk.includes(s.key))), "card")}`} onClose={() => setDialog(null)} onSave={(ch: CardChange) => {
+        const { f, ...rest } = ch, keys = new Set(dialog.bulk);
+        track("scan bulk", { cards: keys.size, what: Object.keys(ch).join() });
+        update(t => t.map(s => (!keys.has(s.key) ? s : {
+          ...s, ...Object.fromEntries(Object.entries(rest).map(([k, v]) => [k, v === null || v === false ? undefined : v])),
+          // Only into a finish the printing comes in
+          ...(f === undefined || !s.card.finishes.includes(f ?? "nonfoil") ? {} : { f: f ?? undefined, by: "tap" as const }),
+        })));
+        setDialog(null);
+        return null;
+      }} />}
+      {detailing && <ScanDetails key={detailing.key} scan={detailing} onClose={() => setDialog(null)} onSave={d => { track("scan details", { key: detailing.key }); edit(detailing.key, { ...d, ...(d.f === detailing.f ? {} : { by: "tap" }) }); setDialog(null); }} />}
       {dialog === "add" && (
         <Dialog title="Add a card" wide onClose={() => setDialog(null)}>
           <PrintingPicker onPick={p => {

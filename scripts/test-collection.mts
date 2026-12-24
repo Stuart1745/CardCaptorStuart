@@ -145,5 +145,23 @@ try {
   ok("a big binder is fine", countOf((await all()).get("bulk")!.cards) === 3000);
   ok("a binder too big to save is refused", /too full/.test(await refused([{ op: "add", to: "bulk", cards: Array.from({ length: 6000 }, (_, i) => card(9000 + i, 1)) }])));
   ok("new binder IDs", newBinderId("Rares!", ["rares", "rares-2"]) === "rares-3" && newBinderId("カード", []) === "unnamed");
+
+  // --- Lists, languages, and changing many cards at once ---
+  docs.clear();
+  await change([{ op: "create", id: "own", name: "Own" }, { op: "create", id: "want", name: "Want", kind: "list" }, { op: "add", to: "own", cards: [card(1, 3), card(2, 1, { f: "foil", c: "played" })] }, { op: "add", to: "want", cards: [card(9, 1)] }]);
+  now = await all();
+  ok("a list is kept as one", now.get("want")!.kind === "list" && now.get("own")!.kind === "binder");
+  const [c1, c2] = [rowKey(card(1, 0)), rowKey(card(2, 0, { f: "foil", c: "played" }))];
+  await change([{ op: "change", picks: [{ from: "own", key: c1, q: 2 }, { from: "own", key: c2, q: 1 }], set: { l: "ja", c: null, signed: true, p: 1.5 } }]);
+  const own = (await all()).get("own")!.cards;
+  ok("changes some copies of a stack and leaves the rest", own.length === 3 && countOf(own) === 4 && own.find(c => c.id === uuid(1) && !c.l)?.q === 1 && own.find(c => c.id === uuid(1) && c.l === "ja" && c.signed && c.p === 1.5)?.q === 2);
+  ok("null puts a thing back to normal, and the rest is left alone", own.some(c => c.id === uuid(2) && c.f === "foil" && !("c" in c) && c.l === "ja"));
+  await change([{ op: "change", picks: own.filter(c => c.l).map(c => ({ from: "own", key: rowKey(c), q: c.q })), set: { l: null, signed: false, p: null } }]);
+  ok("copies that end up alike become one stack", (await all()).get("own")!.cards.filter(c => c.id === uuid(1)).length === 1);
+  ok("refuses to change more than there are", (await refused([{ op: "change", picks: [{ from: "own", key: c1, q: 9 }], set: { l: "ja" } }])).includes("only 3 left"));
+  ok("refuses made-up fields", (await refused([{ op: "change", picks: [{ from: "own", key: c1, q: 1 }], set: { id: uuid(5) } }])).startsWith("That change wasn't understood"));
+  const csv = toManaBoxRows([{ id: "x", binder: "X", kind: "binder", cards: [card(1, 1, { l: "ja" }), card(2, 1)] }]).map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, String(v)])));
+  ok("language survives export and import", csv[0].Language === "ja" && binderFromManaBox(csv)[0].cards[0].l === "ja" && !("l" in binderFromManaBox(csv)[0].cards[1]));
+  ok("a wanted card isn't an owned one", countOf(newInFile([{ kind: "list", cards: [card(9, 1)] }], [{ id: "b", binder: "B", kind: "binder", cards: [card(9, 1)] }]).flatMap(b => b.cards)) === 1);
 } catch (e) { ok("ran to the end", false, e instanceof Error ? e.stack : String(e)); }
 finish();

@@ -3,7 +3,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { cardKey } from "@/lib/deckText";
 import { CATEGORY_INFO, GAME_CHANGERS, GAME_CHANGERS_BY_CATEGORY, GAME_CHANGERS_UPDATED, isGameChanger, type GameChangerCategory } from "@/lib/gameChangers";
-import { CONDITION_LABEL, type CollectionCard } from "@/lib/collection";
+import { CONDITION_LABEL, isList, type CollectionCard } from "@/lib/collection";
 import { listDocs } from "../firestore";
 import { READ, day, money, plural, scryfallPrintings, scryfallSearch, text, type Caller, type ScryCard } from "./shared";
 
@@ -27,7 +27,8 @@ function collection(uid: string) {
 /** Card name -> the copies owned */
 async function ownedByName(uid: string) {
   const byName = new Map<string, Owned[]>();
-  for (const c of (await collection(uid)).cards) byName.set(cardKey(c.n), [...(byName.get(cardKey(c.n)) ?? []), c]);
+  // Cards on a list are wanted, not owned
+  for (const c of (await collection(uid)).cards.filter(c => !isList(c))) byName.set(cardKey(c.n), [...(byName.get(cardKey(c.n)) ?? []), c]);
   return byName;
 }
 const copies = (list: Owned[] = []) => list.reduce((n, c) => n + c.q, 0);
@@ -151,11 +152,11 @@ Set owned_only to find cards for a deck from what is already in the collection.`
   }, async () => {
     const { cards, importedAt } = await collection(uid);
     if (!cards.length) return text("The collection is empty. Cards are added on the site's Collection page.");
-    const byBinder = new Map<string, Owned[]>();
+    const byBinder = new Map<string, Owned[]>(), owned = cards.filter(c => !isList(c));
     for (const c of cards) byBinder.set(`${c.binder} (${c.kind})`, [...(byBinder.get(`${c.binder} (${c.kind})`) ?? []), c]);
     const paid = (l: Owned[]) => money(l.reduce((n, c) => n + (c.p ?? 0) * c.q, 0));
     return text(
-      `${plural(copies(cards), "card")}, ${plural(cards.length, "printing")}, ${paid(cards)} paid.${importedAt ? ` Last ManaBox import: ${day(importedAt)}.` : ""}`, "",
+      `${plural(copies(owned), "card")}, ${plural(owned.length, "printing")}, ${paid(owned)} paid.${owned.length < cards.length ? " Lists hold cards that are wanted, not owned, and aren't counted in that." : ""}${importedAt ? ` Last ManaBox import: ${day(importedAt)}.` : ""}`, "",
       ...[...byBinder].sort(([a], [b]) => a.localeCompare(b)).map(([b, l]) => `- ${b}: ${plural(copies(l), "card")}, ${paid(l)} paid`),
     );
   });

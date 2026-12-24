@@ -2,14 +2,13 @@
 
 import React, { useState } from "react";
 import { ExternalLink, Trash2 } from "lucide-react";
-import { newBinderId, rowKey, type CollectionBinder, type CollectionCard, type CollectionOp } from "@/lib/collection";
+import { isList, newBinderId, rowKey, type CollectionBinder, type CollectionCard, type CollectionOp } from "@/lib/collection";
 import { formatPrice } from "@/lib/cardPrices";
 import { dangerBtn, inputCls, labelCls, neutralBtn, primaryBtn } from "../formStyles";
-import { PrintingPicker, type Printing } from "./PrintingPicker";
-import { BinderOptions, CopyFields, Dialog, Problem, cardImage, plural, readPaid, todayDate, type CopyDetails } from "./ui";
+import { PrintingPicker, priceOfPrinting, type Printing } from "./PrintingPicker";
+import { BinderOptions, CopyFields, Dialog, NEW_COPY, Problem, cardImage, copyOf, detailsOf, plural, readPaid, todayDate, type CopyDetails } from "./ui";
 import type { CollectionStore } from "./useCollection";
 
-const detailsOf = (c: CollectionCard): CopyDetails => ({ q: c.q, f: c.f, c: c.c ?? "near_mint", paid: c.p === undefined ? "" : String(c.p) });
 const BAD_PRICE = "Type the price as a number, like 4.50, or leave it empty.";
 
 /** One row of a binder: change it, move some copies, or remove it. */
@@ -33,7 +32,7 @@ export function CardDialog({ card, binder, binders, price, change, onClose }: {
     if (!details.q) return setError("Type a quantity, or use Remove.");
     const next: CollectionCard = {
       ...card, ...(printing ? { id: printing.id, n: printing.n, s: printing.s, sn: printing.sn, cn: printing.cn, r: printing.r } : {}),
-      q: details.q, f: details.f, p: paid, c: details.c === "near_mint" ? undefined : details.c,
+      ...copyOf(details, paid),
     };
     if (rowKey(next) === rowKey(card) && next.q === card.q) return onClose();
     run([{ op: "edit", pick: pick(card.q), card: next }], `Changed ${next.n}`);
@@ -88,7 +87,7 @@ export function CardDialog({ card, binder, binders, price, change, onClose }: {
 /** Add cards by hand. Stays open, so several can go in one after another. */
 export function AddCardDialog({ binders, binderId, change, onClose }: { binders: CollectionBinder[]; binderId?: string; change: CollectionStore["change"]; onClose: () => void }) {
   const [printing, setPrinting] = useState<Printing | null>(null);
-  const [details, setDetails] = useState<CopyDetails>({ q: 1, f: undefined, c: "near_mint", paid: "" });
+  const [details, setDetails] = useState<CopyDetails>(NEW_COPY);
   const [to, setTo] = useState(binderId ?? binders[0]?.id ?? "");
   const [name, setName] = useState("");
   const [added, setAdded] = useState<string | null>(null);
@@ -100,7 +99,9 @@ export function AddCardDialog({ binders, binderId, change, onClose }: { binders:
     if (!printing || !details.q) return setError("Type a quantity.");
     const id = to || newBinderId(name, binders.map(b => b.id));
     const { n, s, sn, cn, r } = printing;
-    const card: CollectionCard = { n, s, sn, cn, r, id: printing.id, q: details.q, a: todayDate(), f: details.f, p: paid, c: details.c === "near_mint" ? undefined : details.c };
+    const card: CollectionCard = { n, s, sn, cn, r, id: printing.id, a: todayDate(),
+      // Without a price paid, today's: gains then count from the day it came in. Nothing is paid for a wish.
+      ...copyOf(details, paid ?? (binders.some(b => b.id === to && isList(b)) || details.marks.includes("proxy") ? undefined : priceOfPrinting(printing, details.f))) };
     const where = to ? binders.find(b => b.id === to)?.binder : name.trim();
     const done = `Added ${details.q > 1 ? `${details.q} ` : ""}${printing.n} to ${where}`;
     const e = change([...(to ? [] : [{ op: "create" as const, id, name }]), { op: "add", to: id, cards: [card] }], done);
@@ -114,7 +115,7 @@ export function AddCardDialog({ binders, binderId, change, onClose }: { binders:
   if (!printing) return (
     <Dialog title="Add a card" wide onClose={onClose}>
       {added && <p role="status" className="mb-4 text-sm font-medium text-emerald-700 dark:text-emerald-400">{added}. Search for the next one, or close.</p>}
-      <PrintingPicker onPick={p => { setPrinting(p); setDetails(d => ({ q: 1, c: d.c, paid: "", f: p.finishes.includes("nonfoil") ? undefined : p.finishes.includes("foil") ? "foil" : "etched" })); }} />
+      <PrintingPicker onPick={p => { setPrinting(p); setDetails(d => ({ ...NEW_COPY, c: d.c, l: d.l, f: p.finishes.includes("nonfoil") ? undefined : p.finishes.includes("foil") ? "foil" : "etched" })); }} />
     </Dialog>
   );
   return (
@@ -130,7 +131,7 @@ export function AddCardDialog({ binders, binderId, change, onClose }: { binders:
           <img src={cardImage(printing.id, "normal")} alt="" className="w-28 shrink-0 aspect-[488/680] rounded-[5%/3.5%] bg-paper-200 dark:bg-paper-800" />
           <div className="text-sm"><p className="font-medium">{printing.sn}</p><p className="text-paper-600 dark:text-paper-300 tabular-nums">{printing.s.toUpperCase()} #{printing.cn}</p></div>
         </div>
-        <CopyFields value={details} onChange={setDetails} finishes={printing.finishes} />
+        <CopyFields value={details} onChange={setDetails} finishes={printing.finishes} paidHint="Today's price" />
         <div>
           <label className={labelCls} htmlFor="add-to">Binder</label>
           <select id="add-to" value={to} onChange={e => setTo(e.target.value)} className={inputCls}>

@@ -59,7 +59,7 @@ let lastCall = 0;
 const pause = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 /** One /cards/collection call, spaced from the last one and retried after a refusal. */
-async function collectionCall(identifiers: Ident[]): Promise<ScryfallPriced[]> {
+export async function collectionCall<T = ScryfallPriced>(identifiers: Ident[]): Promise<T[]> {
   for (let attempt = 0; ; attempt++) {
     const wait = lastCall + GAP_MS - Date.now();
     if (wait > 0) await pause(wait);
@@ -70,7 +70,7 @@ async function collectionCall(identifiers: Ident[]): Promise<ScryfallPriced[]> {
         headers: { Accept: "application/json", "Content-Type": "application/json" },
         body: JSON.stringify({ identifiers }),
       });
-      if (res.ok) return ((await res.json()) as { data: ScryfallPriced[] }).data;
+      if (res.ok) return ((await res.json()) as { data: T[] }).data;
       if (res.status !== 429 && res.status < 500) throw new Error(`Scryfall answered ${res.status}`);
     } catch (e) {
       // A rate-limit refusal arrives without CORS headers, so the browser reports a network error
@@ -191,5 +191,8 @@ export async function pricePrintings(ids: string[], onProgress?: (done: number, 
 /** The price of one copy of a printing in a finish; null when there is none. */
 export const printingPrice = (row: Row | undefined, finish?: "foil" | "etched"): number | null =>
   !row ? null : finish === "etched" ? row[2] ?? row[1] ?? row[0] : pick(row, finish === "foil");
+
+/** What a card in the collection is worth, one copy. A proxy is worth nothing. */
+export const cardPrice = (rows: PriceRows | null, c: { id: string; f?: "foil" | "etched"; proxy?: boolean }): number | null => (c.proxy ? 0 : printingPrice(rows?.[c.id], c.f));
 
 export const formatPrice = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

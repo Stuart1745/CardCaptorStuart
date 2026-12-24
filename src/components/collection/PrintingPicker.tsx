@@ -7,14 +7,16 @@ import { formatPrice, scryfallGet } from "@/lib/cardPrices";
 import { inputCls, labelCls } from "../formStyles";
 import { Problem, cardImage } from "./ui";
 
-interface ScryPrint {
+export interface ScryPrint {
   id: string; name: string; set: string; set_name: string; collector_number: string; rarity: string; released_at: string;
   finishes: string[]; prices: { usd?: string | null; usd_foil?: string | null; usd_etched?: string | null };
 }
 /** A printing as the collection stores it, without what differs between copies */
-export type Printing = Pick<CollectionCard, "id" | "n" | "s" | "sn" | "cn" | "r"> & { finishes: string[] };
-const toPrinting = (c: ScryPrint): Printing => ({
-  id: c.id, n: c.name, s: c.set, sn: c.set_name, cn: c.collector_number, finishes: c.finishes,
+export type Printing = Pick<CollectionCard, "id" | "n" | "s" | "sn" | "cn" | "r"> & { finishes: string[]; prices?: ScryPrint["prices"] };
+/** What a printing goes for today in a finish */
+export const priceOfPrinting = (p: Printing, f?: "foil" | "etched") => { const v = f === "etched" ? p.prices?.usd_etched ?? p.prices?.usd_foil : f ? p.prices?.usd_foil : p.prices?.usd; return v ? parseFloat(v) : undefined; };
+export const toPrinting = (c: ScryPrint): Printing => ({
+  id: c.id, n: c.name, s: c.set, sn: c.set_name, cn: c.collector_number, finishes: c.finishes, prices: c.prices,
   r: ({ common: "C", uncommon: "U", rare: "R", mythic: "M", special: "S", bonus: "B" } as Record<string, string>)[c.rarity] ?? "",
 });
 
