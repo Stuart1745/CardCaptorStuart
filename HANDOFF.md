@@ -122,13 +122,14 @@ Play nights friends sign up for: `/events` (the list) and `/events/{id}` (one ev
 
 ## Card scanner
 
-`/scan`, owner only, aimed at Chrome on Android. Point the camera at a card; it is recognized on the phone and joins a list, which is then saved to a binder.
+`/scan`, owner only, aimed at Chrome on Android. Point the camera at a card; it is recognized on the phone and joins a list. Nothing reaches the collection until the list has been reviewed (`ReviewScans.tsx`), each card beside its photo.
 
 - **How:** `src/lib/scan/matcher.ts` starts from where the card was, or the guide on screen, or an edge found by `vision.ts`; a tiny network (`Corners`) pulls that outline onto the real corners; then it compares 80 numbers about it with every paper printing; `printings.ts` tells look-alikes apart by comparing Scryfall's pictures only where they differ. It runs in `src/components/scan/worker.ts`, on the phone.
 - **Set limit** and **finish** (Auto, Normal, Foil only) shrink what is compared. A printing that comes in one finish needs no guess.
+- **Made for a card slinger:** one bright note means the card is done and the next can go down (`sounds.ts`), two quick notes mean the same card twice in a row, a low note means a card can't be read. `landing.ts` notices a copy landing on itself and counts it, and the review asks about it. +1 on the camera adds a copy by hand.
 - **Foil guess** (`foil.ts`): how much colors move as the card tilts. `FOIL_LINE` is a first guess until it is set from real scans. The usage report works out the best line from real scans.
 - **Pictures kept:** one photo per scanned card or stuck moment (480×800 JPEG, laid out like the on-screen guide so it can be scanned again, about 45 KB) and its small thumbnails, in `users/{uid}/scanPictures`. They share a key with the events in the usage log. Delete them once the scanner is tuned.
-- **Index:** `public/scan` (about 11 MB, downloaded once per phone). The Monday workflow adds new printings to a small extra file with `scripts/scan-index/update.py`. `build.py` and `corners.py` remake all of it, and are only needed if `raw`/`features` change; those two must match.
+- **Index:** `public/scan` (about 11 MB, downloaded once per phone). New sets are automatic: every day `.github/workflows/scanner-index.yml` runs `scripts/scan-index/update.py`, which adds new printings to a small extra file, and phones fetch it the next time the scanner opens. `build.py` and `corners.py` remake all of it, and are only needed if `raw`/`features` change; those two must match.
 - Test: `npm run test:scan` (downloads about 100 card pictures from Scryfall).
 
 ---

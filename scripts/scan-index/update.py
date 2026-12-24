@@ -1,4 +1,4 @@
-"""Adds printings released since the scanner's index was built (weekly, .github/workflows/limited-stats.yml).
+"""Adds printings released since the scanner's index was built (daily, .github/workflows/scanner-index.yml).
 
 The big file from build.py stays as it is. Everything newer goes in one small extra file, written
 again each time. Run: python scripts/scan-index/update.py   (needs numpy and opencv-python-headless)

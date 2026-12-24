@@ -5,9 +5,10 @@ import { readFileSync } from "node:fs";
 import sharp from "sharp";
 import { colorShift } from "../src/lib/scan/foil";
 import { idOf, readIndex, type IndexInfo } from "../src/lib/scan/index-file";
+import { Landing } from "../src/lib/scan/landing";
 import { Corners, Matcher, recognize } from "../src/lib/scan/matcher";
 import { PRINT_H, PRINT_W, comparePrintings, findDifferences, toGray } from "../src/lib/scan/printings";
-import { straighten } from "../src/lib/scan/vision";
+import { straighten, type Quad } from "../src/lib/scan/vision";
 
 let failed = 0;
 const ok = (what: string, pass: boolean, detail: unknown = "") => { console.log(`${pass ? "ok  " : "FAIL"} ${what} ${detail}`); if (!pass) failed++; };
@@ -65,6 +66,17 @@ for (const [i, row] of rows.entries()) {
 ok("finds the right card", card >= N * 0.95, `${card} of ${N}, ${(ms / N).toFixed(0)} ms each; missed: ${wrong.join(", ") || "none"}`);
 ok("finds the printing with the set limited", exactInSet >= card * 0.93, `${exactInSet} of ${card}`);
 ok("finds the printing among every set", exact >= card * 0.75, `${exact} of ${card}; sure of ${sure} look-alikes, right about ${sureRight}`);
+
+// A second copy landing on the first: seen when something slides over a still card, not when the camera moves
+const still = await photo(jpgs[0]), other = await photo(jpgs[1]), at = recognize(still, m, corners)!.quad;
+/** The other picture's card part laid over the still one, `from` pixels in from the left */
+const sliding = (from: number) => ({ ...still, data: still.data.map((v, i) => { const x = ((i / 4) | 0) % W, y = (i / 4 / W) | 0; return x >= from && x < W - 90 && y > H * 0.15 && y < H * 0.85 ? other.data[i] : v; }) });
+const moved = (by: number) => ({ ...still, data: still.data.map((_, i, a) => a[(i + by * W * 4 + a.length) % a.length]) });
+const watch = (frames: [typeof still, Quad | null][]) => { const l = new Landing(); return frames.map(([f, q]) => l.see(f, q)).filter(Boolean).length; };
+const rest = Array.from({ length: 5 }, (): [typeof still, Quad] => [still, at]);
+ok("nothing lands on a card left alone", watch([...rest, ...rest]) === 0);
+ok("notices a copy sliding over it", watch([...rest, [sliding(420), null], [sliding(200), at], ...rest]) === 1);
+ok("a moved camera isn't a new card", watch([...rest, ...Array.from({ length: 6 }, (_, k): [typeof still, Quad] => [moved(-9 * (k + 1)), at.map((v, i) => (i % 2 ? v + 9 * (k + 1) : v)) as Quad]), ...Array.from({ length: 5 }, (): [typeof still, Quad] => [moved(-54), at.map((v, i) => (i % 2 ? v + 54 : v)) as Quad])]) === 0);
 
 // Foil: colors that move sideways, against light that only gets brighter or warmer
 const flat = straighten(await photo(jpgs[0]), [0, 0, W, 0, W, H, 0, H], 40, 56);

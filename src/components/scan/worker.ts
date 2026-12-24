@@ -1,6 +1,7 @@
 // The scanner's worker: keeps the card index and reads camera frames, so the page stays smooth.
 
 import { colorShift } from "@/lib/scan/foil";
+import { Landing } from "@/lib/scan/landing";
 import { fileSize, idOf, readIndex, type IndexInfo, type ScanIndex } from "@/lib/scan/index-file";
 import { Corners, GUIDE, Matcher, recognize, type Match } from "@/lib/scan/matcher";
 import { PRINT_H, PRINT_W, comparePrintings, findDifferences, toGray, type Differences } from "@/lib/scan/printings";
@@ -10,7 +11,9 @@ export interface ScanCard { row: number; id: string; name: string; set: string; 
 export type Finish = "auto" | "normal" | "foil";
 export type ToWorker =
   | { type: "limit"; sets: string[]; finish: Finish }
-  | { type: "frame"; image: ImageBitmap };
+  | { type: "frame"; image: ImageBitmap }
+  /** The screen was tapped, which shakes the phone */
+  | { type: "touched" };
 export type FromWorker =
   | { type: "loading"; done: number; total: number }
   | { type: "ready"; count: number; built: string; sets: [string, string][]; ms: number; downloaded: number }
@@ -19,7 +22,11 @@ export type FromWorker =
   | { type: "seen"; quad: number[] | null; name: string | null; ms: number }
   | { type: "card"; key: number; card: ScanCard; options: ScanCard[]; settled: boolean; score: number; ms: number;
       /** For the usage log: the next best card and its score, and the time since the card before it left */
-      next: string | null; nextScore: number; gap: number }
+      next: string | null; nextScore: number; gap: number;
+      /** The same card again, noticed as it landed on the last one */
+      landed: boolean }
+  /** This card has been seen well enough: the next one can go down */
+  | { type: "done"; key: number; ms: number }
   /** The printing, once the look-alikes have been compared */
   | { type: "printing"; key: number; card: ScanCard; options: ScanCard[]; chance: number; looks: number; ms: number }
   /** After the card has left: how much its colors shifted, with the looks it was judged on (raw 40×56 RGB) */
@@ -110,8 +117,10 @@ function picture(row: number) {
 }
 
 // --- Frames ---
-interface Current { key: number; art: number; name: number; misses: number; looks: Uint8Array[]; votes: Map<number, number>; rows: number[]; compares: number; best: number; diff?: { rows: number[]; d: Differences } }
-let current: Current | null = null, waiting: { name: number; seen: number; since: number } | null = null, keys = 0, comparing = false;
+interface Current { key: number; art: number; name: number; misses: number; looks: Uint8Array[]; votes: Map<number, number>; rows: number[]; compares: number; best: number; since: number; done: boolean; views: Float32Array[]; diff?: { rows: number[]; d: Differences } }
+let current: Current | null = null, waiting: { name: number; seen: number; since: number } | null = null, keys = 0;
+const landing = new Landing(), LOOKS = 4;
+let touched = -1e9;
 let small: OffscreenCanvasRenderingContext2D | null = null;
 
 function pixels(image: ImageBitmap, width: number): Pixels {
@@ -128,9 +137,11 @@ function lookAlikes(e: Float32Array, best: Match): number[] {
 }
 
 function leave() {
+  if (current) finished(current);
   if (current) post({ type: "foil", key: current.key, shift: colorShift(current.looks), looks: current.looks });
   current = null;
   gap = null;
+  landing.reset();
 }
 
 // --- For the usage log ---
@@ -189,6 +200,14 @@ async function frame(image: ImageBitmap) {
     }
   }
 
+  let landed = false;
+  if (t - touched < 800) landing.reset();
+  else if (current && landing.see(p, name === current.name ? sight!.quad : null)) {
+    // Another copy of it: start over as a new card. It has already held still, so once more is enough.
+    leave();
+    landed = true;
+    waiting = { name: name!, seen: 1, since: t };
+  }
   if (current && name !== current.name) { if (++current.misses >= 4) leave(); }
   if (!good || name === null) { if (!best || best.score < 0.5) waiting = null; image.close(); return; }
   const thumb = straighten(p, sight!.quad, THUMB_W, THUMB_H, 3);
@@ -201,43 +220,52 @@ async function frame(image: ImageBitmap) {
     const wait = gap ? t - gap.since : 0;
     if (current) leave();
     const rows = lookAlikes(sight!.embedding, best);
-    current = { key: ++keys, art: info.art[best.card], name, misses: 0, looks: [thumb], votes: new Map(), rows, compares: 0, best: best.card };
-    post({ type: "card", key: current.key, card: cardAt(best.card), options: rows.map(cardAt), settled: rows.length === 1, score: best.score, ms: performance.now() - waiting.since, next: other ? info.names[info.name[other.card]] : null, nextScore: other?.score ?? 0, gap: wait });
+    current = { key: ++keys, art: info.art[best.card], name, misses: 0, looks: [thumb], votes: new Map(), rows, compares: 0, best: best.card, since: t, done: false, views: [] };
+    post({ type: "card", key: current.key, card: cardAt(best.card), options: rows.map(cardAt), settled: rows.length === 1, score: best.score, ms: performance.now() - waiting.since, next: other ? info.names[info.name[other.card]] : null, nextScore: other?.score ?? 0, gap: wait, landed });
     const s = image.width / p.width, v = sight!.quad;
     photo(String(current.key), image, ((v[0] + v[2] + v[4] + v[6]) / 4) * s, ((v[1] + v[3] + v[5] + v[7]) / 4) * s, Math.hypot(v[2] - v[0], v[3] - v[1]) * s);
     waiting = null;
   } else { waiting = { name, seen: 1, since: t }; image.close(); return; }
 
-  // Look-alikes: compare on up to four looks and add the evidence up
+  // Look-alikes: keep four looks. Once those are in, the next card can go down; comparing can finish after.
   const c = current!;
-  if (c.rows.length > 1 && c.compares < 4 && !comparing) {
-    comparing = true;
-    const began = performance.now();
-    try {
-      const sharp = pixels(image, 1080), k = sharp.width / p.width;
-      const mine = toGray(straighten(sharp, sight!.quad.map(v => v * k) as Quad, PRINT_W, PRINT_H, 2), 3);
-      if (!c.diff) {
-        const all = await Promise.all(c.rows.map(picture));
-        c.diff = { rows: c.rows.filter((_, i) => all[i]), d: findDifferences(all.filter(a => a !== null)) };
-      }
-      const { rows, d } = c.diff;
-      if (rows.length > 1) {
-        comparePrintings(mine, d).forEach((v, i) => c.votes.set(rows[i], (c.votes.get(rows[i]) ?? 0) + Math.log(v + 1e-3)));
-        c.compares++;
-        // Looks at the same card repeat each other's mistakes, so four count as two
-        const top = Math.max(...c.votes.values()), e = rows.map(r => Math.exp((c.votes.get(r)! - top) / Math.sqrt(c.compares))), sum = e.reduce((a, b) => a + b, 0);
-        const order = rows.map((r, i) => ({ r, v: e[i] / sum })).sort((a, b) => b.v - a.v);
-        post({ type: "printing", key: c.key, card: cardAt(order[0].r), options: order.map(o => cardAt(o.r)), chance: order[0].v, looks: c.compares, ms: performance.now() - began });
-      }
-    } finally { comparing = false; }
+  if (c.rows.length > 1 && c.views.length < LOOKS) {
+    const sharp = pixels(image, 1080), k = sharp.width / p.width;
+    c.views.push(toGray(straighten(sharp, sight!.quad.map(v => v * k) as Quad, PRINT_W, PRINT_H, 2), 3));
+    if (c.views.length === 1) void Promise.all(c.rows.map(picture)).then(all => {
+      c.diff = { rows: c.rows.filter((_, i) => all[i]), d: findDifferences(all.filter(a => a !== null)) };
+      judge(c);
+    }).catch(broke);
+    judge(c);
   }
+  if (c.rows.length === 1 || c.views.length === LOOKS) finished(c);
   image.close();
 }
 
+/** Compare the looks that haven't been, and add the evidence up */
+function judge(c: Current) {
+  if (!c.diff || c.diff.rows.length < 2 || c.compares === c.views.length) return;
+  const { rows, d } = c.diff;
+  for (; c.compares < c.views.length; c.compares++) comparePrintings(c.views[c.compares], d).forEach((v, i) => c.votes.set(rows[i], (c.votes.get(rows[i]) ?? 0) + Math.log(v + 1e-3)));
+  // Looks at the same card repeat each other's mistakes, so four count as two
+  const top = Math.max(...c.votes.values()), e = rows.map(r => Math.exp((c.votes.get(r)! - top) / Math.sqrt(c.compares))), sum = e.reduce((a, b) => a + b, 0);
+  const order = rows.map((r, i) => ({ r, v: e[i] / sum })).sort((a, b) => b.v - a.v);
+  post({ type: "printing", key: c.key, card: cardAt(order[0].r), options: order.map(o => cardAt(o.r)), chance: order[0].v, looks: c.compares, ms: performance.now() - c.since });
+}
+
+/** Everything needed from this card has been seen */
+function finished(c: Current) {
+  if (c.done) return;
+  c.done = true;
+  post({ type: "done", key: c.key, ms: performance.now() - c.since });
+}
+
+const broke = (err: unknown) => { console.error(err); post({ type: "error", message: err instanceof Error ? `${err.message}\n${err.stack ?? ""}`.slice(0, 1200) : String(err) }); };
 let queue = Promise.resolve();
 self.onmessage = (e: MessageEvent<ToWorker>) => {
   const m = e.data;
   if (m.type === "limit") { settings = m; limit(); waiting = null; }
-  else queue = queue.then(() => frame(m.image)).catch(err => { console.error(err); post({ type: "error", message: err instanceof Error ? `${err.message}\n${err.stack ?? ""}`.slice(0, 1200) : String(err) }); post({ type: "seen", quad: null, name: null, ms: 0 }); });
+  else if (m.type === "touched") touched = performance.now();
+  else queue = queue.then(() => frame(m.image)).catch(err => { broke(err); post({ type: "seen", quad: null, name: null, ms: 0 }); });
 };
 load().catch(e => post({ type: "failed", message: e instanceof Error ? e.message : "The scanner couldn't start." }));
