@@ -163,5 +163,20 @@ try {
   const csv = toManaBoxRows([{ id: "x", binder: "X", kind: "binder", cards: [card(1, 1, { l: "ja" }), card(2, 1)] }]).map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, String(v)])));
   ok("language survives export and import", csv[0].Language === "ja" && binderFromManaBox(csv)[0].cards[0].l === "ja" && !("l" in binderFromManaBox(csv)[0].cards[1]));
   ok("a wanted card isn't an owned one", countOf(newInFile([{ kind: "list", cards: [card(9, 1)] }], [{ id: "b", binder: "B", kind: "binder", cards: [card(9, 1)] }]).flatMap(b => b.cards)) === 1);
+
+  // --- A deck's cards ---
+  const { findCopies } = await import("../src/lib/deckCopies");
+  const b = (id: string, kind: string, cards: CollectionCard[]): CollectionBinder => ({ id, binder: id, kind, cards, rev: 0 });
+  const shelf = [b("Box", "binder", [card(1, 1), card(1, 2, { f: "foil" }), card(2, 1, { n: "Front // Back" }), card(3, 1, { proxy: true })]), b("Elves", "deck", [card(1, 5), card(4, 1)]), b("Goblins", "deck", [card(4, 1)]), b("Wish", "list", [card(5, 4)])];
+  const needs = [{ name: "Card 1", qty: 2, id: uuid(1), foil: true }, { name: "Front", qty: 1 }, { name: "Card 3", qty: 1 }, { name: "Card 4", qty: 2 }, { name: "Card 5", qty: 1 }, { name: "Card 1", qty: 2 }];
+  const plain = findCopies(needs, shelf, "goblins", { exact: false, otherDecks: false });
+  ok("takes the deck's own printing and finish first", plain[0].picks.length === 1 && plain[0].picks[0].key === rowKey(card(1, 0, { f: "foil" })) && plain[0].picks[0].q === 2);
+  ok("knows a two-faced card by its front", plain[1].missing === 0);
+  ok("proxies and lists don't count", plain[2].missing === 1 && plain[4].missing === 1);
+  ok("counts what is already in the deck", plain[3].here === 1 && plain[3].missing === 1);
+  ok("never uses a copy twice", plain[5].picks.reduce((n, p) => n + p.q, 0) === 1 && plain[5].missing === 1);
+  const wide = findCopies(needs, shelf, "goblins", { exact: false, otherDecks: true });
+  ok("looks in other decks when asked", wide[3].picks[0].from === "Elves" && wide[5].missing === 0);
+  ok("exact means exact", findCopies([{ name: "Card 1", qty: 3, id: uuid(1), foil: true }], shelf, "x", { exact: true, otherDecks: true })[0].missing === 1);
 } catch (e) { ok("ran to the end", false, e instanceof Error ? e.stack : String(e)); }
 finish();

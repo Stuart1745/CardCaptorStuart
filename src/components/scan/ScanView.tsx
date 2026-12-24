@@ -263,7 +263,6 @@ export function ScanView({ api, keep }: { api: CollectionApi | null; keep?: (key
     if (!notice || saving || !sent.current.length) return;
     const back = sent.current;
     sent.current = [];
-    /* eslint-disable-next-line react-hooks/set-state-in-effect -- answers what the server said */
     if (notice.bad) update(t => [...t, ...back]);
     else setPhotos(p => { const n = { ...p }; for (const { key } of back) if (n[key]) { URL.revokeObjectURL(n[key]); delete n[key]; } return n; });
   }, [notice, saving, update]);

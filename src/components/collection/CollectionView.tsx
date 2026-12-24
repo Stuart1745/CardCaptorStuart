@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Papa from "papaparse";
-import { ArrowLeft, Copy, Download, FolderInput, FolderPlus, Loader2, Pencil, Plus, ScanLine, Search, SlidersHorizontal, Trash2, Upload, X } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, Copy, Download, FolderInput, FolderPlus, Layers, Loader2, Pencil, Plus, ScanLine, Search, SlidersHorizontal, Trash2, Upload } from "lucide-react";
 import { CONDITIONS, CONDITION_LABEL, LANGUAGES, countOf, isList, newBinderId, paidOf, rowKey, toLines, toManaBoxRows, type CardPick, type CollectionBinder, type CollectionCard } from "@/lib/collection";
 import { CARD_TYPES, cardPrice, formatPrice, knownPrintings, pricePrintings, scryfallGet, type PriceRows } from "@/lib/cardPrices";
 import { dangerBtn, inputCls, labelCls, neutralBtn, primaryBtn, quietBtn } from "../formStyles";
@@ -13,6 +13,7 @@ import { ManaBoxImporter } from "../ManaBoxImporter";
 import { AddCardDialog, CardDialog } from "./CardDialogs";
 import { BinderOptions, BinderPicker, BulkDialog, Dialog, MARKS, Problem, aboutCopy, cardImage, plural, whole } from "./ui";
 import { PasteList } from "./PasteList";
+import { StoreNotice } from "./StoreNotice";
 import { useCollection, type CollectionApi } from "./useCollection";
 
 type Item = CollectionCard & { from: string; binder: string; rk: string; key: string };
@@ -136,11 +137,12 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
   const allPicked = filtered.length > 0 && filtered.every(c => picked.has(c.key));
   const picks = (): CardPick[] => chosen.map(c => ({ from: c.from, key: c.rk, q: c.q }));
 
-  const [dialog, setDialog] = useState<"add" | "move" | "new" | "newList" | "rename" | "delete" | "import" | "change" | null>(null);
+  const [dialog, setDialog] = useState<"add" | "move" | "new" | "rename" | "delete" | "import" | "change" | null>(null);
   const [copied, setCopied] = useState(false);
   const copy = async (cards: CollectionCard[]) => { try { await navigator.clipboard.writeText(toLines(cards)); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { setNotice({ text: "This browser didn't allow copying.", bad: true }); } };
   const [editing, setEditing] = useState<string | null>(null);
   const [text, setText] = useState("");
+  const [kind, setKind] = useState<"binder" | "deck" | "list">("binder");
   const [deleteTo, setDeleteTo] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ id: string; anchor: DOMRect } | null>(null);
@@ -193,10 +195,13 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
             </>
           ) : (
             <>
-              <button type="button" onClick={() => show("new")} className={neutralBtn}><FolderPlus className="w-4 h-4" aria-hidden /> New binder</button>
-              <button type="button" onClick={() => show("newList")} className={neutralBtn}><FolderPlus className="w-4 h-4" aria-hidden /> New list</button>
+              <button type="button" onClick={() => show("new")} className={neutralBtn}><FolderPlus className="w-4 h-4" aria-hidden /> New</button>
               <button type="button" onClick={() => show("import")} className={neutralBtn}><Upload className="w-4 h-4" aria-hidden /> Import</button>
-              {!empty && <button type="button" onClick={() => exportCsv(binders, "collection")} className={neutralBtn}><Download className="w-4 h-4" aria-hidden /> Export</button>}
+              {!empty && <>
+                <button type="button" onClick={() => exportCsv(binders, "collection")} className={neutralBtn}><Download className="w-4 h-4" aria-hidden /> Export</button>
+                <Link href={`${path}/sets`} className={neutralBtn}><Layers className="w-4 h-4" aria-hidden /> Sets</Link>
+                <Link href={`${path}/trade`} className={neutralBtn}><ArrowLeftRight className="w-4 h-4" aria-hidden /> Trade</Link>
+              </>}
             </>
           )}
         </div>
@@ -366,17 +371,7 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
       {/* Selected cards, and what just happened */}
       {(chosen.length > 0 || notice || saving) && (
         <div className="sticky bottom-3 z-40 mt-6 space-y-2">
-          {(notice || saving) && (
-            <div role={notice?.bad ? "alert" : "status"} className="w-fit max-w-full mx-auto flex items-center gap-2 pl-4 pr-2 py-1.5 rounded-xl shadow-lg bg-paper-900 dark:bg-paper-100 text-paper-50 dark:text-paper-900 text-sm">
-              {saving ? <span className="flex items-center gap-2 py-2 pr-2"><Loader2 className="w-4 h-4 animate-spin" aria-hidden /> Saving…</span> : notice && (
-                <>
-                  <span className="py-2">{notice.text}</span>
-                  {notice.undo && <button type="button" onClick={() => { const e = change(notice.undo!, "Undone", false); if (e) setNotice({ text: e, bad: true }); }} className="px-3 py-2 rounded-lg font-semibold underline underline-offset-2">Undo</button>}
-                  <button type="button" aria-label="Dismiss" onClick={() => setNotice(null)} className="p-2"><X className="w-4 h-4" aria-hidden /></button>
-                </>
-              )}
-            </div>
-          )}
+          <StoreNotice store={store} />
           {chosen.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-2xl shadow-lg border border-paper-200 dark:border-paper-700 bg-white dark:bg-paper-900">
               <p className="text-sm tabular-nums"><span className="font-semibold">{plural(countOf(chosen), "card")}</span>{priced && `, ${formatPrice(worth(chosen))}`}</p>
@@ -403,16 +398,23 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
           <BinderPicker binders={binders.filter(b => b.id !== current?.id)} onPick={id => move(id, binders.find(b => b.id === id)!.binder, false)} onNew={name => move(newBinderId(name, binders.map(b => b.id)), name.trim(), true)} />
         </Dialog>
       )}
-      {(dialog === "new" || dialog === "newList" || dialog === "rename") && (
-        <Dialog title={dialog === "new" ? "New binder" : dialog === "newList" ? "New list" : `Rename ${current?.binder ?? ""}`} onClose={() => setDialog(null)}>
+      {(dialog === "new" || dialog === "rename") && (
+        <Dialog title={dialog === "new" ? "New" : `Rename ${current?.binder ?? ""}`} onClose={() => setDialog(null)}>
           <form className="space-y-4" onSubmit={e => {
             e.preventDefault();
             const making = dialog !== "rename", id = making ? newBinderId(text, binders.map(b => b.id)) : current!.id;
-            const problem = making ? change([{ op: "create", id, name: text, ...(dialog === "newList" ? { kind: "list" as const } : {}) }], `Made ${text.trim()}`) : change([{ op: "rename", id, name: text }], `Renamed to ${text.trim()}`);
+            const problem = making ? change([{ op: "create", id, name: text, kind }], `Made ${text.trim()}`) : change([{ op: "rename", id, name: text }], `Renamed to ${text.trim()}`);
             setError(problem);
             if (!problem) { setDialog(null); if (making) go(id); }
           }}>
-            {dialog === "newList" && <p className="text-sm text-paper-600 dark:text-paper-300">For cards you want, not ones you own. They don&apos;t count toward what your collection is worth.</p>}
+            {dialog === "new" && (
+              <fieldset className="space-y-1">
+                <legend className="sr-only">What to make</legend>
+                {([["binder", "Binder", "cards you own"], ["deck", "Deck", "cards you own, sleeved up together"], ["list", "List", "cards you want; not counted in what your collection is worth"]] as const).map(([v, label, what]) => (
+                  <label key={v} className="flex items-start gap-3 py-1.5 cursor-pointer"><input type="radio" name="kind" className="w-5 h-5 mt-0.5 shrink-0" checked={kind === v} onChange={() => setKind(v)} /><span><span className="font-medium">{label}</span>: <span className="text-paper-600 dark:text-paper-300">{what}</span></span></label>
+                ))}
+              </fieldset>
+            )}
             <div><label className={labelCls} htmlFor="binder-name">Name</label><input id="binder-name" autoFocus value={text} onChange={e => setText(e.target.value)} maxLength={80} className={inputCls} /></div>
             {error && <Problem>{error}</Problem>}
             <button type="submit" disabled={!text.trim()} className={primaryBtn}>{dialog === "rename" ? "Rename" : "Create"}</button>

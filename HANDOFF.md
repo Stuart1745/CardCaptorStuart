@@ -118,6 +118,9 @@ Play nights friends sign up for: `/events` (the list) and `/events/{id}` (one ev
 - **Lists** (`kind: "list"`) hold cards that are wanted. They never count as owned: not in totals, the scanner, imports or the MCP tools (`isList`).
 - **Paid:** a card added or scanned without a price gets today's, so gains count from that day. Proxies are worth $0.
 - **Prices** come from Scryfall in the browser (`src/lib/cardPrices.ts`), kept 12 hours; older ones are shown while new ones load.
+- **Sets** (`/collection/sets`, `SetProgress.tsx`): how much of a set is owned, what the missing cards cost at the cheapest version, and the missing ones as a list or into a binder.
+- **Trade** (`/collection/trade`, `TradeView.tsx`): both sides priced side by side. Nothing changes until it is recorded; the trade being weighed is kept in this browser.
+- **My copies** (`DeckCopies.tsx`, on the owner's deck page): `findCopies` in `src/lib/deckCopies.ts` matches a deck to owned cards. Moving them puts them in the collection deck of that name; what is missing can be copied or saved as a list.
 - Test: `npm run build && npm run test:collection`.
 
 ---

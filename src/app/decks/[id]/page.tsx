@@ -1,11 +1,11 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { deleteDoc, doc, getDoc, updateDoc } from "firebase/firestore";
 import { QRCodeSVG } from "qrcode.react";
-import { ArrowLeft, Edit3, ExternalLink, Loader2, Share2, Star, Trash2, Users, X } from "lucide-react";
+import { ArrowLeft, Edit3, ExternalLink, Layers, Loader2, Share2, Star, Trash2, Users, X } from "lucide-react";
 import { DeckEditor } from "@/components/DeckEditor";
 import { useAuth } from "@/components/AuthProvider";
 import { db } from "@/lib/firebase";
@@ -14,6 +14,8 @@ import { DEFAULT_DECKS, type Deck, type DeckCardEntry, deckSize, groupDeck, link
 import { ManaIcon } from "@/components/ManaIcon";
 import { FloatingPreview } from "@/components/FloatingPreview";
 import { BracketPanel } from "@/components/BracketPanel";
+import { DeckCopies } from "@/components/collection/DeckCopies";
+import { collectionApi } from "@/components/collection/useCollectionApi";
 import { ContentWarnings } from "@/components/ContentWarnings";
 import { RichText, linkCls } from "@/components/RichText";
 import { deckValues, formatPrice, valueKey, type DeckValue } from "@/lib/cardPrices";
@@ -36,6 +38,8 @@ export default function DeckDetailsPage() {
   const [loading, setLoading] = useState(true);
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
+  const [copiesOpen, setCopiesOpen] = useState(false);
+  const myCollection = useMemo(() => (user && isAdmin ? collectionApi(user) : null), [user, isAdmin]);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -257,6 +261,10 @@ export default function DeckDetailsPage() {
             </button>
             {isAdmin && (
               <>
+                {!!deck.cards?.length && <button type="button" onClick={() => setCopiesOpen(true)}
+                  className="flex items-center gap-2 px-3 py-1.5 text-sm bg-paper-100 dark:bg-paper-800 text-paper-700 dark:text-paper-300 rounded-lg hover:bg-paper-200 dark:hover:bg-paper-700 font-medium">
+                  <Layers className="w-4 h-4" /> My copies
+                </button>}
                 <button type="button" onClick={() => setIsEditorOpen(true)}
                   className="flex items-center gap-2 px-3 py-1.5 text-sm bg-accent text-on-accent rounded-lg hover:bg-accent-hover font-medium shadow-sm">
                   <Edit3 className="w-4 h-4" /> Edit Deck
@@ -269,6 +277,8 @@ export default function DeckDetailsPage() {
             )}
           </div>
         </div>
+
+        {copiesOpen && myCollection && <DeckCopies api={myCollection} deck={deck} priceOf={priceOf} onClose={() => setCopiesOpen(false)} />}
 
         {confirmDelete && (
           <div role="alert" className="mb-5 p-4 rounded-xl border border-red-200 dark:border-red-800/50 bg-red-50 dark:bg-red-900/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
