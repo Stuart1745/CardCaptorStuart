@@ -52,6 +52,21 @@ try {
     ok("strangers can't ask for prices", r.status === 403);
   }
 
+  // --- Trades ---
+  {
+    const { addGot, evenUp, extrasWorth } = await import("../src/lib/trade");
+    const cash = (side: "give" | "get", each: number) => ({ id: side, side, kind: "cash" as const, name: "", q: 1, each });
+    const sides = (l: ReturnType<typeof evenUp>) => `${extrasWorth(l, "give")}/${extrasWorth(l, "get")}`;
+    ok("evens up with cash from whoever is short", sides(evenUp([], 10, 24.5, "n")) === "14.5/0" && sides(evenUp([], 24.5, 10, "n")) === "0/14.5");
+    ok("takes cash back before asking the other side", sides(evenUp([cash("give", 20)], 35, 15, "n")) === "0/0" && sides(evenUp([cash("give", 5)], 35, 15, "n")) === "0/15");
+    ok("adds to cash that is there, and leaves other things alone", sides(evenUp([cash("give", 5), { id: "b", side: "get", kind: "sealed", name: "Box", q: 2, each: 100 }], 5, 212.1, "n")) === "212.1/200");
+    const got = (n: number, q: number, more = {}) => ({ ...card(n, q, more), finishes: ["nonfoil", "foil"] });
+    const all2 = addGot([got(1, 1)], [got(1, 2), got(1, 1, { f: "foil" }), got(2, 1, { signed: false }), got(2, 1)]);
+    ok("the same card twice is one line", all2.map(c => `${c.cn}${c.f ?? ""}x${c.q}`).join() === "1x3,1foilx1,2x2");
+    const bad = await fetch(`${SITE}/api/tcg-prices?set=../x`);
+    ok("low and high prices need a set code", bad.status === 400);
+  }
+
   // --- Only the owner ---
   for (const [what, init] of Object.entries({ "read": {}, "read with a made-up token": { headers: { Authorization: "Bearer x.y.z" } }, "change": { method: "POST", body: "{}" } })) {
     const r = await fetch(`${SITE}/api/collection`, init), t = await r.text();

@@ -3,11 +3,12 @@
 import { useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import type { User } from "firebase/auth";
-import { doc, getDoc, setDoc } from "firebase/firestore";
+import { collection, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query, setDoc } from "firebase/firestore";
 import { useAuth } from "@/components/AuthProvider";
 import { isAdminUser } from "@/lib/admin";
 import { db } from "@/lib/firebase";
 import type { KingdomRows, StoreRates } from "@/lib/storePrices";
+import type { PastTrade } from "@/lib/trade";
 import { CollectionError, type CollectionBinder } from "@/lib/collection";
 import type { CollectionApi, CollectionChange } from "./useCollection";
 
@@ -30,6 +31,11 @@ export function collectionApi(user: User): CollectionApi {
     rates: {
       load: async () => ((await getDoc(doc(db!, "users", user.uid, "settings", "store"))).data() as StoreRates | undefined) ?? null,
       save: r => setDoc(doc(db!, "users", user.uid, "settings", "store"), r),
+    },
+    trades: {
+      load: async () => (await getDocs(query(collection(db!, "users", user.uid, "trades"), orderBy("at", "desc"), limit(100)))).docs.map(d => ({ ...d.data(), id: d.id }) as PastTrade),
+      save: ({ id, ...t }) => setDoc(doc(db!, "users", user.uid, "trades", id), t),
+      remove: id => deleteDoc(doc(db!, "users", user.uid, "trades", id)),
     },
   };
 }

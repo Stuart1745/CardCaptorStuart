@@ -63,3 +63,20 @@ export const tcgPrices = cached(async (groupId): Promise<TcgPrices> => {
   }
   return { normal, foil };
 });
+
+/** By product: [non-foil, foil], each [low, mid, high] of what sellers ask, or null */
+export type TcgRanges = Record<string, ((number | null)[] | null)[]>;
+interface RawRange extends RawPrice { lowPrice: number | null; midPrice: number | null; highPrice: number | null }
+const scryfallGroups = cached(async () => new Map((await getJson<{ data: { code: string; tcgplayer_id?: number }[] }>("https://api.scryfall.com/sets")).data.map(s => [s.code, s.tcgplayer_id])));
+
+/** What sellers ask for every card of a set (its Scryfall code). Empty for a set TCGplayer files elsewhere. */
+export const tcgRanges = cached(async (set): Promise<TcgRanges> => {
+  const group = (await scryfallGroups("all")).get(set) ?? (await tcgGroupFor(set))?.groupId;
+  if (!group) return {};
+  const out: TcgRanges = {};
+  for (const p of (await getJson<{ results: RawRange[] }>(`${TCGCSV}/${group}/prices`)).results) {
+    const row = (out[p.productId] ??= [null, null]);
+    row[p.subTypeName === "Foil" ? 1 : 0] = [p.lowPrice, p.midPrice, p.highPrice];
+  }
+  return out;
+});

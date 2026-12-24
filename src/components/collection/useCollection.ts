@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { track } from "@/lib/usage";
 import { CollectionError, applyOps, type CollectionBinder, type CollectionOp } from "@/lib/collection";
 import type { KingdomRows, StoreRates } from "@/lib/storePrices";
+import type { PastTrade } from "@/lib/trade";
 
 export interface CollectionChange { changed: CollectionBinder[]; deleted: string[] }
 /** Where the collection is kept. The page uses /api/collection. */
@@ -15,6 +16,8 @@ export interface CollectionApi {
   kingdom?(ids: string[]): Promise<KingdomRows>;
   /** What the local store pays */
   rates?: { load(): Promise<StoreRates | null>; save(r: StoreRates): Promise<void> };
+  /** Trades that were recorded, newest first */
+  trades?: { load(): Promise<PastTrade[]>; save(t: PastTrade): Promise<void>; remove(id: string): Promise<void> };
 }
 
 export interface Notice { text: string; undo?: CollectionOp[]; bad?: boolean }

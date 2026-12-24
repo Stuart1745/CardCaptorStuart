@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Flashlight, Loader2, Settings2, Volume2, VolumeX, X } from "lucide-react";
+import { Flashlight, Loader2, Settings2, Volume2, VolumeX } from "lucide-react";
 import { CONDITIONS, CONDITION_LABEL, countOf, isList, newBinderId, type CardChange, type CollectionCard, type CollectionOp } from "@/lib/collection";
 import { cardPrice, formatPrice, pricePrintings, printingPrice, type PriceRows } from "@/lib/cardPrices";
 import { FOIL_LINE } from "@/lib/scan/foil";
@@ -11,6 +11,7 @@ import { inputCls, labelCls, neutralBtn, primaryBtn } from "../formStyles";
 import { PrintingPicker } from "../collection/PrintingPicker";
 import { BulkDialog, CopyFields, Dialog, Languages, NEW_COPY, Problem, cardImage, copyOf, detailsOf, plural, readPaid, todayDate, type CopyDetails } from "../collection/ui";
 import { useCollection, type CollectionApi } from "../collection/useCollection";
+import type { Got } from "@/lib/trade";
 import { GUIDE } from "@/lib/scan/matcher";
 import { pickNames, releases, type Release } from "@/lib/scan/sets";
 import { ReviewScans } from "./ReviewScans";
@@ -67,7 +68,9 @@ function ScanDetails({ scan, onSave, onClose }: { scan: Scanned; onSave: (d: Par
 const foilTwin = (card: ScanCard, options: ScanCard[], mode: Finish) =>
   mode === "auto" && !card.finishes.includes("nonfoil") && options.some(o => o.set === card.set && o.finishes.includes("nonfoil"));
 
-export function ScanView({ api, keep }: { api: CollectionApi | null; keep?: (key: string, pictures: ScanPictures) => void }) {
+/** `trade`: hands over what was scanned instead of saving it. Those scans are a pile of their own. */
+export function ScanView({ api, keep, trade }: { api: CollectionApi | null; keep?: (key: string, pictures: ScanPictures) => void; trade?: (cards: Got[]) => void }) {
+  const pile = trade ? `${TRAY}-trade` : TRAY;
   const { binders, change, notice, saving } = useCollection(api);
   const video = useRef<HTMLVideoElement>(null), worker = useRef<Worker | null>(null), camera = useRef<MediaStreamTrack | null>(null);
   const [state, setState] = useState<{ step: "off" | "starting" | "on" } | { step: "failed"; why: string }>({ step: "off" });
@@ -97,10 +100,10 @@ export function ScanView({ api, keep }: { api: CollectionApi | null; keep?: (key
   useEffect(() => {
     session.current = crypto.randomUUID().slice(0, 8);
     setSettings(s => recall(SETTINGS, s));
-    setTray(recall<{ list: Scanned[] }>(TRAY, { list: [] }).list);
-  }, []);
+    setTray(recall<{ list: Scanned[] }>(pile, { list: [] }).list);
+  }, [pile]);
   /* eslint-enable react-hooks/set-state-in-effect */
-  const update = useCallback((fn: (t: Scanned[]) => Scanned[]) => setTray(t => { const n = fn(t); remember(TRAY, { list: n }); return n; }), []);
+  const update = useCallback((fn: (t: Scanned[]) => Scanned[]) => setTray(t => { const n = fn(t); remember(pile, { list: n }); return n; }), [pile]);
   const set = (s: Partial<typeof settings>) => setSettings(v => { const n = { ...v, ...s }; remember(SETTINGS, n); return n; });
 
   // --- Worker ---
@@ -246,9 +249,15 @@ export function ScanView({ api, keep }: { api: CollectionApi | null; keep?: (key
   const row = (x: Scanned) => ({ scan: x, price: priceOf(x), have: have(x.card.name), onDetails: () => setDialog({ details: x.key }), onFix: () => setDialog({ fix: x.key }), onMore: (n: number) => more(x, n), onFinish: () => flip(x), onRemove: () => remove(x), onSure: () => { track("scan sure", { key: x.key }); edit(x.key, { unsure: false }); }, onAgain: (two: boolean) => sameOrTwo(x, two) });
 
   const save = () => {
-    if (!binders || !tray.length) return;
+    if ((!binders && !trade) || !tray.length) return;
     // Paid: what it goes for today, so gains count from the day it came in
     const cards = tray.map((s): CollectionCard => ({ id: s.card.id, n: s.card.name, s: s.card.set, sn: s.card.setName, cn: s.card.number, r: s.card.rarity, q: s.q, a: todayDate(), f: s.f, c: s.c, l: s.l, p: s.p ?? (s.proxy || (to && isList(to)) ? undefined : priceOf(s) ?? undefined), misprint: s.misprint, altered: s.altered, signed: s.signed, proxy: s.proxy }));
+    if (trade) {
+      track("scan trade", { cards: cards.length });
+      update(() => []);
+      return trade(cards.map((c, i) => ({ ...c, finishes: tray[i].card.finishes })));
+    }
+    if (!binders) return;
     const id = to?.id ?? newBinderId("Scanned", binders.map(b => b.id));
     const ops: CollectionOp[] = [...(to ? [] : [{ op: "create" as const, id, name: "Scanned" }]), { op: "add", to: id, cards }];
     const e = change(ops, `Added ${plural(count, "card")} to ${to?.binder ?? "Scanned"}`);
@@ -276,7 +285,7 @@ export function ScanView({ api, keep }: { api: CollectionApi | null; keep?: (key
       {reviewing && (
         <ReviewScans tray={tray} photos={photos} row={row} binders={binders} to={to?.id ?? ""} onTo={id => set({ to: id })} worth={worth} error={error}
           undo={undo && { text: undo.text, onUndo: () => { update(() => undo.tray); setUndo(null); } }}
-          onAdd={() => setDialog("add")} onChangeAll={keys => setDialog({ bulk: keys })} onBack={() => { setReviewing(false); setUndo(null); }} onSave={save} />
+          onAdd={() => setDialog("add")} onChangeAll={keys => setDialog({ bulk: keys })} onBack={() => { setReviewing(false); setUndo(null); }} onSave={save} saveLabel={trade && `Add ${plural(count, "card")} to the trade`} />
       )}
       {/* The camera stays on underneath while reviewing, but nothing is read */}
       <div className={reviewing ? "hidden" : "grid lg:grid-cols-[minmax(0,26rem)_1fr] gap-5 items-start"} onPointerDown={() => send({ type: "touched" })}>
@@ -331,7 +340,8 @@ export function ScanView({ api, keep }: { api: CollectionApi | null; keep?: (key
           <h2 className="text-lg font-semibold">{count ? plural(count, "card") : "Nothing scanned yet"}</h2>
           {worth > 0 && <p className="font-semibold tabular-nums">{formatPrice(worth)}</p>}
         </div>
-        {tray.length > 0 && <button type="button" onClick={() => { track("scan review", { cards: count, check: tray.filter(t => t.unsure || t.again).length }); setReviewing(true); }} className={`${primaryBtn} w-full sm:w-auto mb-4 min-h-12`}>Review {plural(count, "card")}</button>}
+        {trade && tray.length > 0 && <button type="button" onClick={save} className={`${primaryBtn} w-full sm:w-auto sm:mr-2 mb-2 min-h-12`}>Add {plural(count, "card")} to the trade</button>}
+        {tray.length > 0 && <button type="button" onClick={() => { track("scan review", { cards: count, check: tray.filter(t => t.unsure || t.again).length }); setReviewing(true); }} className={`${trade ? neutralBtn : primaryBtn} w-full sm:w-auto mb-4 min-h-12`}>Review {plural(count, "card")}</button>}
         {error && <Problem>{error}</Problem>}
         {(saving || notice) && <p role="status" className={`mb-3 text-sm font-medium ${notice?.bad ? "text-red-700 dark:text-red-300" : "text-emerald-700 dark:text-emerald-400"}`}>{saving ? "Saving…" : <>{notice!.text}. <Link href="/collection" className="underline underline-offset-2">See your binders</Link></>}</p>}
         <ul className="divide-y divide-paper-200 dark:divide-paper-800">

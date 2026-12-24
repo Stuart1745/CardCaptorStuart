@@ -10,12 +10,14 @@ import { ScanRow, type ScanRowProps } from "./ScanRow";
 import type { Scanned } from "./ScanView";
 
 /** Go through everything that was scanned, each card beside its photo, before any of it is saved. */
-export function ReviewScans({ tray, photos, row, binders, to, onTo, worth, error, undo, onAdd, onChangeAll, onBack, onSave }: {
+export function ReviewScans({ tray, photos, row, binders, to, onTo, worth, error, undo, onAdd, onChangeAll, onBack, onSave, saveLabel }: {
   tray: Scanned[]; photos: Record<string, string>; row: (s: Scanned) => ScanRowProps;
   binders: CollectionBinder[] | null; to: string; onTo: (id: string) => void; worth: number; error: string | null;
   undo: { text: string; onUndo: () => void } | null; onAdd: () => void;
   /** Change the same things about every card shown (their keys) */
   onChangeAll: (keys: string[]) => void; onBack: () => void; onSave: () => void;
+  /** Instead of saving to a binder */
+  saveLabel?: string;
 }) {
   const [only, setOnly] = useState(false);
   useEffect(() => { window.scrollTo(0, 0); }, []);
@@ -49,11 +51,11 @@ export function ReviewScans({ tray, photos, row, binders, to, onTo, worth, error
         <div className="sticky bottom-0 -mx-4 md:mx-0 mt-4 px-4 pt-3 border-t border-paper-200 dark:border-paper-800 bg-paper-50 dark:bg-paper-950" style={{ paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 12px)" }}>
           {error && <div className="mb-2"><Problem>{error}</Problem></div>}
           <div className="flex items-end gap-3">
-            <div className="flex-1 min-w-0">
+            {!saveLabel && <div className="flex-1 min-w-0">
               <label className={labelCls} htmlFor="scan-to">Save to</label>
               <select id="scan-to" value={to} onChange={e => onTo(e.target.value)} className={inputCls}>{binders?.length ? <BinderOptions binders={binders} /> : <option value="">Scanned (new binder)</option>}</select>
-            </div>
-            <button type="button" onClick={onSave} disabled={!binders} className={`${primaryBtn} shrink-0 min-h-11`}>Save {plural(count, "card")}</button>
+            </div>}
+            <button type="button" onClick={onSave} disabled={!binders && !saveLabel} className={`${primaryBtn} ${saveLabel ? "flex-1" : "shrink-0"} min-h-11`}>{saveLabel ?? `Save ${plural(count, "card")}`}</button>
           </div>
           {check > 0 && <p className="mt-2 text-sm text-paper-600 dark:text-paper-300">{plural(check, "card")} still to check.</p>}
         </div>
