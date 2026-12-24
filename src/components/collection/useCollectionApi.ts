@@ -3,15 +3,18 @@
 import { useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import type { User } from "firebase/auth";
+import { doc, getDoc, setDoc } from "firebase/firestore";
 import { useAuth } from "@/components/AuthProvider";
 import { isAdminUser } from "@/lib/admin";
+import { db } from "@/lib/firebase";
+import type { KingdomRows, StoreRates } from "@/lib/storePrices";
 import { CollectionError, type CollectionBinder } from "@/lib/collection";
 import type { CollectionApi, CollectionChange } from "./useCollection";
 
 /** The owner's collection over /api/collection */
 export function collectionApi(user: User): CollectionApi {
-  const call = async <T,>(body?: unknown): Promise<T> => {
-    const res = await fetch("/api/collection", {
+  const call = async <T,>(body?: unknown, url = "/api/collection"): Promise<T> => {
+    const res = await fetch(url, {
       headers: { Authorization: `Bearer ${await user.getIdToken()}`, ...(body ? { "Content-Type": "application/json" } : {}) },
       ...(body ? { method: "POST", body: JSON.stringify(body) } : {}),
     }).catch(() => { throw new Error("Couldn't reach the site. Check your connection and try again."); });
@@ -23,6 +26,11 @@ export function collectionApi(user: User): CollectionApi {
   return {
     load: async () => (await call<{ binders: CollectionBinder[] }>()).binders,
     change: (request, ops) => call<CollectionChange>({ request, ops }),
+    kingdom: async ids => (await call<{ rows: KingdomRows }>({ ids }, "/api/card-kingdom")).rows,
+    rates: {
+      load: async () => ((await getDoc(doc(db!, "users", user.uid, "settings", "store"))).data() as StoreRates | undefined) ?? null,
+      save: r => setDoc(doc(db!, "users", user.uid, "settings", "store"), r),
+    },
   };
 }
 

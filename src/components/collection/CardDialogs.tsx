@@ -12,8 +12,8 @@ import type { CollectionStore } from "./useCollection";
 const BAD_PRICE = "Type the price as a number, like 4.50, or leave it empty.";
 
 /** One row of a binder: change it, move some copies, or remove it. */
-export function CardDialog({ card, binder, binders, price, change, onClose }: {
-  card: CollectionCard; binder: CollectionBinder; binders: CollectionBinder[]; price: number | null; change: CollectionStore["change"]; onClose: () => void;
+export function CardDialog({ card, binder, binders, price, others: prices, change, onClose }: {
+  card: CollectionCard; binder: CollectionBinder; binders: CollectionBinder[]; price: number | null; others: { label: string; price: number | null }[]; change: CollectionStore["change"]; onClose: () => void;
 }) {
   const [details, setDetails] = useState(() => detailsOf(card));
   const [printing, setPrinting] = useState<Printing | null>(null);
@@ -63,6 +63,11 @@ export function CardDialog({ card, binder, binders, price, change, onClose }: {
             <a href={`https://scryfall.com/card/${now.s}/${encodeURIComponent(now.cn)}`} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 py-1 font-medium text-sakura-700 dark:text-sakura-300 hover:underline underline-offset-2">Scryfall <ExternalLink className="w-3.5 h-3.5" aria-hidden /></a>
           </div>
         </div>
+        {!printing && prices.length > 0 && (
+          <dl aria-label="Other prices for one copy" className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+            {prices.map(p => <div key={p.label}><dt className="text-paper-600 dark:text-paper-300">{p.label}</dt><dd className="font-semibold tabular-nums">{p.price === null ? "No price" : formatPrice(p.price)}</dd></div>)}
+          </dl>
+        )}
         <CopyFields value={details} onChange={setDetails} finishes={printing?.finishes} />
         {error && <Problem>{error}</Problem>}
         <div className="pt-5 border-t border-paper-100 dark:border-paper-800">

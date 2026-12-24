@@ -6,7 +6,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
     name: "Cardcaptor Stuart",
-    short_name: "Cardcaptor",
+    short_name: "Cardcaptor Stuart",
     description: "A play-night menu built from one Magic collection: sealed boxes ready to draft and Commander decks grouped into pods.",
     start_url: "/",
     scope: "/",

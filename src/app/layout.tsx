@@ -31,7 +31,7 @@ export const metadata: Metadata = {
   description: "A play-night menu built from one Magic collection: sealed boxes ready to draft and Commander decks grouped into pods.",
   applicationName: "Cardcaptor Stuart",
   // iPhone/iPad "Add to Home Screen": open full screen with this name under the icon
-  appleWebApp: { capable: true, title: "Cardcaptor", statusBarStyle: "default" },
+  appleWebApp: { capable: true, title: "Cardcaptor Stuart", statusBarStyle: "default" },
 };
 
 // Browser and installed-app toolbar color: the paper background, plum paper at night

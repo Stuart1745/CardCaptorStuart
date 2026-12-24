@@ -28,6 +28,30 @@ try {
   old("rares", "Rares", "binder", [card(1, 4, { p: 2 }), card(2, 1, { f: "foil" }), card(2, 1, { f: "foil" })]);
   old("sephiroth", "Sephiroth", "deck", [card(3, 1)]);
 
+  // --- What other stores pay ---
+  {
+    const { NO_RATES, priceBy, storeOffer } = await import("../src/lib/storePrices");
+    const { readPriceList } = await import("../src/lib/server/cardKingdom");
+    const rates = { ...NO_RATES, name: "Test store", ranges: [{ from: 1, cash: 40, credit: 50 }, { from: 20, cash: 60, credit: 75 }], bulkUnder: 1, bulk: { thousand: { cash: 4, credit: 5 }, rare: { cash: 0.1, credit: 0.15 }, foil: { cash: 0.05, credit: 0.06 } }, languages: ["en", "ja"] };
+    const near = (a: number | undefined, b: number) => a !== undefined && Math.abs(a - b) < 1e-9, pays = (c: Partial<CollectionCard>, market: number | null) => storeOffer(rates, card(1, 1, c), market);
+    ok("a store's percentages, by range", near(pays({}, 10)?.cash, 4) && near(pays({}, 10)?.credit, 5) && near(pays({}, 100)?.cash, 60));
+    ok("condition counts before the range is picked", near(pays({ c: "light_played" }, 21)?.cash, 21 * 0.9 * 0.4) && near(pays({ c: "poor" }, 100)?.credit, 22.5));
+    ok("played below the lowest range isn't bought", pays({ c: "poor" }, 2)?.cash === 0);
+    ok("bulk pays a flat amount", near(pays({ r: "C" }, 0.2)?.cash, 0.004) && near(pays({ r: "M", c: "poor" }, 0.2)?.credit, 0.15) && near(pays({ r: "C", f: "foil" }, 0.2)?.cash, 0.05) && pays({}, 0.99)!.bulk && !pays({}, 1)!.bulk);
+    ok("no offer for a proxy or another language, none known without a price", pays({ proxy: true }, 50)?.cash === 0 && pays({ l: "de" }, 50)?.credit === 0 && near(pays({ l: "ja" }, 50)?.cash, 30) && pays({}, null) === null);
+    const entry = (id: number, more: object) => ({ id, sku: "x", scryfall_id: uuid(id), name: 'A "quoted" },{ name', variation: "", edition: "Foundations", is_foil: "false", price_retail: "2.00", qty_retail: 1, price_buy: "1.00", qty_buying: 3, condition_values: { nm_price: "2.00" }, ...more });
+    const text = JSON.stringify({ meta: { created_at: "x" }, data: [entry(1, {}), entry(1, { is_foil: "true", price_retail: "5.00", price_buy: "2.50", qty_buying: 0 }), entry(1, { is_foil: "true", variation: "Foil Etched", price_retail: "7.00" }), entry(2, { edition: "Mystery Booster/The List", price_retail: "9.00" }), entry(2, {}), entry(3, { scryfall_id: null })] });
+    for (const size of [1, 7, 100_000]) {
+      const list = await readPriceList((async function* () { for (let i = 0; i < text.length; i += size) yield text.slice(i, i + size); })());
+      ok(`reads Card Kingdom's list in pieces of ${size}`, list.size === 2 && JSON.stringify(list.get(uuid(1))) === "[2,5,7,1,0,1]" && list.get(uuid(2))![0] === 2);
+      const rows = Object.fromEntries(list);
+      if (size === 1) ok("a foil is priced as a foil, and only then", priceBy("kingdom", card(1, 1, { f: "foil" }), null, rows, null) === 5 && priceBy("kingdomPays", card(1, 1, { f: "foil" }), null, rows, null) === 0 && priceBy("kingdom", card(2, 1, { f: "foil" }), null, rows, null) === null && priceBy("cash", card(1, 1), null, rows, null) === null);
+    }
+    ok("a list cut short is refused", await readPriceList((async function* () { yield text.slice(0, -40); })()).then(() => false, () => true));
+    const r = await fetch(`${SITE}/api/card-kingdom`, { method: "POST", body: JSON.stringify({ ids: [uuid(1)] }) });
+    ok("strangers can't ask for prices", r.status === 403);
+  }
+
   // --- Only the owner ---
   for (const [what, init] of Object.entries({ "read": {}, "read with a made-up token": { headers: { Authorization: "Bearer x.y.z" } }, "change": { method: "POST", body: "{}" } })) {
     const r = await fetch(`${SITE}/api/collection`, init), t = await r.text();

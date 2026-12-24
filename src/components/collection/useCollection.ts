@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { track } from "@/lib/usage";
 import { CollectionError, applyOps, type CollectionBinder, type CollectionOp } from "@/lib/collection";
+import type { KingdomRows, StoreRates } from "@/lib/storePrices";
 
 export interface CollectionChange { changed: CollectionBinder[]; deleted: string[] }
 /** Where the collection is kept. The page uses /api/collection. */
@@ -10,6 +11,10 @@ export interface CollectionApi {
   load(): Promise<CollectionBinder[]>;
   /** Throws CollectionError when refused; any other error means it isn't known whether it arrived */
   change(request: string, ops: CollectionOp[]): Promise<CollectionChange>;
+  /** Card Kingdom's prices, by Scryfall ID */
+  kingdom?(ids: string[]): Promise<KingdomRows>;
+  /** What the local store pays */
+  rates?: { load(): Promise<StoreRates | null>; save(r: StoreRates): Promise<void> };
 }
 
 export interface Notice { text: string; undo?: CollectionOp[]; bad?: boolean }

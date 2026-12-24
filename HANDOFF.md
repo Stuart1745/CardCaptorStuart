@@ -121,6 +121,7 @@ Play nights friends sign up for: `/events` (the list) and `/events/{id}` (one ev
 - **Sets** (`/collection/sets`, `SetProgress.tsx`): how much of a set is owned, what the missing cards cost at the cheapest version, and the missing ones as a list or into a binder.
 - **Trade** (`/collection/trade`, `TradeView.tsx`): both sides priced side by side. Nothing changes until it is recorded; the trade being weighed is kept in this browser.
 - **My copies** (`DeckCopies.tsx`, on the owner's deck page): `findCopies` in `src/lib/deckCopies.ts` matches a deck to owned cards. Moving them puts them in the collection deck of that name; what is missing can be copied or saved as a list.
+- **Other prices** (`src/lib/storePrices.ts`): what Card Kingdom sells for and pays, and what a local store pays in cash or credit. Card Kingdom's list is one 70 MB file, so the server reads it in pieces and keeps the numbers for 12 hours (`src/lib/server/cardKingdom.ts`, `/api/card-kingdom`, owner only). The store's offers are worked out from the rates the owner fills in (`StoreRatesDialog.tsx`, saved at `users/{uid}/settings/store`). Its buylist site refuses automated lookups: never script it.
 - Test: `npm run build && npm run test:collection`.
 
 ---

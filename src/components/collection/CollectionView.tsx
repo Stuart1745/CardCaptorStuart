@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Papa from "papaparse";
 import { ArrowLeft, ArrowLeftRight, Copy, Download, FolderInput, FolderPlus, Layers, Loader2, Pencil, Plus, ScanLine, Search, SlidersHorizontal, Trash2, Upload } from "lucide-react";
 import { CONDITIONS, CONDITION_LABEL, LANGUAGES, countOf, isList, newBinderId, paidOf, rowKey, toLines, toManaBoxRows, type CardPick, type CollectionBinder, type CollectionCard } from "@/lib/collection";
-import { CARD_TYPES, cardPrice, formatPrice, knownPrintings, pricePrintings, scryfallGet, type PriceRows } from "@/lib/cardPrices";
+import { CARD_TYPES, formatPrice, knownPrintings, pricePrintings, scryfallGet, type PriceRows } from "@/lib/cardPrices";
+import type { PriceKind } from "@/lib/storePrices";
 import { dangerBtn, inputCls, labelCls, neutralBtn, primaryBtn, quietBtn } from "../formStyles";
 import { FloatingPreview } from "../FloatingPreview";
 import { ManaBoxImporter } from "../ManaBoxImporter";
@@ -14,6 +15,8 @@ import { AddCardDialog, CardDialog } from "./CardDialogs";
 import { BinderOptions, BinderPicker, BulkDialog, Dialog, MARKS, Problem, aboutCopy, cardImage, plural, whole } from "./ui";
 import { PasteList } from "./PasteList";
 import { StoreNotice } from "./StoreNotice";
+import { StoreRatesDialog } from "./StoreRatesDialog";
+import { useStorePrices } from "./useStorePrices";
 import { useCollection, type CollectionApi } from "./useCollection";
 
 type Item = CollectionCard & { from: string; binder: string; rk: string; key: string };
@@ -56,7 +59,11 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
       .catch(() => { if (!stop.signal.aborted) { setIncomplete(true); setProgress(null); } });
     return () => stop.abort();
   }, [ids, retry]);
-  const priceOf = (c: CollectionCard) => cardPrice(rows, c);
+  const stores = useStorePrices(api, ids, rows), { by } = stores;
+  /** Which price the cards are shown at */
+  const [kindOfPrice, setPrice] = useState<PriceKind>("market");
+  const priceOf = useCallback((c: CollectionCard) => by(kindOfPrice, c), [by, kindOfPrice]);
+  const atMarket = kindOfPrice === "market";
   /** Enough is priced to show a total: everything has been heard of at least once */
   const priced = !!rows && (!progress || ids.split(",").every(id => id in rows));
 
@@ -98,7 +105,7 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
   const filtered = useMemo(() => {
     if (!listing) return [];
     const q = query.trim().toLowerCase(), f = filters;
-    const price = (c: CollectionCard) => cardPrice(rows, c) ?? 0;
+    const price = (c: CollectionCard) => priceOf(c) ?? 0;
     const color = (c: CollectionCard) => { const s = rows?.[c.id]?.[3] ?? ""; return s.length > 1 ? "M" : s || "C"; };
     const type = (c: CollectionCard) => rows?.[c.id]?.[4] ?? "Other";
     const list = items.filter(c =>
@@ -117,7 +124,7 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
       rarity: (a, b) => order(["M", "R", "S", "B", "U", "C"], a.r) - order(["M", "R", "S", "B", "U", "C"], b.r),
     };
     return list.sort((a, b) => by[sort](a, b) || a.n.localeCompare(b.n));
-  }, [items, listing, query, filters, sort, rows, found]);
+  }, [items, listing, query, filters, sort, rows, found, priceOf]);
   const names = useMemo(() => {
     if (!together) return [];
     const by = new Map<string, Item[]>();
@@ -126,9 +133,9 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
   }, [together, filtered]);
   const sets = useMemo(() => Object.fromEntries([...new Map(items.map(c => [c.s, c.sn]))].sort((a, b) => a[1].localeCompare(b[1]))), [items]);
 
-  const worth = (cards: CollectionCard[]) => cards.reduce((n, c) => n + (priceOf(c) ?? 0) * c.q, 0);
+  const worth = (cards: CollectionCard[], kind = kindOfPrice) => cards.reduce((n, c) => n + (by(kind, c) ?? 0) * c.q, 0);
   const inView: CollectionCard[] = listing ? filtered : items;
-  const totals = { cards: countOf(inView), printings: inView.length, paid: paidOf(inView), market: worth(inView) };
+  const totals = { cards: countOf(inView), printings: inView.length, paid: paidOf(inView), market: worth(inView, "market") };
 
   // --- Choosing cards ---
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
@@ -137,7 +144,7 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
   const allPicked = filtered.length > 0 && filtered.every(c => picked.has(c.key));
   const picks = (): CardPick[] => chosen.map(c => ({ from: c.from, key: c.rk, q: c.q }));
 
-  const [dialog, setDialog] = useState<"add" | "move" | "new" | "rename" | "delete" | "import" | "change" | null>(null);
+  const [dialog, setDialog] = useState<"add" | "move" | "new" | "rename" | "delete" | "import" | "change" | "rates" | null>(null);
   const [copied, setCopied] = useState(false);
   const copy = async (cards: CollectionCard[]) => { try { await navigator.clipboard.writeText(toLines(cards)); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { setNotice({ text: "This browser didn't allow copying.", bad: true }); } };
   const [editing, setEditing] = useState<string | null>(null);
@@ -175,6 +182,13 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
   const groups = [["Binders", binders.filter(b => b.kind !== "deck" && !isList(b))], ["Decks", binders.filter(b => b.kind === "deck")], ["Lists", binders.filter(isList)]] as const;
   const wanted = !!current && isList(current);
   const have = wanted ? new Set(binders.filter(b => !isList(b)).flatMap(b => b.cards.map(c => c.n))) : null;
+  const storeName = stores.rates?.name || "Your store";
+  const otherPrices: { kind: PriceKind; label: string; ready: boolean }[] = [
+    { kind: "kingdom", label: "Card Kingdom sells for", ready: !!stores.kingdom },
+    ...(wanted ? [] : [{ kind: "kingdomPays" as const, label: "Card Kingdom pays", ready: !!stores.kingdom }, ...(stores.rates ? [{ kind: "cash" as const, label: `${storeName}, cash`, ready: priced }, { kind: "credit" as const, label: `${storeName}, credit`, ready: priced }] : [])]),
+  ];
+  const labelOf = (k: PriceKind) => otherPrices.find(p => p.kind === k)?.label ?? "TCGplayer market";
+  const unknown = atMarket ? 0 : countOf(inView.filter(c => priceOf(c) === null));
   const change1 = totals.market - totals.paid;
 
   return (
@@ -221,7 +235,7 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
               ["Costs today", priced ? whole(totals.market) : "Pricing…", ""],
               ["Cards", totals.cards.toLocaleString("en-US"), ""],
               ["Already have", `${new Set(items.filter(c => have!.has(c.n)).map(c => c.n)).size} of ${new Set(items.map(c => c.n)).size}`, ""],
-              ["Still to buy", priced ? whole(worth(items.filter(c => !have!.has(c.n)))) : "Pricing…", ""],
+              ["Still to buy", priced ? whole(worth(items.filter(c => !have!.has(c.n)), "market")) : "Pricing…", ""],
             ] as const : [
               ["Worth today", priced ? whole(totals.market) : "Pricing…", ""],
               ["Paid", whole(totals.paid), ""],
@@ -234,6 +248,25 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
               </div>
             ))}
           </dl>
+
+          {api?.kingdom && (
+            <section aria-label="Other prices" className="mb-5">
+              <div className="flex flex-wrap gap-2">
+                {otherPrices.map(({ kind: k, label, ready }) => (
+                  <button key={k} type="button" aria-pressed={kindOfPrice === k} disabled={!ready} onClick={() => { setPrice(p => (p === k ? "market" : k)); setShown(PAGE); }}
+                    className={`flex-1 basis-[calc(50%-0.25rem)] sm:basis-40 px-4 py-2.5 rounded-xl text-left border transition-colors ${kindOfPrice === k ? "border-sakura-600 dark:border-sakura-400 bg-sakura-50 dark:bg-sakura-950" : "border-paper-200 dark:border-paper-800 bg-white dark:bg-paper-900 enabled:hover:border-sakura-300 dark:enabled:hover:border-sakura-700"}`}>
+                    <span className="block text-xs font-medium text-paper-600 dark:text-paper-300">{label}</span>
+                    <span className="block text-lg font-bold tabular-nums">{ready ? whole(worth(inView, k)) : stores.failed && k !== "cash" && k !== "credit" ? "—" : "Pricing…"}</span>
+                  </button>
+                ))}
+              </div>
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-4 text-xs text-paper-600 dark:text-paper-300">
+                <p>{atMarket ? "Tap a price to see every card at it." : <>Cards are shown at: {labelOf(kindOfPrice)}.{unknown > 0 && ` ${plural(unknown, "card")} without a price count as $0.`} <button type="button" onClick={() => setPrice("market")} className="py-1.5 font-semibold underline underline-offset-2">Back to market</button></>}</p>
+                {!wanted && api.rates && <button type="button" onClick={() => show("rates")} className="py-1.5 font-semibold underline underline-offset-2">{stores.rates ? `Edit ${stores.rates.name || "store"} rates` : `Add what ${stores.saved?.name || "your local store"} pays`}</button>}
+                {stores.failed && <button type="button" onClick={stores.again} className="py-1.5 font-semibold underline underline-offset-2">Card Kingdom didn&apos;t answer. Try again</button>}
+              </div>
+            </section>
+          )}
 
           {progress && (
             <div role="status" className="mb-5 text-xs text-paper-600 dark:text-paper-300 tabular-nums">
@@ -297,7 +330,7 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
                     {title === "Binders" && <button type="button" onClick={() => go("all")} className="py-1 text-sm font-semibold text-sakura-700 dark:text-sakura-300 hover:underline underline-offset-2">See every card</button>}
                   </div>
                   <ul className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                    {list.map(b => <BinderTile key={b.id} binder={b} rows={priced ? rows : null} onOpen={() => go(b.id)} />)}
+                    {list.map(b => <BinderTile key={b.id} binder={b} price={priced ? priceOf : null} gain={atMarket} onOpen={() => go(b.id)} />)}
                   </ul>
                 </section>
               ))}
@@ -331,7 +364,7 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
                     </li>
                   );
                 }) : filtered.slice(0, shown).map(c => {
-                  const now = priceOf(c), up = now !== null && c.p !== undefined ? (now - c.p) * c.q : null;
+                  const now = priceOf(c), up = atMarket && now !== null && c.p !== undefined ? (now - c.p) * c.q : null;
                   return (
                     <li key={c.key} className={`flex items-center pl-1 ${picked.has(c.key) ? "bg-sakura-50 dark:bg-sakura-950/40" : ""}`}>
                       <label className="p-3 cursor-pointer"><input type="checkbox" className="block w-5 h-5" checked={picked.has(c.key)} onChange={() => toggle(c.key)} aria-label={`Select ${c.n}`} /></label>
@@ -364,6 +397,8 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
           )}
           <p className="mt-4 text-xs text-paper-600 dark:text-paper-300">
             Worth is the TCGplayer market price of each exact printing and finish, from Scryfall, refreshed daily. Condition and language aren&apos;t taken into account, and proxies count as $0.
+            {api?.kingdom && <> <a href="https://www.cardkingdom.com" target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">Card Kingdom</a>&apos;s prices are for near mint cards, refreshed twice a day; what it pays is cash, and $0 for cards it isn&apos;t buying.</>}
+            {stores.rates && <> {storeName}&apos;s offers are worked out from the rates you filled in, so the counter may say otherwise.</>}
           </p>
         </>
       )}
@@ -388,6 +423,7 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
       )}
 
       {dialog === "add" && <AddCardDialog binders={binders} binderId={current?.id} change={change} onClose={() => setDialog(null)} />}
+      {dialog === "rates" && <StoreRatesDialog rates={stores.saved} onSave={stores.saveRates} onClose={() => setDialog(null)} />}
       {dialog === "change" && <BulkDialog title={`Edit ${plural(countOf(chosen), "card")}`} onClose={() => setDialog(null)} onSave={set => {
         const e = change([{ op: "change", picks: picks(), set }], `Changed ${plural(countOf(chosen), "card")}`);
         if (!e) { setPicked(new Set()); setDialog(null); }
@@ -444,7 +480,7 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
         </Dialog>
       )}
       {dialog === "import" && <Dialog title="Import" onClose={() => setDialog(null)}><ManaBoxImporter binders={binders} change={change} onDone={() => setDialog(null)} /><PasteList binders={binders} change={change} onDone={() => setDialog(null)} /></Dialog>}
-      {edited && <CardDialog key={edited.key} card={binders.find(b => b.id === edited.from)!.cards.find(c => rowKey(c) === edited.rk)!} binder={binders.find(b => b.id === edited.from)!} binders={binders} price={priceOf(edited)} change={change} onClose={() => setEditing(null)} />}
+      {edited && <CardDialog key={edited.key} card={binders.find(b => b.id === edited.from)!.cards.find(c => rowKey(c) === edited.rk)!} binder={binders.find(b => b.id === edited.from)!} binders={binders} price={by("market", edited)} others={otherPrices.map(p => ({ label: p.label, price: by(p.kind, edited) }))} change={change} onClose={() => setEditing(null)} />}
       {preview && (
         <FloatingPreview anchor={preview.anchor} maxWidth={280} interactive={false} side="right">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -456,10 +492,10 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
 }
 
 /** A binder in the list: its most valuable card, how many cards, and what they're worth. */
-function BinderTile({ binder: b, rows, onOpen }: { binder: CollectionBinder; rows: PriceRows | null; onOpen: () => void }) {
+function BinderTile({ binder: b, price: priceOf, gain, onOpen }: { binder: CollectionBinder; price: ((c: CollectionCard) => number | null) | null; gain: boolean; onOpen: () => void }) {
   let market = 0, top: { id: string; price: number } | null = null;
   for (const c of b.cards) {
-    const price = cardPrice(rows, c) ?? 0;
+    const price = priceOf?.(c) ?? 0;
     market += price * c.q;
     if (!top || price > top.price) top = { id: c.id, price };
   }
@@ -475,10 +511,10 @@ function BinderTile({ binder: b, rows, onOpen }: { binder: CollectionBinder; row
           <span className="block font-semibold break-words group-hover:text-sakura-700 dark:group-hover:text-sakura-300">{b.binder}</span>
           <span className="block text-sm text-paper-600 dark:text-paper-300 tabular-nums">{plural(countOf(b.cards), "card")}</span>
         </span>
-        {rows && (
+        {priceOf && (
           <span className="shrink-0 text-right tabular-nums">
             <span className="block text-lg font-bold">{whole(market)}</span>
-            {paid > 0 && !isList(b) && <span className={`block text-xs ${market >= paid ? upCls : downCls}`}>{signed(market - paid)}</span>}
+            {gain && paid > 0 && !isList(b) && <span className={`block text-xs ${market >= paid ? upCls : downCls}`}>{signed(market - paid)}</span>}
           </span>
         )}
       </button>
