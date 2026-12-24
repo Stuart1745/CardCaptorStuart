@@ -12,8 +12,10 @@ import { PrintingPicker } from "../collection/PrintingPicker";
 import { BulkDialog, CopyFields, Dialog, Languages, NEW_COPY, Problem, cardImage, copyOf, detailsOf, plural, readPaid, todayDate, type CopyDetails } from "../collection/ui";
 import { useCollection, type CollectionApi } from "../collection/useCollection";
 import { GUIDE } from "@/lib/scan/matcher";
+import { pickNames, releases, type Release } from "@/lib/scan/sets";
 import { ReviewScans } from "./ReviewScans";
 import { ScanRow } from "./ScanRow";
+import { SetFilter } from "./SetFilter";
 import { play, wakeSounds } from "./sounds";
 import type { Finish, FromWorker, ScanCard, ToWorker } from "./worker";
 
@@ -69,7 +71,7 @@ export function ScanView({ api, keep }: { api: CollectionApi | null; keep?: (key
   const { binders, change, notice, saving } = useCollection(api);
   const video = useRef<HTMLVideoElement>(null), worker = useRef<Worker | null>(null), camera = useRef<MediaStreamTrack | null>(null);
   const [state, setState] = useState<{ step: "off" | "starting" | "on" } | { step: "failed"; why: string }>({ step: "off" });
-  const [index, setIndex] = useState<{ sets: [string, string][]; count: number } | null>(null);
+  const [index, setIndex] = useState<{ releases: Release[]; count: number } | null>(null);
   const [loaded, setLoaded] = useState(0);
   const [seen, setSeen] = useState<{ quad: number[] | null; name: string | null; ms: number }>({ quad: null, name: null, ms: 0 });
   const [size, setSize] = useState({ w: 720, h: 1280 });
@@ -82,7 +84,6 @@ export function ScanView({ api, keep }: { api: CollectionApi | null; keep?: (key
   /** What the camera saw of each card, as image links */
   const [photos, setPhotos] = useState<Record<string, string>>({});
   const [undo, setUndo] = useState<{ text: string; tray: Scanned[] } | null>(null);
-  const [setSearch, setSetSearch] = useState("");
   const [error, setError] = useState<string | null>(null);
   const session = useRef("");
   const finish = useRef<Finish>("auto"), sound = useRef(true), priceSounds = useRef(false), copy = useRef<Pick<Scanned, "c" | "l">>({});
@@ -107,7 +108,7 @@ export function ScanView({ api, keep }: { api: CollectionApi | null; keep?: (key
   const busy = useRef(false);
   const heard = useCallback((m: FromWorker) => {
     if (m.type === "loading") setLoaded(m.done / m.total);
-    else if (m.type === "ready") { setIndex({ sets: m.sets, count: m.count }); track("scan index", { ms: Math.round(m.ms), downloaded: m.downloaded, built: m.built, count: m.count }); }
+    else if (m.type === "ready") { setIndex({ releases: releases(m.sets, m.boxes, todayDate()), count: m.count }); track("scan index", { ms: Math.round(m.ms), downloaded: m.downloaded, built: m.built, count: m.count }); }
     else if (m.type === "failed") { setState({ step: "failed", why: m.message }); track("scan failed", { why: m.message }); }
     else if (m.type === "seen") { busy.current = false; setSeen(m); }
     else if (m.type === "stats") { track("scan stats", { ...m, type: undefined, ms: Math.round(m.ms), slowest: Math.round(m.slowest), light: Math.round(m.light), glare: r3(m.glare), detail: r3(m.detail) }); }
@@ -267,9 +268,8 @@ export function ScanView({ api, keep }: { api: CollectionApi | null; keep?: (key
     else setPhotos(p => { const n = { ...p }; for (const { key } of back) if (n[key]) { URL.revokeObjectURL(n[key]); delete n[key]; } return n; });
   }, [notice, saving, update]);
 
+  const picked = pickNames(settings.sets, index?.releases ?? []);
   const q = seen.quad, guide = Math.min(size.w, size.h * 0.6) * GUIDE;
-  const matchingSets = (index?.sets ?? []).filter(([code, name]) => { const s = setSearch.trim().toLowerCase(); return !s || code === s || name.toLowerCase().includes(s); }).slice(0, 60);
-  const toggleSet = (code: string) => set({ sets: settings.sets.includes(code) ? settings.sets.filter(c => c !== code) : [...settings.sets, code] });
 
   return (
     <div className="max-w-5xl mx-auto">
@@ -315,7 +315,7 @@ export function ScanView({ api, keep }: { api: CollectionApi | null; keep?: (key
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={() => setDialog("settings")} className={neutralBtn}><Settings2 className="w-4 h-4" aria-hidden /> Settings</button>
           <button type="button" onClick={() => setDialog("sets")} disabled={!index} className={neutralBtn}>
-            {settings.sets.length === 0 ? "Any set" : settings.sets.length <= 3 ? settings.sets.map(s => s.toUpperCase()).join(", ") : `${settings.sets.length} sets`}
+            {picked.length === 0 ? "Any set" : picked.length <= 3 ? picked.map(p => p.code).join(", ") : `${picked.length} sets`}
           </button>
           <div role="group" aria-label="Finish" className="inline-flex rounded-lg border border-paper-200 dark:border-paper-700 p-0.5 bg-paper-50 dark:bg-paper-800">
             {([["auto", "Auto"], ["normal", "Normal"], ["foil", "Foil only"]] as const).map(([v, label]) => (
@@ -340,26 +340,7 @@ export function ScanView({ api, keep }: { api: CollectionApi | null; keep?: (key
       </div>
       </div>
 
-      {dialog === "sets" && (
-        <Dialog title="Limit to sets" onClose={() => setDialog(null)} footer={
-          <div className="flex justify-between gap-2"><button type="button" disabled={!settings.sets.length} onClick={() => set({ sets: [] })} className={neutralBtn}>Any set</button><button type="button" onClick={() => setDialog(null)} className={primaryBtn}>Done</button></div>
-        }>
-          <div className="space-y-4">
-            <p className="text-sm text-paper-600 dark:text-paper-300">Scanning is quicker, and gets the printing right more often, when it only has to look in a few sets.</p>
-            {settings.sets.length > 0 && (
-              <ul className="flex flex-wrap gap-2">{settings.sets.map(c => (
-                <li key={c}><button type="button" onClick={() => toggleSet(c)} className={neutralBtn}>{index?.sets.find(s => s[0] === c)?.[1] ?? c.toUpperCase()} <X className="w-4 h-4" aria-label="Remove" /></button></li>
-              ))}</ul>
-            )}
-            <input type="search" aria-label="Find a set" value={setSearch} onChange={e => setSetSearch(e.target.value)} placeholder="Set name or code" className={inputCls} />
-            <ul className="divide-y divide-paper-100 dark:divide-paper-800">
-              {matchingSets.map(([code, name]) => (
-                <li key={code}><label className="flex items-center gap-3 py-3 cursor-pointer"><input type="checkbox" className="w-5 h-5" checked={settings.sets.includes(code)} onChange={() => toggleSet(code)} /><span className="flex-1">{name}</span><span className="text-sm text-paper-600 dark:text-paper-300">{code.toUpperCase()}</span></label></li>
-              ))}
-            </ul>
-          </div>
-        </Dialog>
-      )}
+      {dialog === "sets" && index && <SetFilter all={index.releases} picks={settings.sets} onChange={sets => set({ sets })} onClose={() => setDialog(null)} />}
       {fixing && (
         <Dialog title="Which printing is it?" wide onClose={() => setDialog(null)}>
           {/* eslint-disable-next-line @next/next/no-img-element */}

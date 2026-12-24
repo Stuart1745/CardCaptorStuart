@@ -9,7 +9,7 @@ import datetime, glob, hashlib, json, os, sys, time
 from concurrent.futures import ThreadPoolExecutor
 import cv2
 import numpy as np
-from common import FEATURES, SCALE, columns, id_bytes, printings, raw, thumb, vectors
+from common import FEATURES, SCALE, columns, id_bytes, printings, raw, set_info, thumb, vectors
 
 DIMS, W, H = 80, 40, 56
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "public", "scan")
@@ -120,6 +120,7 @@ if __name__ == "__main__":
                 names=[], sets=[], name=[], set=[], number=[], rarity="", finishes="", art=[], _arts={})
     columns(cards, info)
     del info["_arts"]
+    set_info(cards, info)
     os.makedirs(OUT, exist_ok=True)
     for p in glob.glob(f"{OUT}/cards-*.bin") + glob.glob(f"{OUT}/extra-*.bin"):
         os.remove(p)

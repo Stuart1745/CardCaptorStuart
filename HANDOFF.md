@@ -135,6 +135,7 @@ Play nights friends sign up for: `/events` (the list) and `/events/{id}` (one ev
 - **Foil guess** (`foil.ts`): how much colors move as the card tilts. `FOIL_LINE` is a first guess until it is set from real scans. The usage report works out the best line from real scans.
 - **Pictures kept:** one photo per scanned card or stuck moment (480×800 JPEG, laid out like the on-screen guide so it can be scanned again, about 45 KB) and its small thumbnails, in `users/{uid}/scanPictures`. They share a key with the events in the usage log. Delete them once the scanner is tuned.
 - **Index:** `public/scan` (about 11 MB, downloaded once per phone). New sets are automatic: every day `.github/workflows/scanner-index.yml` runs `scripts/scan-index/update.py`, which adds new printings to a small extra file, and phones fetch it the next time the scanner opens. `build.py` and `corners.py` remake all of it, and are only needed if `raw`/`features` change; those two must match.
+- **Set filter** (`src/lib/scan/sets.ts`, `SetFilter.tsx`): sets in tabs, by Scryfall's kind of set and Standard legality. Picking a release takes everything its boosters hold: `boxes` in `index.json`, from `also` in `data/pack-contents/` (MTGJSON; without it, the bonus sheet and the Special Guests of the same day). The daily job keeps it up to date (`set_info` in `scripts/scan-index/common.py`).
 - Test: `npm run test:scan` (downloads about 100 card pictures from Scryfall).
 
 ---

@@ -1,12 +1,12 @@
 """Adds printings released since the scanner's index was built (daily, .github/workflows/scanner-index.yml).
 
 The big file from build.py stays as it is. Everything newer goes in one small extra file, written
-again each time. Run: python scripts/scan-index/update.py   (needs numpy and opencv-python-headless)
+again each time. What the set filter knows about sets is brought up to date too. Run: python scripts/scan-index/update.py   (needs numpy and opencv-python-headless)
 """
 import datetime, hashlib, json, os, sys
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
-from common import FEATURES, columns, id_bytes, printings, thumb, vectors
+from common import FEATURES, columns, id_bytes, printings, set_info, thumb, vectors
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "public", "scan")
 info = json.load(open(f"{OUT}/index.json", encoding="utf8"))
@@ -30,6 +30,11 @@ if len(cards) < 90_000:
 key = lambda c: c["id"].replace("-", "")
 fresh = [c for c in cards if key(c) not in known]
 if not fresh:
+    was = json.dumps([info["sets"], info.get("boxes")])
+    set_info(cards, info)
+    if json.dumps([info["sets"], info["boxes"]]) != was:
+        json.dump(info, open(f"{OUT}/index.json", "w", encoding="utf8"), ensure_ascii=False, separators=(",", ":"))
+        print("Set details changed")
     print("No new printings")
     sys.exit()
 with ThreadPoolExecutor(8) as ex:
@@ -65,6 +70,7 @@ class Numbers(dict):
 info["_arts"] = Numbers()
 columns(fresh, info)
 del info["_arts"]
+set_info(cards, info)
 name = f"extra-{hashlib.sha256(b).hexdigest()[:10]}.bin"
 for f in info["files"][1:]:
     os.remove(f"{OUT}/{f['file']}")

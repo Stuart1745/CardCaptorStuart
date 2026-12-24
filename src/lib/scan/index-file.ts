@@ -8,7 +8,11 @@ export interface IndexInfo {
   /** The network that fixes outlines (Corners in matcher.ts) */
   corners: string;
   dims: number; scale: number; count: number;
-  names: string[]; sets: [code: string, name: string, released: string][];
+  names: string[];
+  /** The last three are missing only from a set Scryfall no longer lists */
+  sets: [code: string, name: string, released: string, kind?: string, parent?: string, standard?: number][];
+  /** Cards from other sets in a set's boosters: collector numbers by set (lib/scan/sets.ts) */
+  boxes?: Record<string, Record<string, string[]>>;
   name: number[]; set: number[]; number: string[];
   /** C U R M S B, one letter a printing */
   rarity: string;

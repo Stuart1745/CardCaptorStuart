@@ -7,6 +7,8 @@ summarizes the draft product ("play", else "draft", else "default") into
 data/pack-contents/{SET}.json:
   - slots: per sheet, expected cards per pack, chance a pack has at least one, sheet size
   - cardsPerPack and mythicsPerPack (expected values)
+  - also: cards from other sets that its boosters hold (Special Guests, bonus sheets, The List),
+    as collector numbers by set. The scanner's set filter uses it (scripts/scan-index/common.py)
 The full set files are 3-4 MB, too big to fetch per request, hence precomputing.
 
 Sets are discovered from Scryfall (draftable, released or within 30 days). A set is rebuilt
@@ -34,6 +36,7 @@ SCRYFALL_SETS = "https://api.scryfall.com/sets"
 UA = {"User-Agent": "ccs-pack-contents/1.0", "Accept": "application/json"}
 DRAFTABLE_TYPES = {"expansion", "core", "masters", "draft_innovation", "funny"}
 BOOSTER_PREFERENCE = ("play", "draft", "default")
+BOX_BOOSTERS = ("play", "draft", "set", "default")  # sold by the box; collector boosters are left out
 FIRST_DATE = "2015-01-01"
 UPCOMING_DAYS = 30
 FRESH_DAYS = 60
@@ -167,6 +170,29 @@ def summarize(code: str, data: dict) -> dict | None:
     }
 
 
+_numbers: dict[str, dict[str, str]] = {}
+
+
+def numbers_of(code: str) -> dict[str, str]:
+    """A set's collector numbers by MTGJSON card ID."""
+    if code not in _numbers:
+        _numbers[code] = {c["uuid"]: c["number"] for c in http_json(MTGJSON_SET.format(set=code))["data"]["cards"]}
+        time.sleep(0.5)
+    return _numbers[code]
+
+
+def from_other_sets(code: str, data: dict) -> dict[str, list[str]]:
+    """What the set's boosters hold from other sets: {"spg": ["54", ...]}."""
+    boosters = [b for k, b in (data.get("booster") or {}).items() if k in BOX_BOOSTERS]
+    cards = {u for b in boosters for s in b["sheets"].values() for u in s["cards"]}
+    out = {}
+    for other in sorted({c for b in boosters for c in b.get("sourceSetCodes", [])} - {code}):
+        found = {n for u, n in numbers_of(other).items() if u in cards}
+        if found:
+            out[other.lower()] = sorted(found, key=lambda n: (len(n), n))
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--sets", help="comma-separated set codes (default: all draftable sets)")
@@ -205,6 +231,14 @@ def main() -> int:
         if not summary:
             skipped += 1
             continue
+        try:
+            also = from_other_sets(code, data)
+        except Exception as e:
+            failed += 1
+            log(f"{code}: FAILED on another set in its boosters: {e}")
+            continue
+        if also:
+            summary["also"] = also
         old = json.loads(out_path.read_text("utf-8")) if out_path.exists() else None
         if old and {k: v for k, v in old.items() if k != "generatedAt"} == {k: v for k, v in summary.items() if k != "generatedAt"}:
             continue  # unchanged: keep the file (and its timestamp) so git sees no diff

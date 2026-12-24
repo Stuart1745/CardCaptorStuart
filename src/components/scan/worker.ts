@@ -5,6 +5,7 @@ import { Landing } from "@/lib/scan/landing";
 import { fileSize, idOf, readIndex, type IndexInfo, type ScanIndex } from "@/lib/scan/index-file";
 import { Corners, GUIDE, Matcher, recognize, type Match } from "@/lib/scan/matcher";
 import { PRINT_H, PRINT_W, comparePrintings, findDifferences, toGray, type Differences } from "@/lib/scan/printings";
+import { inPicks, type Boxes, type SetEntry } from "@/lib/scan/sets";
 import { THUMB_H, THUMB_W, straighten, type Pixels, type Quad } from "@/lib/scan/vision";
 
 export interface ScanCard { row: number; id: string; name: string; set: string; setName: string; number: string; rarity: string; finishes: string[] }
@@ -16,7 +17,7 @@ export type ToWorker =
   | { type: "touched" };
 export type FromWorker =
   | { type: "loading"; done: number; total: number }
-  | { type: "ready"; count: number; built: string; sets: [string, string][]; ms: number; downloaded: number }
+  | { type: "ready"; count: number; built: string; sets: SetEntry[]; boxes: Boxes; ms: number; downloaded: number }
   | { type: "failed"; message: string }
   /** What the last frame showed. `quad` is in fractions of the frame. */
   | { type: "seen"; quad: number[] | null; name: string | null; ms: number }
@@ -81,15 +82,15 @@ async function load() {
   matcher = new Matcher(index.mean, index.project, index.vectors, info.dims, info.scale);
   info.art.forEach((a, i) => { const l = byArt.get(a); if (l) l.push(i); else byArt.set(a, [i]); });
   limit();
-  post({ type: "ready", count: info.count, built: info.built, sets: info.sets.map(s => [s[0], s[1]] as [string, string]), ms: performance.now() - began, downloaded });
+  post({ type: "ready", count: info.count, built: info.built, sets: info.sets, boxes: info.boxes ?? {}, ms: performance.now() - began, downloaded });
 }
 
 function limit() {
   if (!index || !matcher) return;
-  const { info } = index, sets = new Set(settings.sets), bits = settings.finish === "foil" ? 6 : settings.finish === "normal" ? 1 : 7;
-  if (!sets.size && bits === 7) { limited = null; matcher.limit(null); return; }
+  const { info } = index, picks = settings.sets, inSets = inPicks(info, picks), bits = settings.finish === "foil" ? 6 : settings.finish === "normal" ? 1 : 7;
+  if (!picks.length && bits === 7) { limited = null; matcher.limit(null); return; }
   const rows: number[] = [];
-  for (let i = 0; i < info.count; i++) if ((!sets.size || sets.has(info.sets[info.set[i]][0])) && Number(info.finishes[i]) & bits) rows.push(i);
+  for (let i = 0; i < info.count; i++) if ((!picks.length || inSets(i)) && Number(info.finishes[i]) & bits) rows.push(i);
   limited = new Set(rows);
   matcher.limit(Int32Array.from(rows));
 }

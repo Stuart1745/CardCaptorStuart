@@ -8,6 +8,7 @@ import { idOf, readIndex, type IndexInfo } from "../src/lib/scan/index-file";
 import { Landing } from "../src/lib/scan/landing";
 import { Corners, Matcher, recognize } from "../src/lib/scan/matcher";
 import { PRINT_H, PRINT_W, comparePrintings, findDifferences, toGray } from "../src/lib/scan/printings";
+import { inPicks, pickNames, releases } from "../src/lib/scan/sets";
 import { straighten, type Quad } from "../src/lib/scan/vision";
 
 let failed = 0;
@@ -20,6 +21,20 @@ const index = readIndex(info, info.files.map(f => { const b = readFileSync(`publ
 const net = readFileSync(`public/scan/${info.corners}`), corners = new Corners(new Float32Array(net.buffer.slice(net.byteOffset, net.byteOffset + net.length)));
 const m = new Matcher(index.mean, index.project, index.vectors, info.dims, info.scale);
 ok("the index covers every printing", info.count > 90_000 && [info.name, info.set, info.number, info.rarity, info.finishes, info.art].every(c => c.length === info.count), info.count);
+
+// The set filter: tabs, and what comes in a box
+{
+  const all = releases(info.sets, info.boxes ?? {}, "2026-12-24"), of = (code: string) => all.find(r => r.code === code)!, tab = (code: string) => of(code).tab;
+  ok("sets are in the right tabs", [["trk", "standard"], ["blb", "standard"], ["neo", "old"], ["blc", "commander"], ["cmr", "commander"], ["sld", "secret"], ["slz", "secret"], ["pblb", "promo"], ["mh3", "other"], ["nau", "soon"], ["tblb", null], ["big", null], ["otp", null]].every(([c, t]) => tab(c!) === t));
+  ok("Standard is newest first and has no unreleased set", (l => l.length > 10 && l.every((r, i) => r.released <= "2026-12-24" && (!i || r.released <= l[i - 1].released)))(all.filter(r => r.tab === "standard")));
+  const count = (picks: string[]) => { const f = inPicks(info, picks), n: Record<string, number> = {}; for (let i = 0; i < info.count; i++) if (f(i)) { const c = info.sets[info.set[i]][0]; n[c] = (n[c] ?? 0) + 1; } return n; };
+  const blb = count(of("blb").picks), otj = count(of("otj").picks);
+  ok("a Bloomburrow box: the set and its ten Special Guests", Object.keys(blb).sort().join() === "blb,spg" && blb.spg === 10 && blb.blb > 300, JSON.stringify(blb));
+  ok("an Outlaws box: with Breaking News and The Big Score", otj.otp >= 65 && otj.big >= 30 && otj.spg === 10, JSON.stringify(otj));
+  ok("two boxes keep their own Special Guests", count([...of("blb").picks, ...of("dsk").picks]).spg === 20);
+  ok("a pick without its parts, as saved before", Object.keys(count(["blb"])).join() === "blb");
+  ok("a box is one name in the list", pickNames([...of("otj").picks, "potj"], all).map(p => p.code).join() === "OTJ,POTJ");
+}
 
 const picture = async (row: number) => {
   const id = idOf(index.ids, row), r = await fetch(`https://cards.scryfall.io/normal/front/${id[0]}/${id[1]}/${id}.jpg`, { headers: { "User-Agent": "CardBrowser/1.0" } });

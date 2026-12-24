@@ -4,7 +4,7 @@ import "./globals.css";
 import Link from "next/link";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { AuthProvider } from "@/components/AuthProvider";
-import { Navigation } from "@/components/Navigation";
+import { ConnectLink, Navigation } from "@/components/Navigation";
 import { UsageLog } from "@/components/UsageLog";
 import { InstallPrompt, InstallLink } from "@/components/InstallPrompt";
 
@@ -67,6 +67,7 @@ export default function RootLayout({
                 <nav className="flex gap-4 shrink-0">
                   <Link href="/privacy" className="hover:text-sakura-700 underline-offset-2 hover:underline">Privacy Policy</Link>
                   <Link href="/terms" className="hover:text-sakura-700 underline-offset-2 hover:underline">Terms of Service</Link>
+                  <ConnectLink className="hover:text-sakura-700 underline-offset-2 hover:underline" />
                   <InstallLink className="hover:text-sakura-700 underline-offset-2 hover:underline" />
                 </nav>
               </div>
