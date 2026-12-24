@@ -22,6 +22,7 @@ export default function manifest(): MetadataRoute.Manifest {
     ],
     shortcuts: [
       { name: "Play Box", url: "/play-box", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
+      { name: "Scan cards", url: "/scan", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
       { name: "Decks", url: "/decks", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
     ],
   };

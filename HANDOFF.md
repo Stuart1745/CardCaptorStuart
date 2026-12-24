@@ -120,6 +120,18 @@ Play nights friends sign up for: `/events` (the list) and `/events/{id}` (one ev
 
 ---
 
+## Card scanner
+
+`/scan`, owner only, aimed at Chrome on Android. Point the camera at a card; it is recognized on the phone and joins a list, which is then saved to a binder.
+
+- **How:** `src/lib/scan/matcher.ts` starts from where the card was, or the guide on screen, or an edge found by `vision.ts`; a tiny network (`Corners`) pulls that outline onto the real corners; then it compares 80 numbers about it with every paper printing; `printings.ts` tells look-alikes apart by comparing Scryfall's pictures only where they differ. It runs in `src/components/scan/worker.ts`. No picture leaves the phone.
+- **Set limit** and **finish** (Auto, Normal, Foil only) shrink what is compared. A printing that comes in one finish needs no guess.
+- **Foil guess** (`foil.ts`): how much colors move as the card tilts. `FOIL_LINE` is a first guess until it is set from real scans. Each saved scan leaves its numbers and small thumbnails in `users/{uid}/scanLog` for that; delete them once tuned.
+- **Index:** `public/scan` (about 11 MB, downloaded once per phone). The Monday workflow adds new printings to a small extra file with `scripts/scan-index/update.py`. `build.py` and `corners.py` remake all of it, and are only needed if `raw`/`features` change; those two must match.
+- Test: `npm run test:scan` (downloads about 100 card pictures from Scryfall).
+
+---
+
 ## Key File Map
 
 | Path | What it does |

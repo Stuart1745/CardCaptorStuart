@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Papa from "papaparse";
-import { ArrowLeft, Download, FolderInput, FolderPlus, Loader2, Pencil, Plus, Search, SlidersHorizontal, Trash2, Upload, X } from "lucide-react";
+import { ArrowLeft, Download, FolderInput, FolderPlus, Loader2, Pencil, Plus, ScanLine, Search, SlidersHorizontal, Trash2, Upload, X } from "lucide-react";
 import { CONDITION_LABEL, countOf, newBinderId, paidOf, rowKey, toManaBoxRows, type CardPick, type CollectionBinder, type CollectionCard } from "@/lib/collection";
 import { CARD_TYPES, formatPrice, knownPrintings, pricePrintings, printingPrice, type PriceRows } from "@/lib/cardPrices";
 import { dangerBtn, inputCls, labelCls, neutralBtn, primaryBtn, quietBtn } from "../formStyles";
@@ -147,7 +148,8 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
           <h1 className="text-3xl font-brand font-bold text-paper-900 dark:text-paper-50 break-words"><span className="washi">{current?.binder ?? (open === "all" ? "Every card" : "Collection")}</span></h1>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => show("add")} className={primaryBtn}><Plus className="w-4 h-4" aria-hidden /> Add card</button>
+          <Link href="/scan" className={primaryBtn}><ScanLine className="w-4 h-4" aria-hidden /> Scan</Link>
+          <button type="button" onClick={() => show("add")} className={neutralBtn}><Plus className="w-4 h-4" aria-hidden /> Add card</button>
           {current ? (
             <>
               <button type="button" onClick={() => show("rename")} className={neutralBtn}><Pencil className="w-4 h-4" aria-hidden /> Rename</button>

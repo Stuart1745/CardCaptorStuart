@@ -36,7 +36,7 @@ export function InstallPrompt() {
   const [open, setOpen] = useState(false);
   const [showSteps, setShowSteps] = useState(false);
   /** Pages with their own bar at the bottom: only shown there when asked for */
-  const busyPage = usePathname().startsWith("/collection");
+  const busyPage = /^[/](collection|scan)/.test(usePathname());
 
   useEffect(() => {
     if (isStandalone()) return;

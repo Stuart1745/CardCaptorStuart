@@ -1,0 +1,78 @@
+// Tests the card scanner on real card pictures laid on a table, tilted, dimmed and blurred: that
+// the published index loads, and that the right card and printing come back.
+//   npm run test:scan
+import { readFileSync } from "node:fs";
+import sharp from "sharp";
+import { colorShift } from "../src/lib/scan/foil";
+import { idOf, readIndex, type IndexInfo } from "../src/lib/scan/index-file";
+import { Corners, Matcher, recognize } from "../src/lib/scan/matcher";
+import { PRINT_H, PRINT_W, comparePrintings, findDifferences, toGray } from "../src/lib/scan/printings";
+import { straighten } from "../src/lib/scan/vision";
+
+let failed = 0;
+const ok = (what: string, pass: boolean, detail: unknown = "") => { console.log(`${pass ? "ok  " : "FAIL"} ${what} ${detail}`); if (!pass) failed++; };
+let seed = 11;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+const info = JSON.parse(readFileSync("public/scan/index.json", "utf8")) as IndexInfo;
+const index = readIndex(info, info.files.map(f => { const b = readFileSync(`public/scan/${f.file}`); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length) as ArrayBuffer; }));
+const net = readFileSync(`public/scan/${info.corners}`), corners = new Corners(new Float32Array(net.buffer.slice(net.byteOffset, net.byteOffset + net.length)));
+const m = new Matcher(index.mean, index.project, index.vectors, info.dims, info.scale);
+ok("the index covers every printing", info.count > 90_000 && [info.name, info.set, info.number, info.rarity, info.finishes, info.art].every(c => c.length === info.count), info.count);
+
+const picture = async (row: number) => {
+  const id = idOf(index.ids, row), r = await fetch(`https://cards.scryfall.io/normal/front/${id[0]}/${id[1]}/${id}.jpg`, { headers: { "User-Agent": "CardBrowser/1.0" } });
+  if (!r.ok) throw new Error(`Scryfall answered ${r.status}`);
+  return Buffer.from(await r.arrayBuffer());
+};
+const W = 720, H = 1280, N = 48;
+/** The card on a wooden table, as the camera would hand it over */
+async function photo(jpg: Buffer) {
+  const { data: c, info: s } = await sharp(jpg).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const out = Buffer.alloc(W * H * 3), a = (rnd() - 0.5) * 0.16, wide = W * (0.62 + rnd() * 0.22), k = s.width / wide, cx = W / 2 + (rnd() - 0.5) * 50, cy = H / 2 + (rnd() - 0.5) * 60, light = 0.6 + rnd() * 0.5, cos = Math.cos(a) * k, sin = Math.sin(a) * k;
+  const grain = Array.from({ length: H }, () => 0.85 + rnd() * 0.3), table = [70 + rnd() * 120, 60 + rnd() * 90, 40 + rnd() * 80];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const u = (x - cx) * cos + (y - cy) * sin + s.width / 2, v = (y - cy) * cos - (x - cx) * sin + s.height / 2, o = (y * W + x) * 3;
+    const on = u >= 0 && v >= 0 && u < s.width && v < s.height, i = on ? ((v | 0) * s.width + (u | 0)) * 3 : 0, l = light * (0.85 + (0.3 * x) / W);
+    for (let ch = 0; ch < 3; ch++) out[o + ch] = Math.min(255, (on ? c[i + ch] : table[ch] * grain[y]) * l + (rnd() - 0.5) * 8);
+  }
+  return { data: new Uint8Array(await sharp(out, { raw: { width: W, height: H, channels: 3 } }).blur(0.5 + rnd() * 1.2).ensureAlpha().raw().toBuffer()), width: W, height: H };
+}
+
+const rows = Array.from({ length: N }, () => Math.floor(rnd() * info.count)), byArt = new Map<number, number[]>();
+info.art.forEach((a, i) => byArt.set(a, [...(byArt.get(a) ?? []), i]));
+let card = 0, exact = 0, exactInSet = 0, sure = 0, sureRight = 0, ms = 0;
+const wrong: string[] = [];
+const jpgs = await Promise.all(rows.map(async (r, i) => { await new Promise(d => setTimeout(d, i * 60)); return picture(r); }));
+for (const [i, row] of rows.entries()) {
+  const p = await photo(jpgs[i]), t = performance.now();
+  m.limit(null);
+  const s = recognize(p, m, corners);
+  ms += performance.now() - t;
+  const best = s?.matches[0];
+  if (!s || !best || info.name[best.card] !== info.name[row]) { wrong.push(`${info.names[info.name[row]]} (${best?.score.toFixed(2)})`); if (best && best.score > 0.74) ok("a wrong card isn't trusted", false, info.names[info.name[row]]); continue; }
+  card++;
+  m.limit(Int32Array.from(info.set.flatMap((x, k) => (x === info.set[row] ? [k] : []))));
+  if (m.search(s.embedding, 1)[0].card === row) exactInSet++;
+  // Look-alikes, as the worker does it
+  const like = (byArt.get(info.art[best.card]) ?? []).map(r => ({ r, s: m.score(s.embedding, r) })).filter(x => x.s > best.score - 0.09).sort((a, b) => b.s - a.s).slice(0, 8).map(x => x.r);
+  if (like.length < 2) { if (best.card === row) exact++; continue; }
+  const pics = await Promise.all(like.map(async r => toGray(new Uint8Array(await sharp(await picture(r)).resize(PRINT_W, PRINT_H).removeAlpha().raw().toBuffer()), 3)));
+  const chance = comparePrintings(toGray(straighten(p, s.quad, PRINT_W, PRINT_H), 3), findDifferences(pics)), top = chance.indexOf(Math.max(...chance));
+  if (like[top] === row) exact++;
+  if (chance[top] > 0.9) { sure++; if (like[top] === row) sureRight++; }
+}
+ok("finds the right card", card >= N * 0.95, `${card} of ${N}, ${(ms / N).toFixed(0)} ms each; missed: ${wrong.join(", ") || "none"}`);
+ok("finds the printing with the set limited", exactInSet >= card * 0.93, `${exactInSet} of ${card}`);
+ok("finds the printing among every set", exact >= card * 0.75, `${exact} of ${card}; sure of ${sure} look-alikes, right about ${sureRight}`);
+
+// Foil: colors that move sideways, against light that only gets brighter or warmer
+const flat = straighten(await photo(jpgs[0]), [0, 0, W, 0, W, H, 0, H], 40, 56);
+const looks = (foil: boolean) => Array.from({ length: 8 }, (_, k) => flat.map((v, i) => {
+  const ch = i % 3, px = (i / 3) | 0, x = px % 40, y = (px / 40) | 0;
+  return Math.max(0, Math.min(255, v * (0.8 + 0.05 * k) * (ch === 0 ? 1 + k * 0.01 : 1) + (foil ? 45 * Math.sin((x + y) / 7 + k + ch * 2.1) : 0)));
+}));
+const plain = colorShift(looks(false)), shiny = colorShift(looks(true));
+ok("tells moving colors from moving light", plain !== null && shiny !== null && shiny > plain * 4, `${plain?.toFixed(4)} and ${shiny?.toFixed(4)}`);
+ok("too few looks is no answer", colorShift(looks(true).slice(0, 3)) === null);
+process.exit(failed ? 1 : 0);
