@@ -41,7 +41,8 @@ for (const [name, key] of [
 
 const nextConfig: NextConfig = {
   basePath: process.env.NEXT_PUBLIC_BASE_PATH || '',
-  env: firebaseEnv,
+  // SITE_BUILT tells the usage log which version of the site an event came from
+  env: { ...firebaseEnv, SITE_BUILT: new Date().toISOString().slice(0, 16) },
   // Serve Firebase Auth's sign-in helper from our own domain, so Google's account chooser
   // can say "continue to ccs.stuartrampy.me" instead of "<project>.firebaseapp.com".
   // (Firebase's documented custom-authDomain proxy setup.)

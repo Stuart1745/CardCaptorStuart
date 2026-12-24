@@ -6,6 +6,7 @@ import { Flashlight, Loader2, Minus, Plus, Trash2, X } from "lucide-react";
 import { newBinderId, type CollectionCard, type CollectionOp } from "@/lib/collection";
 import { formatPrice, pricePrintings, printingPrice, type PriceRows } from "@/lib/cardPrices";
 import { FOIL_LINE } from "@/lib/scan/foil";
+import { track } from "@/lib/usage";
 import { inputCls, labelCls, neutralBtn, primaryBtn } from "../formStyles";
 import { PrintingPicker } from "../collection/PrintingPicker";
 import { BinderOptions, Dialog, Problem, cardImage, plural, todayDate } from "../collection/ui";
@@ -19,12 +20,14 @@ export interface Scanned {
   /** Where the finish came from, so the page can say when it's only a guess */
   by: "only" | "set" | "guess" | "tap"; unsure: boolean;
 }
-/** What is kept from each scan to measure and tune the scanner */
-export interface ScanLog { at: string; first: string; saved: string; score: number; ms: number; shift: number | null; foil: boolean; by: string; limited: boolean; looks: Uint8Array[] }
+/** Pictures kept from a scan, to measure and tune the scanner: small ones as it was held, or one photo (JPEG). The rest is in the usage log, under the same key. */
+export type ScanPictures = { looks: Uint8Array[] } | { photo: Uint8Array };
 
 const TRAY = "ccs-scan-tray", SETTINGS = "ccs-scan-settings";
 const recall = <T,>(key: string, or: T): T => { try { return { ...or, ...JSON.parse(localStorage.getItem(key) ?? "{}") }; } catch { return or; } };
 const remember = (key: string, v: unknown) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* private mode */ } };
+
+const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
 /** The finish a card must have, when it only comes in one or the owner has set it */
 function finishOf(card: ScanCard, mode: Finish): Pick<Scanned, "f" | "by"> {
@@ -38,9 +41,9 @@ function finishOf(card: ScanCard, mode: Finish): Pick<Scanned, "f" | "by"> {
 const foilTwin = (card: ScanCard, options: ScanCard[], mode: Finish) =>
   mode === "auto" && !card.finishes.includes("nonfoil") && options.some(o => o.set === card.set && o.finishes.includes("nonfoil"));
 
-export function ScanView({ api, log }: { api: CollectionApi | null; log?: (entries: ScanLog[]) => void }) {
+export function ScanView({ api, keep }: { api: CollectionApi | null; keep?: (key: string, pictures: ScanPictures) => void }) {
   const { binders, change, notice, saving } = useCollection(api);
-  const video = useRef<HTMLVideoElement>(null), worker = useRef<Worker | null>(null), track = useRef<MediaStreamTrack | null>(null);
+  const video = useRef<HTMLVideoElement>(null), worker = useRef<Worker | null>(null), camera = useRef<MediaStreamTrack | null>(null);
   const [state, setState] = useState<{ step: "off" | "starting" | "on" } | { step: "failed"; why: string }>({ step: "off" });
   const [index, setIndex] = useState<{ sets: [string, string][]; count: number } | null>(null);
   const [loaded, setLoaded] = useState(0);
@@ -53,9 +56,10 @@ export function ScanView({ api, log }: { api: CollectionApi | null; log?: (entri
   const [dialog, setDialog] = useState<"sets" | { fix: string } | null>(null);
   const [setSearch, setSetSearch] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const facts = useRef(new Map<string, { first: string; score: number; ms: number; shift: number | null; looks: Uint8Array[] }>());
   const session = useRef("");
   const finish = useRef<Finish>("auto");
+  const keeper = useRef(keep);
+  useEffect(() => { keeper.current = keep; }, [keep]);
 
   /* eslint-disable react-hooks/set-state-in-effect -- read from this browser's storage */
   useEffect(() => {
@@ -72,49 +76,58 @@ export function ScanView({ api, log }: { api: CollectionApi | null; log?: (entri
   const busy = useRef(false);
   const heard = useCallback((m: FromWorker) => {
     if (m.type === "loading") setLoaded(m.done / m.total);
-    else if (m.type === "ready") setIndex({ sets: m.sets, count: m.count });
-    else if (m.type === "failed") setState({ step: "failed", why: m.message });
+    else if (m.type === "ready") { setIndex({ sets: m.sets, count: m.count }); track("scan index", { ms: Math.round(m.ms), downloaded: m.downloaded, built: m.built, count: m.count }); }
+    else if (m.type === "failed") { setState({ step: "failed", why: m.message }); track("scan failed", { why: m.message }); }
     else if (m.type === "seen") { busy.current = false; setSeen(m); }
+    else if (m.type === "stats") { track("scan stats", { ...m, type: undefined, ms: Math.round(m.ms), slowest: Math.round(m.slowest), light: Math.round(m.light), glare: r3(m.glare), detail: r3(m.detail) }); }
+    else if (m.type === "stuck") track("scan stuck", { key: `${session.current}-${m.key}`, secs: r3(m.secs), score: r3(m.score), near: m.near, nextScore: r3(m.nextScore) });
+    else if (m.type === "photo") keeper.current?.(`${session.current}-${m.key}`, { photo: m.photo });
+    else if (m.type === "error") track("error", { on: "/scan", message: m.message });
     else {
       const key = `${session.current}-${m.key}`;
       if (m.type === "card") {
         navigator.vibrate?.(40);
-        facts.current.set(key, { first: m.card.id, score: m.score, ms: m.ms, shift: null, looks: [] });
+        track("scan card", { key, id: m.card.id, name: m.card.name, set: m.card.set, number: m.card.number, score: r3(m.score), next: m.next, nextScore: r3(m.nextScore), ms: Math.round(m.ms), gap: Math.round(m.gap), options: m.options.length });
         update(t => [{ key, card: m.card, options: m.options, q: 1, unsure: !m.settled || foilTwin(m.card, m.options, finish.current), ...finishOf(m.card, finish.current) }, ...t]);
       } else if (m.type === "printing") {
+        track("scan printing", { key, id: m.card.id, chance: r3(m.chance), looks: m.looks, ms: Math.round(m.ms) });
         update(t => t.map(s => (s.key !== key || s.by === "tap" ? s : { ...s, card: m.card, options: m.options, unsure: m.chance < 0.9 || foilTwin(m.card, m.options, finish.current), ...(m.card.id === s.card.id ? {} : finishOf(m.card, finish.current)) })));
       } else {
-        const f = facts.current.get(key);
-        if (f) { f.shift = m.shift; f.looks = m.looks; }
+        track("scan foil", { key, shift: m.shift === null ? null : Math.round(m.shift * 1e5) / 1e5, looks: m.looks.length });
+        keeper.current?.(`${key}-looks`, { looks: m.looks });
         if (m.shift !== null) update(t => t.map(s => (s.key === key && s.by === "guess" ? { ...s, f: m.shift! > FOIL_LINE ? (s.card.finishes.includes("foil") ? "foil" : "etched") : undefined } : s)));
       }
     }
   }, [update]);
-  useEffect(() => { finish.current = settings.finish; send({ type: "limit", sets: settings.sets, finish: settings.finish }); }, [settings.sets, settings.finish, state.step, index]);
+  useEffect(() => { finish.current = settings.finish; send({ type: "limit", sets: settings.sets, finish: settings.finish }); track("scan limit", { sets: settings.sets, finish: settings.finish }); }, [settings.sets, settings.finish, state.step, index]);
 
   // --- Camera ---
   const start = async () => {
     setState({ step: "starting" });
+    const began = performance.now();
     if (!worker.current) {
       worker.current = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
       worker.current.onmessage = (e: MessageEvent<FromWorker>) => heard(e.data);
-      worker.current.onerror = () => setState({ step: "failed", why: "The scanner couldn't start in this browser. Update Chrome and try again." });
+      worker.current.onerror = () => { track("scan failed", { why: "worker" }); setState({ step: "failed", why: "The scanner couldn't start in this browser. Update Chrome and try again." }); };
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } } });
       const t = stream.getVideoTracks()[0], can = (t.getCapabilities?.() ?? {}) as { torch?: boolean; focusMode?: string[] };
-      track.current = t;
+      camera.current = t;
       if (can.focusMode?.includes("continuous")) void t.applyConstraints({ advanced: [{ focusMode: "continuous" } as MediaTrackConstraintSet] }).catch(() => {});
       setTorch(can.torch ? false : null);
       video.current!.srcObject = stream;
       await video.current!.play();
       setState({ step: "on" });
+      const s = t.getSettings();
+      track("scan start", { ms: Math.round(performance.now() - began), width: s.width, height: s.height, rate: s.frameRate, torch: !!can.torch, focus: can.focusMode?.join() });
     } catch (e) {
       const name = e instanceof DOMException ? e.name : "";
+      track("scan failed", { why: e instanceof Error ? `${e.name}: ${e.message}` : String(e) });
       setState({ step: "failed", why: name === "NotAllowedError" ? "The camera is blocked for this site. Allow it in Chrome's site settings, then try again." : name === "NotFoundError" ? "This device has no camera." : "The camera couldn't be opened. Close other apps that use it and try again." });
     }
   };
-  useEffect(() => () => { track.current?.stop(); worker.current?.terminate(); worker.current = null; }, []);
+  useEffect(() => () => { camera.current?.stop(); worker.current?.terminate(); worker.current = null; }, []);
   useEffect(() => {
     if (state.step !== "on" || !index || dialog) return;
     let live = true, wake: { release(): Promise<void> } | null = null;
@@ -134,7 +147,7 @@ export function ScanView({ api, log }: { api: CollectionApi | null; log?: (entri
     void tick();
     return () => { live = false; busy.current = false; el?.cancelVideoFrameCallback(next); void wake?.release(); };
   }, [state.step, index, dialog]);
-  const light = async () => { try { await track.current?.applyConstraints({ advanced: [{ torch: !torch } as MediaTrackConstraintSet] }); setTorch(!torch); } catch { setTorch(null); } };
+  const light = async () => { try { await camera.current?.applyConstraints({ advanced: [{ torch: !torch } as MediaTrackConstraintSet] }); setTorch(!torch); track("scan torch", { on: !torch }); } catch { setTorch(null); } };
 
   // --- Tray ---
   const ids = [...new Set(tray.map(s => s.card.id))].sort().join();
@@ -155,8 +168,7 @@ export function ScanView({ api, log }: { api: CollectionApi | null; log?: (entri
     const ops: CollectionOp[] = [...(to ? [] : [{ op: "create" as const, id, name: "Scanned" }]), { op: "add", to: id, cards }];
     const e = change(ops, `Added ${plural(count, "card")} to ${to?.binder ?? "Scanned"}`);
     if (e) return setError(e);
-    log?.(tray.flatMap(s => { const f = facts.current.get(s.key); return f ? [{ at: new Date().toISOString(), first: f.first, saved: s.card.id, score: f.score, ms: Math.round(f.ms), shift: f.shift, foil: !!s.f, by: s.by, limited: settings.sets.length > 0, looks: f.looks.slice(0, 8) }] : []; }));
-    facts.current.clear();
+    track("scan save", { cards: tray.map(s => ({ key: s.key, id: s.card.id, name: s.card.name, f: s.f, by: s.by, q: s.q, unsure: s.unsure })) });
     setError(null);
     update(() => []);
   };
@@ -239,7 +251,7 @@ export function ScanView({ api, log }: { api: CollectionApi | null; log?: (entri
                       className={`px-3 py-2 rounded-lg text-sm font-medium ${s.f ? "bg-accent text-on-accent" : "bg-paper-100 dark:bg-paper-800 text-paper-700 dark:text-paper-200"} disabled:opacity-70`}>
                       {s.f === "etched" ? "Etched" : s.f ? "Foil" : "Normal"}{s.by === "guess" ? "?" : ""}
                     </button>
-                    <button type="button" aria-label={`Remove ${s.card.name}`} onClick={() => update(t => t.filter(x => x.key !== s.key))} className="ml-auto p-2.5 rounded-lg text-paper-600 dark:text-paper-300 hover:bg-paper-100 dark:hover:bg-paper-800"><Trash2 className="w-4 h-4" aria-hidden /></button>
+                    <button type="button" aria-label={`Remove ${s.card.name}`} onClick={() => { track("scan remove", { key: s.key, id: s.card.id, name: s.card.name }); update(t => t.filter(x => x.key !== s.key)); }} className="ml-auto p-2.5 rounded-lg text-paper-600 dark:text-paper-300 hover:bg-paper-100 dark:hover:bg-paper-800"><Trash2 className="w-4 h-4" aria-hidden /></button>
                   </div>
                 </div>
               </li>
@@ -273,7 +285,7 @@ export function ScanView({ api, log }: { api: CollectionApi | null; log?: (entri
           {fixing.options.length > 1 && (
             <ul className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
               {fixing.options.map(o => (
-                <li key={o.id}><button type="button" aria-pressed={o.id === fixing.card.id} onClick={() => { edit(fixing.key, { card: o, unsure: false, ...(o.id === fixing.card.id ? {} : finishOf(o, settings.finish)), by: "tap" }); setDialog(null); }} className={`w-full p-2 rounded-xl text-left ${o.id === fixing.card.id ? "bg-sakura-100 dark:bg-sakura-950" : "hover:bg-paper-100 dark:hover:bg-paper-800"}`}>
+                <li key={o.id}><button type="button" aria-pressed={o.id === fixing.card.id} onClick={() => { track("scan fix", { key: fixing.key, from: fixing.card.id, to: o.id, name: o.name, was: fixing.card.name, how: "options", place: fixing.options.indexOf(o) }); edit(fixing.key, { card: o, unsure: false, ...(o.id === fixing.card.id ? {} : finishOf(o, settings.finish)), by: "tap" }); setDialog(null); }} className={`w-full p-2 rounded-xl text-left ${o.id === fixing.card.id ? "bg-sakura-100 dark:bg-sakura-950" : "hover:bg-paper-100 dark:hover:bg-paper-800"}`}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={cardImage(o.id, "normal")} alt="" className="w-full aspect-[488/680] rounded-[5%/3.5%] bg-paper-200 dark:bg-paper-800" />
                   <span className="mt-2 block text-sm font-medium leading-snug">{o.setName}</span><span className="block text-xs text-paper-600 dark:text-paper-300">{o.set.toUpperCase()} #{o.number}</span>
@@ -283,6 +295,7 @@ export function ScanView({ api, log }: { api: CollectionApi | null; log?: (entri
           )}
           <PrintingPicker start={fixing.card.name.split(" // ")[0]} onPick={p => {
             const card: ScanCard = { row: -1, id: p.id, name: p.n, set: p.s, setName: p.sn, number: p.cn, rarity: p.r, finishes: p.finishes };
+            track("scan fix", { key: fixing.key, from: fixing.card.id, to: card.id, name: card.name, was: fixing.card.name, how: "search" });
             edit(fixing.key, { card, options: [card], unsure: false, ...finishOf(card, settings.finish), by: "tap" });
             setDialog(null);
           }} />

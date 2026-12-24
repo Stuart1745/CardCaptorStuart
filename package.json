@@ -12,6 +12,7 @@
     "test:events": "tsx scripts/test-events.mts",
     "test:collection": "tsx scripts/test-collection.mts",
     "test:scan": "tsx scripts/test-scan.mts",
+    "test:usage": "tsx scripts/test-usage.mts",
     "test:content-notes": "tsx scripts/test-content-notes.mts",
     "validate": "npm run typecheck && npm run lint && npm run build"
   },

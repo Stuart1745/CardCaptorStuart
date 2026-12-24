@@ -124,11 +124,24 @@ Play nights friends sign up for: `/events` (the list) and `/events/{id}` (one ev
 
 `/scan`, owner only, aimed at Chrome on Android. Point the camera at a card; it is recognized on the phone and joins a list, which is then saved to a binder.
 
-- **How:** `src/lib/scan/matcher.ts` starts from where the card was, or the guide on screen, or an edge found by `vision.ts`; a tiny network (`Corners`) pulls that outline onto the real corners; then it compares 80 numbers about it with every paper printing; `printings.ts` tells look-alikes apart by comparing Scryfall's pictures only where they differ. It runs in `src/components/scan/worker.ts`. No picture leaves the phone.
+- **How:** `src/lib/scan/matcher.ts` starts from where the card was, or the guide on screen, or an edge found by `vision.ts`; a tiny network (`Corners`) pulls that outline onto the real corners; then it compares 80 numbers about it with every paper printing; `printings.ts` tells look-alikes apart by comparing Scryfall's pictures only where they differ. It runs in `src/components/scan/worker.ts`, on the phone.
 - **Set limit** and **finish** (Auto, Normal, Foil only) shrink what is compared. A printing that comes in one finish needs no guess.
-- **Foil guess** (`foil.ts`): how much colors move as the card tilts. `FOIL_LINE` is a first guess until it is set from real scans. Each saved scan leaves its numbers and small thumbnails in `users/{uid}/scanLog` for that; delete them once tuned.
+- **Foil guess** (`foil.ts`): how much colors move as the card tilts. `FOIL_LINE` is a first guess until it is set from real scans. The usage report works out the best line from real scans.
+- **Pictures kept:** one photo per scanned card or stuck moment (480×800 JPEG, laid out like the on-screen guide so it can be scanned again, about 45 KB) and its small thumbnails, in `users/{uid}/scanPictures`. They share a key with the events in the usage log. Delete them once the scanner is tuned.
 - **Index:** `public/scan` (about 11 MB, downloaded once per phone). The Monday workflow adds new printings to a small extra file with `scripts/scan-index/update.py`. `build.py` and `corners.py` remake all of it, and are only needed if `raw`/`features` change; those two must match.
 - Test: `npm run test:scan` (downloads about 100 card pictures from Scryfall).
+
+---
+
+## Usage log
+
+Records how the **owner** uses the site, to see what to improve. Nobody else is recorded (the privacy page says so; keep it true).
+
+- `src/lib/usage.ts`: `track(what, facts)` does nothing until `UsageLog` starts it for the owner. Events are saved every 15 seconds to `users/{uid}/usage`, and wait in the browser until the database has them.
+- `src/components/UsageLog.tsx` records pages, taps, fields used, errors, page speed and API times everywhere. Never log typed text. On the events, sign-in and app-connection pages it doesn't record what was tapped, because names and links show there.
+- The scanner and `useCollection` add their own events (`scan ...`, `collection ...`).
+- **Read it:** `python scripts/usage-report.py --days 14` (uses your gcloud sign-in). `--photos DIR` also saves the scanner's pictures; keep them out of this public repo.
+- Test: `npm run test:usage`.
 
 ---
 

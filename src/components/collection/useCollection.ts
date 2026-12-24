@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { track } from "@/lib/usage";
 import { CollectionError, applyOps, type CollectionBinder, type CollectionOp } from "@/lib/collection";
 
 export interface CollectionChange { changed: CollectionBinder[]; deleted: string[] }
@@ -32,8 +33,9 @@ export function useCollection(api: CollectionApi | null) {
   const keep = useCallback((b: CollectionBinder[]) => { saved.current = b; setBase(b); }, []);
   const load = useCallback(async () => {
     if (!api) return;
-    try { keep(await api.load()); setLoadError(null); }
-    catch (e) { setLoadError(e instanceof Error ? e.message : "Couldn't load your collection."); }
+    const began = performance.now(), ms = () => Math.round(performance.now() - began);
+    try { const b = await api.load(); keep(b); setLoadError(null); track("collection load", { ms: ms(), binders: b.length }); }
+    catch (e) { track("collection load", { ms: ms(), error: e instanceof Error ? e.message : String(e) }); setLoadError(e instanceof Error ? e.message : "Couldn't load your collection."); }
   }, [api, keep]);
   useEffect(() => { void load(); }, [load]);
 
@@ -51,13 +53,16 @@ export function useCollection(api: CollectionApi | null) {
     running.current = true;
     while (queue.current.length) {
       const p = queue.current[0], before = new Map(saved.current.map(b => [b.id, b]));
+      const began = performance.now(), told = (tries: number, error?: string) => track("collection change", { ops: p.ops.map(o => o.op).join(), undo: !p.canUndo, ms: Math.round(performance.now() - began), tries, error });
+      let tries = 0;
       try {
         let result: CollectionChange;
-        for (let tries = 0; ; tries++) {
+        for (; ; tries++) {
           // The same request ID each time, so a change whose answer got lost isn't made twice
           try { result = await api.change(p.request, p.ops); break; }
           catch (e) { if (e instanceof CollectionError || tries >= 3) throw e; await pause(800 * 2 ** tries); }
         }
+        told(tries + 1);
         const after = new Map(before);
         for (const b of result.changed) after.set(b.id, b);
         for (const id of result.deleted) after.delete(id);
@@ -73,6 +78,7 @@ export function useCollection(api: CollectionApi | null) {
         queue.current.shift();
       } catch (e) {
         // Later changes may build on this one, so none of them can be trusted
+        told(tries + 1, e instanceof Error ? e.message : String(e));
         const lost = queue.current.length;
         queue.current = [];
         setNotice({ bad: true, text: `${e instanceof Error ? e.message : "That couldn't be saved."}${lost > 1 ? ` ${lost} changes were not saved.` : ""}` });

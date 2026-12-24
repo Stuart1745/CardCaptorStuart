@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { AuthProvider } from "@/components/AuthProvider";
 import { Navigation } from "@/components/Navigation";
+import { UsageLog } from "@/components/UsageLog";
 import { InstallPrompt, InstallLink } from "@/components/InstallPrompt";
 
 const geistSans = Geist({
@@ -54,6 +55,8 @@ export default function RootLayout({
     >
       <body suppressHydrationWarning className="min-h-screen flex flex-col w-full bg-paper-50 dark:bg-paper-950 text-paper-900 dark:text-paper-50 transition-colors duration-300">
         <AuthProvider>
+          {/* First, so it is listening before the page starts */}
+          <UsageLog />
           <ThemeProvider attribute="class" defaultTheme="light">
             <Navigation />
             {children}

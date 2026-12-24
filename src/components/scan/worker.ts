@@ -2,7 +2,7 @@
 
 import { colorShift } from "@/lib/scan/foil";
 import { fileSize, idOf, readIndex, type IndexInfo, type ScanIndex } from "@/lib/scan/index-file";
-import { Corners, Matcher, recognize, type Match } from "@/lib/scan/matcher";
+import { Corners, GUIDE, Matcher, recognize, type Match } from "@/lib/scan/matcher";
 import { PRINT_H, PRINT_W, comparePrintings, findDifferences, toGray, type Differences } from "@/lib/scan/printings";
 import { THUMB_H, THUMB_W, straighten, type Pixels, type Quad } from "@/lib/scan/vision";
 
@@ -13,15 +13,24 @@ export type ToWorker =
   | { type: "frame"; image: ImageBitmap };
 export type FromWorker =
   | { type: "loading"; done: number; total: number }
-  | { type: "ready"; count: number; built: string; sets: [string, string][] }
+  | { type: "ready"; count: number; built: string; sets: [string, string][]; ms: number; downloaded: number }
   | { type: "failed"; message: string }
   /** What the last frame showed. `quad` is in fractions of the frame. */
   | { type: "seen"; quad: number[] | null; name: string | null; ms: number }
-  | { type: "card"; key: number; card: ScanCard; options: ScanCard[]; settled: boolean; score: number; ms: number }
+  | { type: "card"; key: number; card: ScanCard; options: ScanCard[]; settled: boolean; score: number; ms: number;
+      /** For the usage log: the next best card and its score, and the time since the card before it left */
+      next: string | null; nextScore: number; gap: number }
   /** The printing, once the look-alikes have been compared */
-  | { type: "printing"; key: number; card: ScanCard; options: ScanCard[]; chance: number }
+  | { type: "printing"; key: number; card: ScanCard; options: ScanCard[]; chance: number; looks: number; ms: number }
   /** After the card has left: how much its colors shifted, with the looks it was judged on (raw 40×56 RGB) */
-  | { type: "foil"; key: number; shift: number | null; looks: Uint8Array[] };
+  | { type: "foil"; key: number; shift: number | null; looks: Uint8Array[] }
+  /** For the usage log: how the last few seconds of frames went */
+  | { type: "stats"; frames: number; read: number; weak: number; unclear: number; nothing: number; ms: number; slowest: number; light: number; glare: number; detail: number }
+  /** Nothing has been recognized for a while: the nearest card and its score */
+  | { type: "stuck"; key: string; secs: number; score: number; near: string | null; nextScore: number }
+  /** What the camera saw (JPEG), for a card or a stuck moment, to try the scanner again on real pictures */
+  | { type: "photo"; key: string; photo: Uint8Array }
+  | { type: "error"; message: string };
 
 const post = (m: FromWorker, move: Transferable[] = []) => (self as unknown as Worker).postMessage(m, move);
 let index: ScanIndex | null = null, matcher: Matcher | null = null, corners: Corners | null = null, last: Quad | null = null, limited: Set<number> | null = null;
@@ -37,7 +46,8 @@ async function load() {
   const info = await (await fetch("/scan/index.json", { cache: "no-cache" })).json() as IndexInfo;
   const cache = await caches.open("ccs-scan").catch(() => null), urls = [...info.files.map(f => `/scan/${f.file}`), `/scan/${info.corners}`];
   const sizes = [...info.files.map((_, i) => fileSize(info, i)), CORNERS_SIZE], total = sizes.reduce((a, b) => a + b);
-  let done = 0;
+  const began = performance.now();
+  let done = 0, downloaded = 0;
   const files: ArrayBuffer[] = [];
   for (const [i, url] of urls.entries()) {
     const have = await (await cache?.match(url))?.arrayBuffer();
@@ -50,7 +60,7 @@ async function load() {
       const r = await reader.read();
       if (r.done) break;
       if (at + r.value.length > all.length) throw new Error("The card index didn't download completely.");
-      all.set(r.value, at); at += r.value.length; done += r.value.length;
+      all.set(r.value, at); at += r.value.length; done += r.value.length; downloaded += r.value.length;
       post({ type: "loading", done, total });
     }
     if (at !== all.length) throw new Error("The card index didn't download completely.");
@@ -64,7 +74,7 @@ async function load() {
   matcher = new Matcher(index.mean, index.project, index.vectors, info.dims, info.scale);
   info.art.forEach((a, i) => { const l = byArt.get(a); if (l) l.push(i); else byArt.set(a, [i]); });
   limit();
-  post({ type: "ready", count: info.count, built: info.built, sets: info.sets.map(s => [s[0], s[1]] as [string, string]) });
+  post({ type: "ready", count: info.count, built: info.built, sets: info.sets.map(s => [s[0], s[1]] as [string, string]), ms: performance.now() - began, downloaded });
 }
 
 function limit() {
@@ -120,6 +130,38 @@ function lookAlikes(e: Float32Array, best: Match): number[] {
 function leave() {
   if (current) post({ type: "foil", key: current.key, shift: colorShift(current.looks), looks: current.looks });
   current = null;
+  gap = null;
+}
+
+// --- For the usage log ---
+const STATS_EVERY = 5000, STUCK_AFTER = 2500, MOST_STUCK = 40, PHOTO_W = 480, PHOTO_H = 800;
+let stats = { since: 0, read: 0, weak: 0, unclear: 0, nothing: 0, times: [] as number[], light: 0, glare: 0, detail: 0, measured: 0 };
+/** The time without a card, since the last one left */
+let gap: { since: number; last: number; told: boolean } | null = null, stuck = 0;
+
+function count(kind: "read" | "weak" | "unclear" | "nothing", ms: number, p: Pixels, now: number) {
+  if (now - stats.since > STATS_EVERY * 2) stats = { since: now, read: 0, weak: 0, unclear: 0, nothing: 0, times: [], light: 0, glare: 0, detail: 0, measured: 0 };
+  stats[kind]++; stats.times.push(ms);
+  if (stats.times.length % 8 === 1) {
+    // Brightness, blown-out spots and fine detail (low when blurred), from a sprinkling of the middle
+    let light = 0, glare = 0, detail = 0, n = 0;
+    for (let y = p.height >> 2; y < (p.height * 3) >> 2; y += 6) for (let x = p.width >> 2; x < (p.width * 3) >> 2; x += 6) {
+      const i = (y * p.width + x) * 4, g = p.data[i + 1];
+      light += g; if (g > 250) glare++; detail += Math.abs(g - p.data[i + 9]); n++;
+    }
+    stats.light += light / n; stats.glare += glare / n; stats.detail += detail / n; stats.measured++;
+  }
+  if (now - stats.since < STATS_EVERY) return;
+  const { read, weak, unclear, nothing, measured, light, glare, detail } = stats, times = stats.times.sort((a, b) => a - b);
+  post({ type: "stats", frames: times.length, read, weak, unclear, nothing, ms: times[times.length >> 1], slowest: times[times.length - 1], light: light / measured, glare: glare / measured, detail: detail / measured });
+  stats.since = 0;
+}
+
+/** Keep a picture of the card with a little around it, laid out like the guide on screen so it can be scanned again */
+function photo(key: string, image: ImageBitmap, x: number, y: number, cardWidth: number) {
+  const w = cardWidth / GUIDE, h = (w * PHOTO_H) / PHOTO_W, canvas = new OffscreenCanvas(PHOTO_W, PHOTO_H);
+  canvas.getContext("2d")!.drawImage(image, x - w / 2, y - h / 2, w, h, 0, 0, PHOTO_W, PHOTO_H);
+  void canvas.convertToBlob({ type: "image/jpeg", quality: 0.75 }).then(b => b.arrayBuffer()).then(b => { const a = new Uint8Array(b); post({ type: "photo", key, photo: a }, [a.buffer]); }).catch(() => {});
 }
 
 async function frame(image: ImageBitmap) {
@@ -132,6 +174,20 @@ async function frame(image: ImageBitmap) {
   const name = good ? info.name[best.card] : null;
   const ms = performance.now() - t;
   post({ type: "seen", quad: good ? sight!.quad.map((v, i) => v / (i % 2 ? p.height : p.width)) : null, name: name === null ? null : info.names[name], ms });
+  count(good ? "read" : !best || best.score < 0.5 ? "nothing" : best.score <= SURE ? "weak" : "unclear", ms, p, t);
+  if (current) gap = null;
+  else {
+    // A pause (a dialog, another app) isn't time spent looking
+    if (!gap || t - gap.last > 1500) gap = { since: t, last: t, told: false };
+    gap.last = t;
+    const secs = (t - gap.since) / 1000;
+    // Something nearly recognized, or a long wait: an empty table for a moment doesn't count
+    if (!good && !gap.told && stuck < MOST_STUCK && t - gap.since > STUCK_AFTER && ((best?.score ?? 0) > 0.5 || secs > 6)) {
+      gap.told = true;
+      post({ type: "stuck", key: `s${++stuck}`, secs, score: best?.score ?? 0, near: best ? info.names[info.name[best.card]] : null, nextScore: other?.score ?? 0 });
+      photo(`s${stuck}`, image, image.width / 2, image.height / 2, Math.min(image.width, image.height * 0.6) * GUIDE);
+    }
+  }
 
   if (current && name !== current.name) { if (++current.misses >= 4) leave(); }
   if (!good || name === null) { if (!best || best.score < 0.5) waiting = null; image.close(); return; }
@@ -142,10 +198,13 @@ async function frame(image: ImageBitmap) {
     if (current.looks.length < 14) current.looks.push(thumb);
   } else if (waiting?.name === name) {
     // Seen twice in a row: that's the card
+    const wait = gap ? t - gap.since : 0;
     if (current) leave();
     const rows = lookAlikes(sight!.embedding, best);
     current = { key: ++keys, art: info.art[best.card], name, misses: 0, looks: [thumb], votes: new Map(), rows, compares: 0, best: best.card };
-    post({ type: "card", key: current.key, card: cardAt(best.card), options: rows.map(cardAt), settled: rows.length === 1, score: best.score, ms: performance.now() - waiting.since });
+    post({ type: "card", key: current.key, card: cardAt(best.card), options: rows.map(cardAt), settled: rows.length === 1, score: best.score, ms: performance.now() - waiting.since, next: other ? info.names[info.name[other.card]] : null, nextScore: other?.score ?? 0, gap: wait });
+    const s = image.width / p.width, v = sight!.quad;
+    photo(String(current.key), image, ((v[0] + v[2] + v[4] + v[6]) / 4) * s, ((v[1] + v[3] + v[5] + v[7]) / 4) * s, Math.hypot(v[2] - v[0], v[3] - v[1]) * s);
     waiting = null;
   } else { waiting = { name, seen: 1, since: t }; image.close(); return; }
 
@@ -153,6 +212,7 @@ async function frame(image: ImageBitmap) {
   const c = current!;
   if (c.rows.length > 1 && c.compares < 4 && !comparing) {
     comparing = true;
+    const began = performance.now();
     try {
       const sharp = pixels(image, 1080), k = sharp.width / p.width;
       const mine = toGray(straighten(sharp, sight!.quad.map(v => v * k) as Quad, PRINT_W, PRINT_H, 2), 3);
@@ -167,7 +227,7 @@ async function frame(image: ImageBitmap) {
         // Looks at the same card repeat each other's mistakes, so four count as two
         const top = Math.max(...c.votes.values()), e = rows.map(r => Math.exp((c.votes.get(r)! - top) / Math.sqrt(c.compares))), sum = e.reduce((a, b) => a + b, 0);
         const order = rows.map((r, i) => ({ r, v: e[i] / sum })).sort((a, b) => b.v - a.v);
-        post({ type: "printing", key: c.key, card: cardAt(order[0].r), options: order.map(o => cardAt(o.r)), chance: order[0].v });
+        post({ type: "printing", key: c.key, card: cardAt(order[0].r), options: order.map(o => cardAt(o.r)), chance: order[0].v, looks: c.compares, ms: performance.now() - began });
       }
     } finally { comparing = false; }
   }
@@ -178,6 +238,6 @@ let queue = Promise.resolve();
 self.onmessage = (e: MessageEvent<ToWorker>) => {
   const m = e.data;
   if (m.type === "limit") { settings = m; limit(); waiting = null; }
-  else queue = queue.then(() => frame(m.image)).catch(err => { console.error(err); post({ type: "seen", quad: null, name: null, ms: 0 }); });
+  else queue = queue.then(() => frame(m.image)).catch(err => { console.error(err); post({ type: "error", message: err instanceof Error ? `${err.message}\n${err.stack ?? ""}`.slice(0, 1200) : String(err) }); post({ type: "seen", quad: null, name: null, ms: 0 }); });
 };
 load().catch(e => post({ type: "failed", message: e instanceof Error ? e.message : "The scanner couldn't start." }));

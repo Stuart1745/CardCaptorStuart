@@ -4,7 +4,7 @@
 
 import { THUMB_H, THUMB_W } from "./vision";
 
-/** Colors moving more than this look like foil. Set from the owner's own scans (users/{uid}/scanLog). */
+/** Colors moving more than this look like foil. Set from the owner's own scans (scripts/usage-report.py). */
 export const FOIL_LINE = 0.02;
 
 /** How much colors shift between looks (straightened thumbnails), or null with too few of them. */
