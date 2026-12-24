@@ -1,4 +1,4 @@
-// MCP tools for cards: Scryfall search, and the owner's collection (read only; ManaBox is its source).
+// MCP tools for cards: Scryfall search, and the owner's collection (read only; it is changed on the site's Collection page).
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { cardKey } from "@/lib/deckText";
@@ -145,17 +145,17 @@ Set owned_only to find cards for a deck from what is already in the collection.`
 
   server.registerTool("collection_summary", {
     title: "Collection summary",
-    description: "The owner's collection at a glance: every binder and deck in it with its card count and what was paid, and when it was last imported from ManaBox.",
+    description: "The owner's collection at a glance: every binder and deck in it with its card count and what was paid.",
     inputSchema: z.strictObject({}),
     annotations: { ...READ, openWorldHint: false },
   }, async () => {
     const { cards, importedAt } = await collection(uid);
-    if (!cards.length) return text("The collection is empty. It is filled from a ManaBox export on the site's Collection page.");
+    if (!cards.length) return text("The collection is empty. Cards are added on the site's Collection page.");
     const byBinder = new Map<string, Owned[]>();
     for (const c of cards) byBinder.set(`${c.binder} (${c.kind})`, [...(byBinder.get(`${c.binder} (${c.kind})`) ?? []), c]);
     const paid = (l: Owned[]) => money(l.reduce((n, c) => n + (c.p ?? 0) * c.q, 0));
     return text(
-      `${plural(copies(cards), "card")}, ${plural(cards.length, "printing")}, ${paid(cards)} paid. Imported from ManaBox ${day(importedAt)}.`, "",
+      `${plural(copies(cards), "card")}, ${plural(cards.length, "printing")}, ${paid(cards)} paid.${importedAt ? ` Last ManaBox import: ${day(importedAt)}.` : ""}`, "",
       ...[...byBinder].sort(([a], [b]) => a.localeCompare(b)).map(([b, l]) => `- ${b}: ${plural(copies(l), "card")}, ${paid(l)} paid`),
     );
   });

@@ -48,7 +48,7 @@ npm run dev   # http://localhost:3000
 ## Admin Access
 
 Admin is gated by email check (`ADMIN_EMAILS = ['rampy1745@gmail.com']` in several files). Admins can:
-- See the **Collection** nav link (`/collection` — CSV importer)
+- See the **Collection** nav link (`/collection` — the card collection in binders)
 - See the **Add Box** button on `/play-box`
 - Write to the Firestore `playBoxes` collection
 
@@ -67,7 +67,8 @@ decks/{deckId}                — Deck Hub decks (name, format, commander, thumb
                                 cards[], decklistText). Original 5 decks seeded on the first admin visit.
 events/{id}                   — play nights: details, Companion code and signups[] (closed to browsers; see Events)
 users/{uid}/receiptQueue/{id} — receipt inbox items (status: Draft/Approved/Rejected)
-users/{uid}/cards/{id}        — approved collection items
+users/{uid}/cards/{id}        — items approved in the receipt inbox (unused by the collection)
+users/{uid}/collection/{id}   — one document per binder or deck; cards as a JSON string (see Card collection)
 ```
 
 **Security rules** live in `firestore.rules` (deploy: `npx firebase-tools deploy --only firestore:rules --project cardcaptorstuart`):
@@ -106,6 +107,19 @@ Play nights friends sign up for: `/events` (the list) and `/events/{id}` (one ev
 
 ---
 
+## Card collection
+
+`/collection`, owner only: binders and decks with what each is worth. It replaced ManaBox (2026-12-23), so **the site is in charge**; nothing may overwrite it from a file.
+
+- **Changes** are operations (`CollectionOp` in `src/lib/collection.ts`: add, move, remove, edit, create, rename, delete, restore). The page applies them at once with `applyOps`, and `POST /api/collection` applies the same function on the server and saves in one commit. A failed step changes nothing. Each request has an ID the binder remembers, so a retry isn't done twice.
+- **Rows** are told apart by `rowKey` (printing, finish, condition, price paid, date, marks), never by position. Identical rows are merged.
+- **Undo** puts back the binders a change touched, and is refused if anything changed them since (`rev`).
+- **ManaBox import:** while no binder is marked `edited`, a file replaces everything. After that it only adds copies the site doesn't have, counted per printing and finish across every binder. Export writes the same CSV columns.
+- **Prices** come from Scryfall in the browser (`src/lib/cardPrices.ts`), kept 12 hours; older ones are shown while new ones load.
+- Test: `npm run build && npm run test:collection`.
+
+---
+
 ## Key File Map
 
 | Path | What it does |
@@ -119,7 +133,7 @@ Play nights friends sign up for: `/events` (the list) and `/events/{id}` (one ev
 | `src/app/api/archetypes/route.ts` | Archetype API — calls 17lands + Scryfall + Draftsim, returns tiers |
 | `src/app/inbox/page.tsx` | Receipt inbox (unlinked; nothing feeds it since Gmail sync was removed) |
 | `src/app/inbox/InboxClient.tsx` | Inbox mutations — Firestore `writeBatch` for approve/reject |
-| `src/app/collection/page.tsx` | CSV importer — admin-only |
+| `src/app/collection/page.tsx` | Card collection, admin-only; the screens are in `src/components/collection/` |
 | `src/app/login/LoginForm.tsx` | Google sign-in form on `/login` |
 | `public/mana/` | Mana symbol PNGs: `w.png`, `u.png`, `b.png`, `r.png`, `g.png` |
 

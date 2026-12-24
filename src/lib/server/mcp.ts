@@ -11,7 +11,7 @@ const INSTRUCTIONS = `Cardcaptor Stuart is the owner's Magic: The Gathering site
 - Check what is owned (check_collection, or search_cards with owned_only) before suggesting cards to buy.
 - Commander brackets follow Wizards' December 14, 2026 update: 1 Exhibition, 2 Battlecruiser, 3 Clash, 4 High-Power, 5 Unlimited. list_game_changers has the current Game Changers list; don't rely on memory for it. Run check_bracket after changing a deck.
 - The site is public: anything written to a deck can be read by anyone.
-- The collection is a copy of the owner's ManaBox app and can't be changed here.
+- The collection is read-only here: the owner sorts it into binders on the site's Collection page.
 - Every deck change keeps the version before it; restore_deck brings one back.`;
 
 export function createServer(auth?: AuthInfo): McpServer {

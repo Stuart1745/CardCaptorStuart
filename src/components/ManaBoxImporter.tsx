@@ -1,21 +1,22 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import Papa from "papaparse";
-import { collection, doc, getDocs, serverTimestamp, writeBatch } from "firebase/firestore";
 import { AlertCircle, Upload } from "lucide-react";
-import { db } from "@/lib/firebase";
-import { MANABOX_COLUMNS, binderFromManaBox, type CollectionBinder } from "@/lib/collection";
+import { MANABOX_COLUMNS, addFileOps, binderFromManaBox, countOf, newInFile, paidOf, untouched, type CollectionBinder, type FileBinder } from "@/lib/collection";
 import { formatPrice } from "@/lib/cardPrices";
+import { neutralBtn, primaryBtn } from "./formStyles";
+import type { CollectionStore } from "./collection/useCollection";
+import { plural } from "./collection/ui";
 
 /**
- * Replace the collection with a ManaBox export (Collection > Export > CSV in the ManaBox app).
- * Shows what is in the file first; nothing is written until "Replace my collection".
+ * Read a ManaBox export (Collection > Export > CSV in the ManaBox app). Until something is changed
+ * on the site, the collection is made to match the file. After that the site is in charge: only
+ * cards it doesn't have are added. Says what will happen first; nothing is saved until the button.
  */
-export function ManaBoxImporter({ uid, onImported }: { uid: string; onImported: () => void }) {
-  const [parsed, setParsed] = useState<{ file: string; binders: Omit<CollectionBinder, "importedAt">[] } | null>(null);
+export function ManaBoxImporter({ binders, change, onDone }: { binders: CollectionBinder[]; change: CollectionStore["change"]; onDone: () => void }) {
+  const [parsed, setParsed] = useState<{ file: string; binders: FileBinder[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
 
   const onFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -33,50 +34,35 @@ export function ManaBoxImporter({ uid, onImported }: { uid: string; onImported: 
           setError(`This doesn't look like a ManaBox export: it has no ${missing.join(", ")} column${missing.length > 1 ? "s" : ""}.`);
           return;
         }
-        const binders = binderFromManaBox(res.data);
-        if (!binders.length) { setError("The file has no cards in it."); return; }
-        setParsed({ file: file.name, binders });
+        const found = binderFromManaBox(res.data);
+        if (!found.length) { setError("The file has no cards in it."); return; }
+        setParsed({ file: file.name, binders: found });
       },
       error: err => setError(`Couldn't read the file: ${err.message}`),
     });
   };
 
-  const save = async () => {
-    if (!db || !parsed) return;
-    setSaving(true);
-    setError(null);
-    try {
-      const col = collection(db, "users", uid, "collection");
-      const keep = new Set(parsed.binders.map(b => b.id));
-      const stale = (await getDocs(col)).docs.filter(d => !keep.has(d.id));
-      const batch = writeBatch(db);
-      for (const b of parsed.binders) {
-        batch.set(doc(col, b.id), {
-          binder: b.binder, kind: b.kind, rows: b.cards.length,
-          count: b.cards.reduce((n, c) => n + c.q, 0),
-          paid: Math.round(b.cards.reduce((n, c) => n + (c.p ?? 0) * c.q, 0) * 100) / 100,
-          importedAt: serverTimestamp(), source: "ManaBox CSV export",
-          cards: JSON.stringify(b.cards),
-        });
-      }
-      for (const d of stale) batch.delete(d.ref);
-      await batch.commit();
-      setParsed(null);
-      onImported();
-    } catch {
-      setError("Saving was refused. Make sure you're signed in with your own account and try again.");
-    } finally {
-      setSaving(false);
-    }
+  const match = untouched(binders);
+  const plan = useMemo(() => parsed && { fresh: newInFile(binders, parsed.binders), gone: newInFile(parsed.binders, binders) }, [binders, parsed]);
+  const count = (list: FileBinder[] = []) => countOf(list.flatMap(b => b.cards));
+  const file = parsed?.binders ?? [], fresh = count(plan?.fresh), gone = count(plan?.gone);
+
+  const save = () => {
+    if (!parsed || !plan) return;
+    const e = match
+      ? change([{ op: "replaceAll", binders: parsed.binders }], `Your collection matches ${parsed.file}`)
+      : change(addFileOps(binders, plan.fresh), `Added ${plural(fresh, "card")} from ${parsed.file}`);
+    if (e) setError(e); else onDone();
   };
 
-  const cards = parsed ? parsed.binders.flatMap(b => b.cards) : [];
   return (
     <div className="space-y-4">
-      <label className="flex flex-col items-center justify-center gap-2 p-6 border-2 border-dashed border-paper-300 dark:border-paper-700 rounded-xl bg-paper-50 dark:bg-paper-900 hover:bg-paper-100 dark:hover:bg-paper-800 transition-colors cursor-pointer text-center">
+      <label className="flex flex-col items-center justify-center gap-2 p-6 border-2 border-dashed border-paper-300 dark:border-paper-700 rounded-xl bg-paper-50 dark:bg-paper-900 hover:bg-paper-100 dark:hover:bg-paper-800 transition-colors cursor-pointer text-center focus-within:ring-2 focus-within:ring-sakura-500">
         <Upload className="w-8 h-8 text-paper-500 dark:text-paper-400" aria-hidden />
         <span className="font-semibold text-paper-800 dark:text-paper-100">Choose a ManaBox CSV export</span>
-        <span className="text-sm text-paper-500 dark:text-paper-400">In ManaBox: Collection, then Export, then CSV. Sets, foils, conditions and purchase prices come across.</span>
+        <span className="text-sm text-paper-600 dark:text-paper-300">
+          {match ? "In ManaBox: Collection, then Export, then CSV." : "Only cards you don't have here are added. Nothing you've moved or changed on this site is touched."}
+        </span>
         <input type="file" accept=".csv,text/csv" onChange={onFile} className="sr-only" />
       </label>
 
@@ -88,18 +74,19 @@ export function ManaBoxImporter({ uid, onImported }: { uid: string; onImported: 
 
       {parsed && (
         <div className="rounded-xl border border-paper-200 dark:border-paper-700 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <p className="text-sm text-paper-700 dark:text-paper-200">
-            <span className="font-semibold">{parsed.file}</span>: {cards.reduce((n, c) => n + c.q, 0).toLocaleString("en-US")} cards
-            ({cards.length.toLocaleString("en-US")} printings) in {parsed.binders.length} binders and decks,
-            {" "}{formatPrice(cards.reduce((n, c) => n + (c.p ?? 0) * c.q, 0))} paid.
-            This replaces the collection you have now.
-          </p>
+          <div className="text-sm text-paper-700 dark:text-paper-200 space-y-1">
+            <p><span className="font-semibold">{parsed.file}</span>: {plural(count(file), "card")} in {plural(file.length, "binder or deck", "binders and decks")}, {formatPrice(paidOf(file.flatMap(b => b.cards)))} paid.</p>
+            {match ? (
+              <p>Your collection here will match this file{binders.length > 0 ? `: ${plural(fresh, "new card")}, ${plural(gone, "card")} gone, and every card in the binder ManaBox has it in` : ""}.</p>
+            ) : fresh === 0 ? (
+              <p>You already have all of these.</p>
+            ) : (
+              <p>{plural(fresh, "card")} you don&apos;t have yet will be added: {plan!.fresh.map(b => `${count([b]).toLocaleString("en-US")} to ${b.binder}`).join(", ")}.</p>
+            )}
+          </div>
           <div className="flex gap-2 shrink-0">
-            <button type="button" onClick={() => setParsed(null)} className="px-4 py-2 rounded-lg text-paper-700 dark:text-paper-300 hover:bg-paper-100 dark:hover:bg-paper-800 font-medium">Cancel</button>
-            <button type="button" onClick={save} disabled={saving}
-              className="px-4 py-2 rounded-lg bg-accent hover:bg-accent-hover text-on-accent font-semibold disabled:opacity-50">
-              {saving ? "Saving…" : "Replace my collection"}
-            </button>
+            <button type="button" onClick={() => setParsed(null)} className={neutralBtn}>Cancel</button>
+            {(match || fresh > 0) && <button type="button" onClick={save} className={primaryBtn}>{match ? "Import it" : `Add ${plural(fresh, "card")}`}</button>}
           </div>
         </div>
       )}

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import { Download, Share, SquarePlus, X } from "lucide-react";
 
 // "Add to home screen" for phones. Chrome/Edge/Samsung Internet on Android fire
@@ -34,6 +35,8 @@ export function InstallPrompt() {
   const [mode, setMode] = useState<"install" | "ios" | "menu" | null>(null);
   const [open, setOpen] = useState(false);
   const [showSteps, setShowSteps] = useState(false);
+  /** Pages with their own bar at the bottom: only shown there when asked for */
+  const busyPage = usePathname().startsWith("/collection");
 
   useEffect(() => {
     if (isStandalone()) return;
@@ -62,7 +65,7 @@ export function InstallPrompt() {
     };
   }, []);
 
-  if (!open || !mode) return null;
+  if (!open || !mode || (busyPage && !showSteps)) return null;
 
   const dismiss = () => { writeDismissed(true); setOpen(false); setShowSteps(false); };
   const install = async () => {
