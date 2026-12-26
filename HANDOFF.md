@@ -175,6 +175,12 @@ On every deck page, for everyone who opens it, and in the MCP tool `check_deck` 
 
 ---
 
+## Practice hands
+
+`/decks/{id}/hands`, for anyone (`src/components/hands/`, shuffling and odds in `src/lib/hands.ts`): opening hands, mulligans (the first is free in Commander), draws, and the chance of having lands and each category by a turn. Nothing is saved. Test: in `test:collection`.
+
+---
+
 ## Game log
 
 `/decks/games`, owner only (`src/components/games/`, sums in `src/lib/games.ts`): who played, which deck, who won. Kept in `users/{uid}/games`, never in the public `decks`, because it holds friends' names; the usage log doesn't note what is tapped there.

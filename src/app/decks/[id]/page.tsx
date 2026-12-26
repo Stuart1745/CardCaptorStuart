@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { deleteDoc, doc, getDoc, updateDoc } from "firebase/firestore";
 import { QRCodeSVG } from "qrcode.react";
-import { ArrowLeft, Edit3, ExternalLink, Layers, Loader2, Share2, Star, Swords, Trash2, Users, X } from "lucide-react";
+import { ArrowLeft, Edit3, ExternalLink, Layers, Loader2, Share2, Shuffle, Star, Swords, Trash2, Users, X } from "lucide-react";
 import { DeckEditor } from "@/components/DeckEditor";
 import { useAuth } from "@/components/AuthProvider";
 import { db } from "@/lib/firebase";
@@ -264,6 +264,12 @@ export default function DeckDetailsPage() {
                 className="flex items-center gap-2 px-3 py-1.5 text-sm bg-paper-100 dark:bg-paper-800 text-paper-700 dark:text-paper-300 rounded-lg hover:bg-paper-200 dark:hover:bg-paper-700 font-medium">
                 <ExternalLink className="w-4 h-4" /> {linkLabel(deck.link)}
               </a>
+            )}
+            {!!deck.cards?.length && (
+              <Link href={`/decks/${encodeURIComponent(deck.id)}/hands`}
+                className="flex items-center gap-2 px-3 py-1.5 text-sm bg-paper-100 dark:bg-paper-800 text-paper-700 dark:text-paper-300 rounded-lg hover:bg-paper-200 dark:hover:bg-paper-700 font-medium">
+                <Shuffle className="w-4 h-4" /> Practice hands
+              </Link>
             )}
             <button type="button" onClick={() => setIsShareOpen(true)}
               className="flex items-center gap-2 px-3 py-1.5 text-sm bg-paper-100 dark:bg-paper-800 text-paper-700 dark:text-paper-300 rounded-lg hover:bg-paper-200 dark:hover:bg-paper-700 font-medium">

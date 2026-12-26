@@ -392,6 +392,28 @@ try {
     ok("cards that couldn't be looked up are owned up to", (r => !r.fine.includes("all legal in Commander") && r.notes[0].startsWith("1 card couldn't"))(run([lead, land], [[1, 1, "commander"], [2, 98], [3, 1]])));
   }
 
+  // --- Practice hands ---
+  {
+    const { chance, draw, keep, libraryOf, mulligan, newHand, play, takeBack, toBottom, jobsOf } = await import("../src/lib/hands");
+    const c = (name: string, qty: number, board: string, type = "Creature", tags?: string[]) => ({ name, qty, board: board as "main", type, cmc: 2, tags });
+    const d = { format: "Commander", cards: [c("Boss", 1, "commander"), c("Forest", 38, "main", "Basic Land — Forest", ["Land"]), c("Elf", 60, "main", "Creature", ["Ramp", "Token"]), c("Sol", 1, "main", "Artifact", ["Ramp"]), c("Side", 4, "sideboard")] };
+    const all = (p: ReturnType<typeof newHand>) => [...p.library, ...p.hand, ...p.table].map(x => x.n).sort((a, b) => a - b).join();
+    const everyone = libraryOf(d).map(x => x.n).join(), h = newHand(d);
+    ok("the commander and sideboard aren't shuffled in", libraryOf(d).length === 99 && h.hand.length === 7 && h.library.length === 92 && all(h) === everyone);
+    ok("the first mulligan is free in Commander only", [0, 1, 2, 3].map(n => toBottom(n, d)).join() === "0,0,1,2" && [0, 1, 2].map(n => toBottom(n, { format: "Modern" })).join() === "0,1,2");
+    const m = mulligan(mulligan(h)), gone = m.hand[3], k = keep(m, [gone.n]);
+    ok("a mulligan draws seven and puts some under the library", m.hand.length === 7 && m.mulligans === 2 && k.hand.length === 6 && k.library.at(-1) === gone && all(k) === everyone);
+    const t = draw(draw(k, true), false), first = k.library[0];
+    ok("draws from the top, and only a turn's draw counts a turn", t.turn === 1 && t.hand.length === 8 && t.hand[6] === first && all(t) === everyone);
+    const pl = play(t, first.n);
+    ok("plays a card and takes it back", pl.table[0] === first && pl.hand.length === 7 && all(takeBack(pl, first.n)) === everyone && !takeBack(pl, first.n).table.length);
+    ok("odds: known answers", Math.abs(chance(52, 4, 5, 1) - 0.341158) < 1e-6 && Math.abs(chance(60, 24, 7, 0, 7) - 1) < 1e-9 && chance(99, 0, 7, 1) === 0 && Math.abs(chance(10, 10, 20, 10) - 1) < 1e-9);
+    let hits = 0; const N = 20000;
+    for (let i = 0; i < N; i++) { const l = newHand(d).hand.filter(x => x.card.type.includes("Land")).length; if (l >= 2 && l <= 4) hits++; }
+    ok("odds: 20,000 dealt hands agree", Math.abs(hits / N - chance(99, 38, 7, 2, 4)) < 0.015, `${hits / N} and ${chance(99, 38, 7, 2, 4)}`);
+    ok("what the cards do, most first", jobsOf(d).map(j => `${j.job} ${j.cards}`).join() === "Ramp 61,Token 60");
+  }
+
   // --- A deck's cards ---
   const { findCopies } = await import("../src/lib/deckCopies");
   const b = (id: string, kind: string, cards: CollectionCard[]): CollectionBinder => ({ id, binder: id, kind, cards, rev: 0 });
