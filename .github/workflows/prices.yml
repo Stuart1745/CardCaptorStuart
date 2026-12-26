@@ -1,0 +1,24 @@
+name: Record card prices
+
+# Every day: asks the site to add today's prices to its price history (/collection/value). The site does
+# the work and does it once a day, so asking again is harmless; the second time is for when the first failed.
+# No key is needed: the request carries nothing and the answer says only whether anything was recorded.
+on:
+  schedule:
+    - cron: "37 14 * * *" # 14:37 UTC (8:37 AM CST / 9:37 AM CDT), after Scryfall's daily prices
+    - cron: "37 20 * * *" # 20:37 UTC (2:37 PM CST / 3:37 PM CDT)
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: prices
+  cancel-in-progress: false
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Record today's prices
+        run: curl -sS --fail-with-body --max-time 280 --retry 3 --retry-delay 120 --retry-all-errors -X POST https://ccs.stuartrampy.me/api/prices/record

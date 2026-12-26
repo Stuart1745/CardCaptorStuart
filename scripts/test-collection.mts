@@ -67,6 +67,69 @@ try {
     ok("low and high prices need a set code", bad.status === 400);
   }
 
+  // --- Price history ---
+  {
+    const { halfOf, movers, packGrid, packKeys, packPrice, readHistory, unpackGrid, unpackKeys, unpackPrice, withTotals, worthOver } = await import("../src/lib/priceHistory");
+    const { recordPrices } = await import("../src/lib/server/priceHistory");
+    const { listDocs } = await import("../src/lib/server/firestore");
+    ok("prices survive being packed", [0.01, 0.5, 19.99, 399.99, 400, 1234, 9999].every(v => unpackPrice(packPrice(v)) === v) && unpackPrice(packPrice(null)) === null && unpackPrice(packPrice(0.004)) === 0.01 && unpackPrice(packPrice(1e9))! > 25_000);
+    const grid = Uint16Array.from({ length: 600 }, (_, i) => (i * 7919) % 65_536);
+    ok("a grid comes back the same", String(await unpackGrid(await packGrid(grid, 6), 6)) === String(grid));
+    const keys = [`${uuid(1)}|`, `${uuid(2)}|foil`, "0a1b2c3d-1111-4abc-8def-0123456789ab|etched"];
+    ok("so do the cards' keys", unpackKeys(packKeys(keys)).join() === keys.join());
+    ok("half years", halfOf("2026-06-30") === "2026-1" && halfOf("2026-07-01") === "2026-2");
+
+    // Record a stretch of days for an account of its own
+    const u = "prices1", there = `users/${u}/collection`, own = (cards: CollectionCard[], id = "b", kind = "binder") => put(`${there}/${id}`, { binder: { stringValue: id }, kind: { stringValue: kind }, cards: { stringValue: JSON.stringify(cards) } });
+    let asked = 0;
+    const at = (day: number) => async (ids: string[]) => { asked += ids.length; return new Map(ids.map(i => [i, [day, day * 10, null] as [number, number, null]])); };
+    const date = (i: number) => new Date(Date.UTC(2026, 5, 1 + i)).toISOString().slice(0, 10);
+    own([card(1, 2, { p: 1, a: "2026-05-01" }), card(2, 1, { f: "foil", a: "2026-06-20", p: 5 }), card(9, 1, { proxy: true })]);
+    own([card(3, 4)], "wants", "list");
+    for (let i = 0; i < 45; i++) { if (i === 40) own([card(1, 1, { p: 1, a: "2026-05-01" }), card(4, 1, { a: date(40) })]); await recordPrices(u, date(i), at(i + 1)); }
+    const before = asked;
+    ok("a day is recorded once", !(await recordPrices(u, date(44), at(99))) && asked === before);
+    ok("nor is an earlier day added late", !(await recordPrices(u, date(43), at(99))));
+    const kept = new Map((await listDocs<never>(`users/${u}/prices`)).map(d => [d.id, d.data as never]));
+    ok("daily, and by half year", [...kept.keys()].sort().join() === "2026-1,2026-2,days,index", [...kept.keys()].join());
+    const h = await readHistory(kept.get("index")!, [kept.get("2026-1")!, kept.get("2026-2")!, kept.get("days")!], new Set([1, 2, 3, 4].map(n => `${uuid(n)}|${n === 2 ? "foil" : ""}`)));
+    ok("five weeks of days, and a day a week before that", h.dates.length === 35 + 2 && h.dates.slice(0, 3).join() === [date(0), date(7), date(10)].join(), h.dates.slice(0, 4).join());
+    ok("each day has its price", h.prices.get(`${uuid(1)}|`)!.join() === [1, 8, ...Array.from({ length: 35 }, (_, i) => i + 11)].join() && h.prices.get(`${uuid(2)}|foil`)![0] === 10, h.prices.get(`${uuid(1)}|`)!.join());
+    ok("wanted cards are kept too, but not counted", h.prices.has(`${uuid(3)}|`) && h.totals[date(0)][0] === 2 * 1 + 10 && h.totals[date(0)][2] === 3, JSON.stringify(h.totals[date(0)]));
+    ok("a card added later starts when it did", h.since.get(`${uuid(4)}|`) === h.dates.indexOf(date(40)) && h.prices.get(`${uuid(4)}|`)![0] === 41);
+    const mine = [card(1, 1, { p: 1, a: "2026-05-01" }), card(4, 1, { a: date(40), p: 3 })], none = () => null, end = h.dates.length - 1;
+    const grew = worthOver(mine, h, "grew", none), still = worthOver(mine, h, "same", none);
+    ok("cards count from the day they were added", grew[0].worth === 1 && grew[0].paid === 1 && grew[end].worth === 90 && grew[end].paid === 4 && grew[h.dates.indexOf(date(39))].worth === 40);
+    ok("or the whole way, if they had a price at the start", still[0].worth === 1 && still[end].worth === 45 && worthOver(mine, h, "same", none, end)[end].worth === 90);
+    ok("a card added after the last recorded day is in the last one", worthOver([card(5, 2, { a: "2027-01-01" })], h, "grew", () => 3).map(p => p.worth).join("") === `${"0".repeat(end)}6`);
+    ok("recorded days win over working it out", withTotals(grew, h.totals)[0].worth === 12 && withTotals(grew, h.totals)[end].worth === 90);
+    const m = movers([card(1, 1), card(1, 2, { c: "good" }), card(4, 1)], h, date(20));
+    ok("what moved, by copies, and only with a price back then", m.up.length === 1 && m.up[0].q === 3 && m.up[0].from === 21 && m.up[0].to === 45 && !m.down.length, JSON.stringify(m));
+    const was = JSON.stringify([...docs]);
+    ok("a day without prices isn't recorded", await recordPrices(u, date(50), async () => new Map()).then(() => false, () => JSON.stringify([...docs]) === was));
+    const both = await Promise.all([recordPrices(u, date(51), at(60)), recordPrices(u, date(51), at(60))]);
+    ok("asked twice at once, it is recorded once", both.filter(Boolean).length === 1, both.join());
+    const r = await fetch(`${SITE}/api/prices/record`, { method: "POST" }), t = await r.text();
+    ok("anyone may ask for the day to be recorded, and learns nothing", r.status === 200 && t === '{"recorded":false}', `${r.status} ${t}`);
+    ok("but only the owner can start a record", (await fetch(`${SITE}/api/prices/record`, { method: "POST", headers: { Authorization: "Bearer x.y.z" } })).status === 403 && ![...docs.keys()].some(k => k.startsWith("priceOwners/")));
+  }
+
+  // --- The game log ---
+  {
+    const { byDeck, byPlayer, newestFirst, podsOf, problemWith, tidy } = await import("../src/lib/games");
+    const decks = [{ id: "a", name: "Aang", pods: ["Final", "Kitchen"] }, { id: "b", name: "Bolas now", pods: ["Kitchen"] }, { id: "c", name: "Cloud", pods: ["Final"] }];
+    const game = (id: string, winner: number | null, ...players: [string, string?, string?][]) => ({ id, on: `2026-12-0${id}`, at: `2026-12-0${id}T20:00:00Z`, winner, players: players.map(([name, deckId, deck]) => ({ name, deck: deck ?? "", ...(deckId ? { deckId } : {}) })) });
+    const games = newestFirst([game("1", 0, ["sam ", "a"], ["Kim", "b", "Bolas"], ["Lee", "", "Goblins"], ["Pat"]), game("2", 1, ["Sam", "a"], ["Kim", "b"]), game("3", null, ["Sam", "", "aang"], ["Lee", "", "goblins"])]);
+    const p = byPlayer(games), d = byDeck(games, decks), of = (l: typeof p, label: string) => { const t = l.find(x => x.label === label); return t && `${t.wins}/${t.games}/${t.even}`; };
+    ok("a player's record, however the name was typed", of(p, "Sam") === "1/3/1.25" && of(p, "Kim") === "1/2/0.75" && of(p, "Pat") === "0/1/0.25", JSON.stringify(p));
+    ok("a deck's record, under its name now", of(d, "Aang") === "1/3/1.25" && of(d, "Bolas now") === "1/2/0.75" && of(d, "goblins") === "0/2/0.75" && d.length === 3, JSON.stringify(d));
+    ok("a pod's games are those with only its decks", podsOf(games[2], decks).join() === "Kitchen" && podsOf(games[0], decks).length === 0 && podsOf(game("4", 0, ["x", "a"], ["y", "b"], ["z", "c"]), decks).length === 0);
+    const t = tidy({ players: [{ name: "", deck: "" }, { name: " Sam ", deck: "" }, { name: "", deck: "" }, { name: "Kim", deck: "x" }], winner: 3, first: 1 });
+    ok("empty rows go, and the winner stays the winner", t.players.map(x => x.name).join() === "Sam,Kim" && t.winner === 1 && t.first === 0 && tidy({ ...t, winner: -1 }).winner === -1);
+    const fine = { on: "2026-12-01", players: [{ name: "Sam", deck: "" }, { name: "Kim", deck: "" }], winner: 0 as number | null };
+    ok("says what is missing", problemWith(fine) === null && problemWith({ ...fine, winner: null }) === null && !!problemWith({ ...fine, winner: -1 }) && !!problemWith({ ...fine, players: fine.players.slice(1) }) && !!problemWith({ ...fine, players: [fine.players[0], { name: "sam", deck: "" }] }) && !!problemWith({ ...fine, on: "" }));
+  }
+
   // --- Only the owner ---
   for (const [what, init] of Object.entries({ "read": {}, "read with a made-up token": { headers: { Authorization: "Bearer x.y.z" } }, "change": { method: "POST", body: "{}" } })) {
     const r = await fetch(`${SITE}/api/collection`, init), t = await r.text();

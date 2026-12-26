@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Privacy Policy · Cardcaptor Stuart"
 // this page must describe the Gmail access before the scope is requested.
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy Policy" updated="December 24, 2026">
+    <LegalPage title="Privacy Policy" updated="December 26, 2026">
       <p>
         Cardcaptor Stuart (&ldquo;the site&rdquo;, at ccs.stuartrampy.me) is a personal, non-commercial site for tracking
         Magic: The Gathering sealed product, draft preparation and decklists. This policy explains what information the
@@ -41,8 +41,12 @@ export default function PrivacyPage() {
         </li>
         <li>
           <strong>A log of the site owner&apos;s own use</strong>, to improve the site: pages opened, buttons tapped, errors, loading
-          times, and photos taken by the owner&apos;s card scanner. It is only kept for the owner&apos;s account; no one else&apos;s visits
+          times, and photos of cards taken by the owner&apos;s card scanner. It is only kept for the owner&apos;s account; no one else&apos;s visits
           are logged.
+        </li>
+        <li>
+          <strong>A game log the site owner keeps</strong>: the day, the names of the people who played, their decks, who won and any
+          notes. Only the owner can see it. If you&apos;re in it and would rather not be, ask the owner to take your name out.
         </li>
       </ul>
       <p>

@@ -4,7 +4,7 @@ import Link from "next/link";
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { collection, doc, getDocs, writeBatch } from "firebase/firestore";
-import { Layers, Plus, Shield, Users } from "lucide-react";
+import { Layers, Plus, Shield, Swords, Users } from "lucide-react";
 import { DeckCard } from "@/components/DeckCard";
 import { deckValues } from "@/lib/cardPrices";
 import { DeckEditor } from "@/components/DeckEditor";
@@ -103,14 +103,20 @@ export default function DecksPage() {
             <p className="text-paper-500 dark:text-paper-400 mt-1">Your constructed decks, with shareable QR codes.</p>
           </div>
           {isAdmin && (
-            <button
-              type="button"
-              onClick={() => setIsEditorOpen(true)}
-              className="flex items-center gap-2 px-4 py-2 bg-accent hover:bg-accent-hover text-on-accent font-medium rounded-lg shadow-sm transition-colors w-full sm:w-auto justify-center"
-            >
-              <Plus className="w-4 h-4" />
-              New Deck
-            </button>
+            <div className="flex gap-2">
+              <Link href="/decks/games" className="flex flex-1 sm:flex-none items-center justify-center gap-2 px-4 py-2 font-medium rounded-lg transition-colors bg-paper-100 dark:bg-paper-800 text-paper-700 dark:text-paper-200 hover:bg-paper-200 dark:hover:bg-paper-700">
+                <Swords className="w-4 h-4" aria-hidden />
+                Game log
+              </Link>
+              <button
+                type="button"
+                onClick={() => setIsEditorOpen(true)}
+                className="flex flex-1 sm:flex-none items-center gap-2 px-4 py-2 bg-accent hover:bg-accent-hover text-on-accent font-medium rounded-lg shadow-sm transition-colors justify-center"
+              >
+                <Plus className="w-4 h-4" />
+                New Deck
+              </button>
+            </div>
           )}
         </div>
 

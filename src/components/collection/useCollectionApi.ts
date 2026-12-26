@@ -3,12 +3,13 @@
 import { useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import type { User } from "firebase/auth";
-import { collection, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query, setDoc } from "firebase/firestore";
+import { Bytes, collection, deleteDoc, doc, getDoc, getDocs, limit, orderBy, query, setDoc } from "firebase/firestore";
 import { useAuth } from "@/components/AuthProvider";
 import { isAdminUser } from "@/lib/admin";
 import { db } from "@/lib/firebase";
 import type { KingdomRows, StoreRates } from "@/lib/storePrices";
 import type { PastTrade } from "@/lib/trade";
+import type { GridDoc, IndexDoc } from "@/lib/priceHistory";
 import { CollectionError, type CollectionBinder } from "@/lib/collection";
 import type { CollectionApi, CollectionChange } from "./useCollection";
 
@@ -31,6 +32,15 @@ export function collectionApi(user: User): CollectionApi {
     rates: {
       load: async () => ((await getDoc(doc(db!, "users", user.uid, "settings", "store"))).data() as StoreRates | undefined) ?? null,
       save: r => setDoc(doc(db!, "users", user.uid, "settings", "store"), r),
+    },
+    history: {
+      load: async () => {
+        const docs = new Map((await getDocs(collection(db!, "users", user.uid, "prices"))).docs.map(d => [d.id, Object.fromEntries(Object.entries(d.data()).map(([k, v]) => [k, v instanceof Bytes ? v.toUint8Array() : v]))]));
+        const index = docs.get("index") as unknown as IndexDoc | undefined, days = docs.get("days") as unknown as GridDoc | undefined;
+        docs.delete("index"); docs.delete("days");
+        return index && days ? { index, grids: [...docs.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, d]) => d as unknown as GridDoc).concat(days) } : null;
+      },
+      start: async () => { await call({}, "/api/prices/record"); },
     },
     trades: {
       load: async () => (await getDocs(query(collection(db!, "users", user.uid, "trades"), orderBy("at", "desc"), limit(100)))).docs.map(d => ({ ...d.data(), id: d.id }) as PastTrade),

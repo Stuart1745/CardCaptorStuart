@@ -69,6 +69,9 @@ events/{id}                   — play nights: details, Companion code and signu
 users/{uid}/receiptQueue/{id} — receipt inbox items (status: Draft/Approved/Rejected)
 users/{uid}/cards/{id}        — items approved in the receipt inbox (unused by the collection)
 users/{uid}/collection/{id}   — one document per binder or deck; cards as a JSON string (see Card collection)
+users/{uid}/prices/{id}       — past prices of the owner's cards, packed (see Value over time)
+users/{uid}/games/{id}        — the game log (see Game log)
+priceOwners/{uid}             — whose prices are recorded each day (closed to browsers)
 ```
 
 **Security rules** live in `firestore.rules` (deploy: `npx firebase-tools deploy --only firestore:rules --project cardcaptorstuart`):
@@ -124,6 +127,25 @@ Play nights friends sign up for: `/events` (the list) and `/events/{id}` (one ev
 - **Other prices** (`src/lib/storePrices.ts`): what Card Kingdom sells for and pays, and what a local store pays in cash or credit. Card Kingdom's list is one 70 MB file, so the server reads it in pieces and keeps the numbers for 12 hours (`src/lib/server/cardKingdom.ts`, `/api/card-kingdom`, owner only). The store's offers are worked out from the rates the owner fills in (`StoreRatesDialog.tsx`, saved at `users/{uid}/settings/store`). Its buylist site refuses automated lookups: never script it.
 - Test: `npm run build && npm run test:collection`.
 
+### Value over time
+
+`/collection/value` (`ValueView.tsx`, `ValueChart.tsx`): what the collection or one binder was worth, what was paid, and which cards moved. The sums are in `src/lib/priceHistory.ts`, which also says how prices are stored.
+
+- **Each day** `.github/workflows/prices.yml` posts to `/api/prices/record`, and the site adds Scryfall's prices for every printing owned or wanted, plus what the collection was worth that day. It needs no key: it does the day once and says only whether it did. Every day is kept for five weeks, one day a week after that.
+- **The past** came from tcgcsv.com's archive with `python scripts/backfill-prices.py` (weekly from 2024-02-08). Run it again after adding many older cards, to give them a past too: it only downloads days it doesn't have in `~/ccs-prices`, and leaves days the site recorded alone. The archive slows down fast callers, so the first run takes about an hour.
+- **As I added cards** counts each card from its added date. From the first day the site recorded, it uses that day's real total, so cards sold or traded since are in it. **Prices only** counts cards that already had a price at the start of the range: first prices are often from before release and far too high.
+
+---
+
+## Game log
+
+`/decks/games`, owner only (`src/components/games/`, sums in `src/lib/games.ts`): who played, which deck, who won. Kept in `users/{uid}/games`, never in the public `decks`, because it holds friends' names; the usage log doesn't note what is tapped there.
+
+- "Log a game" on a deck or an event opens the form with that deck or the people who signed up (`?deck=`, `?event=`; names never go in the address).
+- A deck is matched by its ID, or by name if it was typed before it was added to the site. A game counts for a pod when two or more site decks were played and all of them are in it.
+- "Even share" is the win rate if everyone were as likely to win, from the number of players in each game.
+- Test: in `test:collection`.
+
 ---
 
 ## Card scanner
@@ -134,7 +156,7 @@ Play nights friends sign up for: `/events` (the list) and `/events/{id}` (one ev
 - **Set limit** and **finish** (Auto, Normal, Foil only) shrink what is compared. A printing that comes in one finish needs no guess.
 - **Made for a card slinger:** one bright note means the card is done and the next can go down (`sounds.ts`), two quick notes mean the same card twice in a row, a low note means a card can't be read. `landing.ts` notices a copy landing on itself and counts it, and the review asks about it. +1 on the camera adds a copy by hand.
 - **Foil guess** (`foil.ts`): how much colors move as the card tilts. `FOIL_LINE` is a first guess until it is set from real scans. The usage report works out the best line from real scans.
-- **Pictures kept:** one photo per scanned card or stuck moment (480×800 JPEG, laid out like the on-screen guide so it can be scanned again, about 45 KB) and its small thumbnails, in `users/{uid}/scanPictures`. They share a key with the events in the usage log. Delete them once the scanner is tuned.
+- **Pictures kept:** one photo per scanned card or stuck moment, only when a card is in view and cropped to it (`cardShape` in `matcher.ts`: never the room) (480×800 JPEG, laid out like the on-screen guide so it can be scanned again, about 45 KB) and its small thumbnails, in `users/{uid}/scanPictures`. They share a key with the events in the usage log. Delete them once the scanner is tuned.
 - **Index:** `public/scan` (about 11 MB, downloaded once per phone). New sets are automatic: every day `.github/workflows/scanner-index.yml` runs `scripts/scan-index/update.py`, which adds new printings to a small extra file, and phones fetch it the next time the scanner opens. `build.py` and `corners.py` remake all of it, and are only needed if `raw`/`features` change; those two must match.
 - **Set filter** (`src/lib/scan/sets.ts`, `SetFilter.tsx`): sets in tabs, by Scryfall's kind of set and Standard legality. Picking a release takes everything its boosters hold: `boxes` in `index.json`, from `also` in `data/pack-contents/` (MTGJSON; without it, the bonus sheet and the Special Guests of the same day). The daily job keeps it up to date (`set_info` in `scripts/scan-index/common.py`).
 - Test: `npm run test:scan` (downloads about 100 card pictures from Scryfall).

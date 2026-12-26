@@ -18,7 +18,7 @@ export function UsageLog() {
 }
 
 /** Pages that show friends' names, sign-up links or app keys: what is tapped there isn't named */
-const quiet = (path: string) => /^\/(events|connect|oauth|auth|login)(\/|$)/.test(path);
+const quiet = (path: string) => /^\/(events|connect|oauth|auth|login|decks\/games)(\/|$)/.test(path);
 const pageName = (path: string) => path.replace(/^\/(events|auth|oauth)\/.+/, "/$1/…");
 const short = (s: string | null | undefined) => s?.replace(/\s+/g, " ").trim().slice(0, 60) || undefined;
 const vital = (m: { name: string; value: number; rating: string }) => track("vital", { name: m.name, value: Math.round(m.value * 1000) / 1000, rating: m.rating });

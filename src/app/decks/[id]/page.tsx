@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { deleteDoc, doc, getDoc, updateDoc } from "firebase/firestore";
 import { QRCodeSVG } from "qrcode.react";
-import { ArrowLeft, Edit3, ExternalLink, Layers, Loader2, Share2, Star, Trash2, Users, X } from "lucide-react";
+import { ArrowLeft, Edit3, ExternalLink, Layers, Loader2, Share2, Star, Swords, Trash2, Users, X } from "lucide-react";
 import { DeckEditor } from "@/components/DeckEditor";
 import { useAuth } from "@/components/AuthProvider";
 import { db } from "@/lib/firebase";
@@ -18,6 +18,8 @@ import { DeckCopies } from "@/components/collection/DeckCopies";
 import { collectionApi } from "@/components/collection/useCollectionApi";
 import { ContentWarnings } from "@/components/ContentWarnings";
 import { RichText, linkCls } from "@/components/RichText";
+import { useGames } from "@/components/games/useGames";
+import { byDeck, percent } from "@/lib/games";
 import { deckValues, formatPrice, valueKey, type DeckValue } from "@/lib/cardPrices";
 
 /** Scryfall's bigger scan for the hover preview ("normal" is 488px wide, "large" 672px). */
@@ -39,6 +41,8 @@ export default function DeckDetailsPage() {
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
   const [copiesOpen, setCopiesOpen] = useState(false);
+  /** The owner's game log; null for everyone else */
+  const games = useGames();
   const myCollection = useMemo(() => (user && isAdmin ? collectionApi(user) : null), [user, isAdmin]);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -192,6 +196,8 @@ export default function DeckDetailsPage() {
 
   const value = user ? priced : null; // signing out hides prices straight away
   const priceOf = (card: DeckCardEntry) => (value ? value.each.get(valueKey(card)) ?? null : null);
+  const record = games && byDeck(games, [deck]).find(t => t.deckId === deck.id);
+
   // Most valuable cards in the deck (commander and main), for the At a glance panel
   const topCards = value ? (deck.cards ?? []).filter(c => c.board !== "sideboard" && priceOf(c) != null)
     .sort((a, b) => priceOf(b)! - priceOf(a)!).slice(0, 5) : [];
@@ -261,6 +267,10 @@ export default function DeckDetailsPage() {
             </button>
             {isAdmin && (
               <>
+                <Link href={`/decks/games?deck=${encodeURIComponent(deck.id)}`}
+                  className="flex items-center gap-2 px-3 py-1.5 text-sm bg-paper-100 dark:bg-paper-800 text-paper-700 dark:text-paper-300 rounded-lg hover:bg-paper-200 dark:hover:bg-paper-700 font-medium">
+                  <Swords className="w-4 h-4" /> Log a game
+                </Link>
                 {!!deck.cards?.length && <button type="button" onClick={() => setCopiesOpen(true)}
                   className="flex items-center gap-2 px-3 py-1.5 text-sm bg-paper-100 dark:bg-paper-800 text-paper-700 dark:text-paper-300 rounded-lg hover:bg-paper-200 dark:hover:bg-paper-700 font-medium">
                   <Layers className="w-4 h-4" /> My copies
@@ -325,6 +335,7 @@ export default function DeckDetailsPage() {
                 <p className="text-sm sm:text-base text-paper-500 dark:text-paper-400 mt-2">
                   {deck.format}{total > 0 ? ` · ${total} cards` : ""}{deck.commander ? ` · ${deck.commander}` : ""}
                 </p>
+                {record && <p className="text-sm mt-1 text-paper-700 dark:text-paper-200"><Link href="/decks/games" className="underline underline-offset-2 tabular-nums">Won {record.wins} of {record.games} {record.games === 1 ? "game" : "games"}</Link>{record.games >= 5 && ` (${percent(record.wins, record.games)})`}</p>}
                 {(bracket || deck.precon || (deck.pods && deck.pods.length > 0)) && (
                   <div className="flex flex-wrap items-center gap-1.5 mt-2">
                     {deck.precon && (

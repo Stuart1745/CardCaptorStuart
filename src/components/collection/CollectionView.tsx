@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Papa from "papaparse";
-import { ArrowLeft, ArrowLeftRight, Copy, Download, FolderInput, FolderPlus, Layers, Loader2, Pencil, Plus, ScanLine, Search, SlidersHorizontal, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, ChartLine, Copy, Download, FolderInput, FolderPlus, Layers, Loader2, Pencil, Plus, ScanLine, Search, SlidersHorizontal, Trash2, Upload } from "lucide-react";
 import { CONDITIONS, CONDITION_LABEL, LANGUAGES, countOf, isList, newBinderId, paidOf, rowKey, toLines, toManaBoxRows, type CardPick, type CollectionBinder, type CollectionCard } from "@/lib/collection";
 import { CARD_TYPES, formatPrice, knownPrintings, pricePrintings, scryfallGet, type PriceRows } from "@/lib/cardPrices";
 import type { PriceKind } from "@/lib/storePrices";
@@ -12,7 +12,7 @@ import { dangerBtn, inputCls, labelCls, neutralBtn, primaryBtn, quietBtn } from 
 import { FloatingPreview } from "../FloatingPreview";
 import { ManaBoxImporter } from "../ManaBoxImporter";
 import { AddCardDialog, CardDialog } from "./CardDialogs";
-import { BinderOptions, BinderPicker, BulkDialog, Dialog, MARKS, Problem, aboutCopy, cardImage, plural, whole } from "./ui";
+import { BinderOptions, BinderPicker, BulkDialog, Dialog, MARKS, Problem, aboutCopy, cardImage, downCls, plural, signed, upCls, whole } from "./ui";
 import { PasteList } from "./PasteList";
 import { StoreNotice } from "./StoreNotice";
 import { StoreRatesDialog } from "./StoreRatesDialog";
@@ -31,8 +31,6 @@ const NO_FILTERS = { finish: "", color: "", type: "", rarity: "", set: "", condi
 
 const PAGE = 60;
 const selectCls = "py-2 px-3 rounded-lg border border-paper-200 dark:border-paper-700 bg-white dark:bg-paper-900 text-paper-900 dark:text-paper-100 max-w-full";
-const upCls = "text-emerald-700 dark:text-emerald-400", downCls = "text-rose-700 dark:text-rose-400";
-const signed = (n: number, show = whole) => `${n >= 0 ? "+" : "−"}${show(Math.abs(n))}`;
 
 export function CollectionView({ api }: { api: CollectionApi | null }) {
   const store = useCollection(api);
@@ -203,6 +201,7 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
           <button type="button" onClick={() => show("add")} className={neutralBtn}><Plus className="w-4 h-4" aria-hidden /> Add card</button>
           {current ? (
             <>
+              {!isList(current) && <Link href={`${path}/value?binder=${encodeURIComponent(current.id)}`} className={neutralBtn}><ChartLine className="w-4 h-4" aria-hidden /> Value</Link>}
               <button type="button" onClick={() => show("rename")} className={neutralBtn}><Pencil className="w-4 h-4" aria-hidden /> Rename</button>
               <button type="button" onClick={() => exportCsv([current], current.binder)} className={neutralBtn}><Download className="w-4 h-4" aria-hidden /> Export</button>
               <button type="button" onClick={() => show("delete")} className={dangerBtn}><Trash2 className="w-4 h-4" aria-hidden /> Delete</button>
@@ -213,6 +212,7 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
               <button type="button" onClick={() => show("import")} className={neutralBtn}><Upload className="w-4 h-4" aria-hidden /> Import</button>
               {!empty && <>
                 <button type="button" onClick={() => exportCsv(binders, "collection")} className={neutralBtn}><Download className="w-4 h-4" aria-hidden /> Export</button>
+                <Link href={`${path}/value`} className={neutralBtn}><ChartLine className="w-4 h-4" aria-hidden /> Value</Link>
                 <Link href={`${path}/sets`} className={neutralBtn}><Layers className="w-4 h-4" aria-hidden /> Sets</Link>
                 <Link href={`${path}/trade`} className={neutralBtn}><ArrowLeftRight className="w-4 h-4" aria-hidden /> Trade</Link>
               </>}

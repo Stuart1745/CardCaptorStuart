@@ -55,6 +55,7 @@ function encode(v: unknown): Value {
   if (typeof v === "boolean") return { booleanValue: v };
   if (typeof v === "number") return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
   if (v instanceof Date) return { timestampValue: v.toISOString() };
+  if (v instanceof Uint8Array) return { bytesValue: Buffer.from(v).toString("base64") };
   if (Array.isArray(v)) return { arrayValue: { values: v.filter(x => x !== undefined).map(encode) } };
   return { mapValue: { fields: encodeFields(v as Record<string, unknown>) } };
 }
@@ -67,6 +68,7 @@ function decode(v: Value): unknown {
   if ("doubleValue" in v) return v.doubleValue;
   if ("booleanValue" in v) return v.booleanValue;
   if ("timestampValue" in v) return v.timestampValue;
+  if ("bytesValue" in v) return new Uint8Array(Buffer.from(v.bytesValue as string, "base64"));
   if ("arrayValue" in v) return ((v.arrayValue as { values?: Value[] }).values ?? []).map(decode);
   if ("mapValue" in v) return decodeFields((v.mapValue as { fields?: Record<string, Value> }).fields);
   return null;

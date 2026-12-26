@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { X } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { EventForm } from "@/components/EventForm";
 import { dangerBtn, inputCls, labelCls, neutralBtn, primaryBtn, quietBtn } from "@/components/formStyles";
-import { COMPANION_MAX, companionUrl, dollars, eventDay, eventTime, type EventView, type Payment } from "@/lib/events";
+import { COMPANION_MAX, companionUrl, dollars, eventDay, eventTime, hasStarted, type EventView, type Payment } from "@/lib/events";
 import type { Run } from "./EventPage";
 import { sheet } from "./styles";
 
@@ -77,6 +78,7 @@ export function HostPanel({ event, run, busy, onEdited }: { event: EventView; ru
       <section className="mt-8" aria-labelledby="people">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 mb-3">
           <h2 id="people" className={heading}>Who&apos;s coming</h2>
+          {going.length > 1 && hasStarted(event) && <Link href={`/decks/games?event=${event.id}`} className={neutralBtn}>Log a game with them</Link>}
           {event.price > 0 && paying > 0 && <p className={`${text} tabular-nums`}>{paid} of {paying} paid, {dollars(paid * event.price)} so far</p>}
         </div>
         <div className={`${sheet} !p-0 overflow-hidden`}>

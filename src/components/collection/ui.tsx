@@ -8,6 +8,9 @@ import { inputCls, labelCls, neutralBtn, primaryBtn } from "../formStyles";
 export type Finish = "foil" | "etched" | undefined;
 export const cardImage = (id: string, size: "small" | "normal" | "large") => `https://cards.scryfall.io/${size}/front/${id[0]}/${id[1]}/${id}.jpg`;
 export const whole = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
+export const upCls = "text-emerald-700 dark:text-emerald-400", downCls = "text-rose-700 dark:text-rose-400";
+/** With its sign: +$12 or −$12 */
+export const signed = (n: number, show = whole) => `${n >= 0 ? "+" : "−"}${show(Math.abs(n))}`;
 export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 /** Today in the browser's own time zone, YYYY-MM-DD */
 export const todayDate = () => new Date().toLocaleDateString("en-CA");

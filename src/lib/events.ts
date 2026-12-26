@@ -87,3 +87,5 @@ export function spotsLine(e: Pick<EventView, "capacity" | "going" | "waiting">):
   if (left > 0) return `${e.going} going, ${left} ${left === 1 ? "spot" : "spots"} left`;
   return `Full at ${e.capacity}${e.waiting ? `, ${e.waiting} waiting` : ""}`;
 }
+
+export const hasStarted = (e: { startsAt: string }) => Date.now() > Date.parse(e.startsAt);
