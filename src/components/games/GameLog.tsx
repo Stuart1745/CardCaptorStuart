@@ -3,10 +3,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowLeft, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, HeartPulse, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import type { Deck } from "@/lib/decks";
 import { byDeck, byPlayer, deckName, newestFirst, percent, podsOf, type Game, type GamePlayer, type Tally } from "@/lib/games";
 import type { EventView } from "@/lib/events";
+import { FINISHED, type toGame } from "@/lib/life";
 import { useEventsApi } from "../useEventsApi";
 import { dangerBtn, neutralBtn, primaryBtn, quietBtn } from "../formStyles";
 import { Problem, plural } from "../collection/ui";
@@ -19,10 +20,10 @@ const PAGE = 30, soft = "text-paper-600 dark:text-paper-300";
 /** Every game played: who wins, with what, and in which pod. */
 export function GameLog({ api }: { api: GamesApi }) {
   const [games, setGames] = useState<Game[] | null>(null), [decks, setDecks] = useState<Deck[]>([]), [error, setError] = useState<string | null>(null);
-  const [form, setForm] = useState<{ was?: Game; start: GamePlayer[] } | null>(null);
+  const [form, setForm] = useState<{ was?: Game; filled?: ReturnType<typeof toGame>; start: GamePlayer[] } | null>(null);
   const [pod, setPod] = useState<string | null>(null), [shown, setShown] = useState(PAGE);
   const [removed, setRemoved] = useState<Game | null>(null), [problem, setProblem] = useState<string | null>(null);
-  const params = useSearchParams(), forDeck = params.get("deck"), forEvent = params.get("event");
+  const params = useSearchParams(), forDeck = params.get("deck"), forEvent = params.get("event"), fromLife = params.get("from") === "life";
   const { call, isHost } = useEventsApi();
 
   const load = useCallback(async () => {
@@ -42,7 +43,13 @@ export function GameLog({ api }: { api: GamesApi }) {
         const e = await call<{ event: EventView }>(`/${encodeURIComponent(forEvent)}`).then(r => r.event).catch(() => null);
         if (!gone) setForm({ start: (e?.people ?? []).filter(p => !p.waiting).slice(0, 8).map(p => ({ name: p.name, deck: "" })) });
       }
-      if (deck || forEvent) window.history.replaceState(null, "", window.location.pathname);
+      else if (fromLife) {
+        // Played on the life counter just now. It waits there until it is saved here.
+        let filled: ReturnType<typeof toGame> | null = null;
+        try { filled = JSON.parse(localStorage.getItem(FINISHED) ?? "null"); } catch { /* nothing to fill in */ }
+        if (filled) setForm({ filled, start: filled.players });
+      }
+      if (deck || forEvent || fromLife) window.history.replaceState(null, "", window.location.pathname);
     })();
     return () => { gone = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the address is only read once, on the way in
@@ -52,7 +59,7 @@ export function GameLog({ api }: { api: GamesApi }) {
   const list = useMemo(() => (games ?? []).filter(g => !pod || podsOf(g, decks).includes(pod)), [games, decks, pod]);
   const names = useMemo(() => byPlayer(games ?? []).map(p => p.label), [games]);
 
-  const save = async (g: Game) => { await api.save(g); setGames(l => newestFirst([...(l ?? []).filter(x => x.id !== g.id), g])); setForm(null); setRemoved(null); };
+  const save = async (g: Game) => { await api.save(g); if (form?.filled) try { localStorage.removeItem(FINISHED); } catch { /* private mode */ } setGames(l => newestFirst([...(l ?? []).filter(x => x.id !== g.id), g])); setForm(null); setRemoved(null); };
   const remove = async (g: Game) => {
     setProblem(null);
     try { await api.remove(g.id); setGames(l => (l ?? []).filter(x => x.id !== g.id)); setRemoved(g); } catch { setProblem("That game couldn't be deleted. Try again."); }
@@ -90,7 +97,7 @@ export function GameLog({ api }: { api: GamesApi }) {
       <Link href="/decks" className={`${quietBtn} -ml-3`}><ArrowLeft className="w-4 h-4" aria-hidden /> Decks</Link>
       <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
         <h1 className="text-3xl font-brand font-bold"><span className="washi">Game log</span></h1>
-        {games && <button type="button" onClick={() => setForm({ start: [] })} className={primaryBtn}><Plus className="w-4 h-4" aria-hidden /> Log a game</button>}
+        {games && <div className="flex flex-wrap gap-2"><Link href="/life" className={neutralBtn}><HeartPulse className="w-4 h-4" aria-hidden /> Life counter</Link><button type="button" onClick={() => setForm({ start: [] })} className={primaryBtn}><Plus className="w-4 h-4" aria-hidden /> Log a game</button></div>}
       </div>
       {error && <div className="space-y-3"><Problem>{error}</Problem><button type="button" onClick={() => void load()} className={neutralBtn}>Try again</button></div>}
       {!games && !error && <p role="status" className={`flex items-center gap-2 ${soft}`}><Loader2 className="w-4 h-4 animate-spin" aria-hidden /> Loading games…</p>}
@@ -128,7 +135,7 @@ export function GameLog({ api }: { api: GamesApi }) {
           </section>
         </>
       )}
-      {form && <GameForm key={form.was?.id ?? "new"} was={form.was} start={form.start} last={games?.[0]?.players} names={names} decks={decks} onSave={save} onClose={() => setForm(null)} />}
+      {form && <GameForm key={form.was?.id ?? "new"} was={form.was} filled={form.filled} start={form.start} last={games?.[0]?.players} names={names} decks={decks} onSave={save} onClose={() => setForm(null)} />}
     </>
   );
 }

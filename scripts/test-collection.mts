@@ -67,6 +67,34 @@ try {
     ok("low and high prices need a set code", bad.status === 400);
   }
 
+  // --- The life counter ---
+  {
+    const L = await import("../src/lib/life");
+    const g = L.newLife(["Ann", "Bo", "Cy", "Di"].map((name, i) => ({ name, deck: i ? "" : "Elves", deckId: i ? undefined : "elves-1", two: i === 1 })), 40, true, "2026-12-26T18:00:00.000Z");
+    let l = L.addHit(L.addHit(L.addLife(g, 0, -3), 0, 1, 0, 1), 0, 1, 1, 20);
+    ok("commander damage comes off the total, each commander apart", l.seats[0].life === 16 && L.outBecause(l.seats[0]) === null && g.seats[0].life === 40);
+    ok("21 from one of them is lethal", L.outBecause(L.addHit(l, 0, 1, 1, 1).seats[0]) === "21 commander damage");
+    ok("taking it off gives the life back, and not more than was there", L.addHit(L.addHit(l, 0, 1, 0, -1), 0, 1, 0, -1).seats[0].life === 17);
+    ok("10 poison, or no life", L.outBecause(L.addCounter(g, 2, "poison", 10).seats[2]) === "10 poison" && L.outBecause(L.addLife(g, 2, -41).seats[2]) === "-1 life" && L.addCounter(g, 2, "tax", -1).seats[2].counters.tax === 0);
+    const dead = L.addLife(g, 1, -40), angel = L.say(dead, 1);
+    ok("someone can be kept in, taken out, and put back", L.outBecause(angel.seats[1]) === null && L.outBecause(L.say(angel, 1).seats[1]) === "0 life" && L.say(angel, 1).seats[1].say === undefined && L.outBecause(L.say(g, 1).seats[1]) !== null && L.outBecause(L.say(L.say(g, 1), 1).seats[1]) === null);
+    l = L.goFirst(g, 2);
+    const turns = (x: typeof l, n: number) => Array.from({ length: n }, () => { x = L.passTurn(x); return `${x.turn}r${x.round}`; }).join();
+    ok("turns go around, and a round ends where it began", turns(l, 5) === "3r1,0r1,1r1,2r2,3r2", turns(l, 5));
+    ok("skipping anyone who is out, the first player too", turns(L.addLife(L.addLife(l, 0, -40), 2, -40), 3) === "3r1,1r1,3r2", turns(L.addLife(L.addLife(l, 0, -40), 2, -40), 3));
+    ok("nobody's turn until someone goes first", L.passTurn(g) === g);
+    ok("a marker is with one player, or none", L.hold(L.hold(g, "monarch", 1), "monarch", 2).holds.monarch === 2 && L.hold(L.hold(g, "monarch", 1), "monarch", 1).holds.monarch === undefined);
+    const two = L.addLife(L.addLife(g, 0, -40), 1, -40);
+    ok("the last one in wins", L.lastOne(two) === null && L.lastOne(L.say(two, 2)) === 3);
+    const log = L.toGame(L.passTurn(l), 3, new Date("2026-12-26T19:05:00Z"), "2026-12-26"), { problemWith, tidy } = await import("../src/lib/games");
+    ok("it fills in the game log", problemWith(tidy(log)) === null && log.minutes === 65 && log.turns === 1 && log.first === 2 && JSON.stringify(log.players[0]) === '{"name":"Ann","deck":"Elves","deckId":"elves-1"}', JSON.stringify(log));
+    ok("a clock left running isn't believed, nor turns nobody counted", L.toGame(g, null, new Date("2026-12-28T00:00:00Z"), "2026-12-28").minutes === undefined && L.toGame(g, null, new Date(), "x").turns === undefined);
+    for (const n of [2, 3, 4, 5, 6]) for (const sides of [true, false]) {
+      const p = L.places(n, sides), cells = p.flatMap(c => (c.wide ? [`1/${c.row}`, `2/${c.row}`] : [`${c.col}/${c.row}`]));
+      ok(`${n} players fill the screen${sides ? ", by the sides" : ""}`, p.length === n && new Set(cells).size === cells.length && cells.length === 2 * Math.max(...p.map(c => c.row)));
+    }
+  }
+
   // --- The shared trade binder ---
   {
     const { findWanted, forTrade, packWanted, readWanted, tradeKey } = await import("../src/lib/tradeBinder");

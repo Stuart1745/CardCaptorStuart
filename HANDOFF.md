@@ -197,6 +197,10 @@ On every deck page, for everyone who opens it, and in the MCP tool `check_deck` 
 
 ---
 
+## Life counter
+
+`/life`, for anyone, up to six players on one phone (`src/lib/life.ts`, `src/components/life/`). It covers the whole screen, keeps it on, and lives in this browser's `localStorage` (`ccs-life`), so a reload loses nothing. `places()` says where each player's panel is and which way it faces; panels are sized with container units so they can be turned. Commander damage comes off the life total too. For the owner, ending a game leaves it in `ccs-life-finished` and opens `/decks/games?from=life`, where the usual form is filled in and saved by hand. `/life` is one of the pages where the usage log doesn't name what is tapped, because the buttons carry players' names.
+
 ## Game log
 
 `/decks/games`, owner only (`src/components/games/`, sums in `src/lib/games.ts`): who played, which deck, who won. Kept in `users/{uid}/games`, never in the public `decks`, because it holds friends' names; the usage log doesn't note what is tapped there.

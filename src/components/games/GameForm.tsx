@@ -16,20 +16,20 @@ const MOST = 8;
  * Log a game, or change one. `start` fills in the table: the same players again, a deck, or who signed
  * up for an event.
  */
-export function GameForm({ was, start, last, names, decks, onSave, onClose }: {
-  was?: Game; start: GamePlayer[]; /** The last table, to use again */ last?: GamePlayer[]; names: string[]; decks: Deck[];
+export function GameForm({ was, filled, start, last, names, decks, onSave, onClose }: {
+  was?: Game; /** The rest of a new game, from the life counter */ filled?: Partial<Pick<Game, "on" | "winner" | "first" | "turns" | "minutes">>; start: GamePlayer[]; /** The last table, to use again */ last?: GamePlayer[]; names: string[]; decks: Deck[];
   onSave: (g: Game) => Promise<void>; onClose: () => void;
 }) {
   const id = useId();
   const [rows, setRows] = useState<Row[]>(() => {
     const from: Row[] = (was?.players ?? start).map(p => ({ ...p, typed: !p.deckId && !!p.deck }));
-    return was ? from : [...from, ...Array.from({ length: Math.max(0, 4 - from.length) }, () => ({ ...EMPTY }))];
+    return was || filled ? from : [...from, ...Array.from({ length: Math.max(0, 4 - from.length) }, () => ({ ...EMPTY }))];
   });
   /** -1 until someone is picked */
-  const [winner, setWinner] = useState<number | null>(was ? was.winner : -1);
-  const [first, setFirst] = useState<number | undefined>(was?.first);
-  const [on, setOn] = useState(was?.on ?? todayDate());
-  const [turns, setTurns] = useState(was?.turns ? String(was.turns) : ""), [minutes, setMinutes] = useState(was?.minutes ? String(was.minutes) : ""), [notes, setNotes] = useState(was?.notes ?? "");
+  const [winner, setWinner] = useState<number | null>(was ? was.winner : filled?.winner === undefined ? -1 : filled.winner);
+  const [first, setFirst] = useState<number | undefined>((was ?? filled)?.first);
+  const [on, setOn] = useState((was ?? filled)?.on ?? todayDate());
+  const [turns, setTurns] = useState(String((was ?? filled)?.turns ?? "")), [minutes, setMinutes] = useState(String((was ?? filled)?.minutes ?? "")), [notes, setNotes] = useState(was?.notes ?? "");
   const [error, setError] = useState<string | null>(null), [saving, setSaving] = useState(false);
 
   const set = (i: number, v: Partial<Row>) => setRows(l => l.map((r, k) => (k === i ? { ...r, ...v } : r)));
