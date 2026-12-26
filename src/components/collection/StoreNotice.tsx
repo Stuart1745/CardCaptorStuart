@@ -1,8 +1,20 @@
 "use client";
 
 import React from "react";
-import { Loader2, X } from "lucide-react";
+import { CloudOff, Loader2, X } from "lucide-react";
 import type { CollectionStore } from "./useCollection";
+import { plural } from "./ui";
+
+/** Said while the site can't be reached: how old this is, and what is still to be saved */
+export function OfflineNote({ store: { asOf, waiting } }: { store: Pick<CollectionStore, "asOf" | "waiting"> }) {
+  if (!asOf && !waiting) return null;
+  return (
+    <p role="status" className="mb-5 flex items-start gap-3 px-4 py-3 rounded-xl bg-paper-100 dark:bg-paper-800 text-sm">
+      <CloudOff className="w-5 h-5 shrink-0" aria-hidden />
+      <span>No connection to the site.{asOf && ` This is your collection as of ${new Date(asOf).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}.`} {waiting ? `${plural(waiting, "change is", "changes are")} on this device and will be saved when you're back online.` : "You can still make changes; they're saved when you're back online."}</span>
+    </p>
+  );
+}
 
 /** What just happened to the collection, with a way to take it back */
 export function StoreNotice({ store: { notice, setNotice, saving, change }, onUndo }: { store: CollectionStore; onUndo?: () => void }) {

@@ -15,7 +15,7 @@ import { AppChanges } from "./AppChanges";
 import { AddCardDialog, CardDialog } from "./CardDialogs";
 import { BinderOptions, BinderPicker, BulkDialog, Dialog, MARKS, Problem, aboutCopy, cardImage, downCls, plural, signed, upCls, whole } from "./ui";
 import { PasteList } from "./PasteList";
-import { StoreNotice } from "./StoreNotice";
+import { OfflineNote, StoreNotice } from "./StoreNotice";
 import { StoreRatesDialog } from "./StoreRatesDialog";
 import { useStorePrices } from "./useStorePrices";
 import { useCollection, type CollectionApi } from "./useCollection";
@@ -192,6 +192,7 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
 
   return (
     <>
+      <OfflineNote store={store} />
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 mb-5">
         <div className="min-w-0">
           {open && <button type="button" onClick={() => go(null)} className={`${quietBtn} -ml-3`}><ArrowLeft className="w-4 h-4" aria-hidden /> All binders</button>}

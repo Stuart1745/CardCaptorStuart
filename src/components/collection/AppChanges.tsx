@@ -11,7 +11,7 @@ export interface AppChangesApi { load(): Promise<AppChange[]>; undo(id: string):
 const when = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
 /** What connected AI apps did to the collection, each with a way to take it back. Nothing until one has. */
-export function AppChanges({ api, onUndone }: { api: AppChangesApi; onUndone: () => Promise<void> }) {
+export function AppChanges({ api, onUndone }: { api: AppChangesApi; onUndone: () => Promise<unknown> }) {
   const [list, setList] = useState<AppChange[]>([]), [open, setOpen] = useState(false), [busy, setBusy] = useState<string | null>(null), [error, setError] = useState<string | null>(null);
   const load = useCallback(() => api.load().then(setList, () => { /* the collection works without it */ }), [api]);
   useEffect(() => { void load(); }, [load]);

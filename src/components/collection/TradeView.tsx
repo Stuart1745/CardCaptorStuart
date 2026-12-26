@@ -15,7 +15,7 @@ import { findWanted, readWanted, type TradeShare } from "@/lib/tradeBinder";
 import { ExtraDialog } from "./ExtraDialog";
 import { PrintingPicker } from "./PrintingPicker";
 import { ShareTrades } from "./ShareTrades";
-import { StoreNotice } from "./StoreNotice";
+import { OfflineNote, StoreNotice } from "./StoreNotice";
 import { BinderOptions, Dialog, Problem, aboutCopy, cardImage, plural, todayDate } from "./ui";
 import { useStorePrices } from "./useStorePrices";
 import { useCollection, type CollectionApi } from "./useCollection";
@@ -89,7 +89,7 @@ export function TradeView({ api }: { api: CollectionApi | null }) {
 
   const forget = (id: string) => { setPast(l => l.filter(t => t.id !== id)); void api?.trades?.remove(id).catch(() => {}); };
   const putBack = () => { const l = last.current; last.current = null; if (l) { forget(l.id); update(l.trade); } };
-  const refused = !!store.notice?.bad;
+  const refused = !!store.notice?.bad && !store.notice.late;
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- answers what the server said
     if (refused) putBack();
@@ -161,6 +161,7 @@ export function TradeView({ api }: { api: CollectionApi | null }) {
   return (
     <>
       <Link href="/collection" className={`${quietBtn} -ml-3`}><ArrowLeft className="w-4 h-4" aria-hidden /> Collection</Link>
+      <OfflineNote store={store} />
       <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
         <h1 className="text-3xl font-brand font-bold"><span className="washi">Trade</span></h1>
         {api?.share && share !== undefined && <ShareTrades api={api.share} binders={binders} share={share} onChange={setShare} />}

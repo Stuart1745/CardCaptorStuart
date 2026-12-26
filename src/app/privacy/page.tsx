@@ -17,7 +17,8 @@ export default function PrivacyPage() {
       <h2>What you can do without signing in</h2>
       <p>
         You can browse play boxes, draft archetypes, statistics and shared decks without an account. The site does not
-        set advertising or analytics cookies and does not track you across other sites.
+        set advertising or analytics cookies and does not track you across other sites. The life counter keeps its game, and the
+        files it needs to work without a connection, on your own device.
       </p>
 
       <h2>Signing in with Google</h2>

@@ -4,6 +4,7 @@ import React from "react";
 import { signInWithPopup, GoogleAuthProvider, signOut } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { useAuth } from "./AuthProvider";
+import { countWaiting, forgetOffline } from "@/lib/offline";
 import { LogIn, LogOut } from "lucide-react";
 
 /** Sign in or out. In the nav the label gives way to the icon when space is short; `labeled` keeps it. */
@@ -28,7 +29,10 @@ export function LoginButton({ labeled = false }: { labeled?: boolean }) {
 
   const handleSignOut = async () => {
     try {
+      const waiting = await countWaiting();
+      if (waiting && !confirm(`${waiting === 1 ? "One change to your collection hasn't" : `${waiting} changes to your collection haven't`} been saved yet. Sign out and lose ${waiting === 1 ? "it" : "them"}?`)) return;
       await signOut(auth!);
+      await forgetOffline();
     } catch (error) {
       console.error("Error signing out:", error);
     }

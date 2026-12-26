@@ -74,7 +74,7 @@ export function BoxResults({ api, cards, box, about, openings, priceNow, pricing
     setLeft(openings.filter(o => o.id !== l.opening.id), l.opening.took);
     void api.remove(l.opening, l.opening.took).catch(() => setError("The results couldn't be taken back. Reload the page and check them."));
   };
-  const refused = !!store.notice?.bad;
+  const refused = !!store.notice?.bad && !store.notice.late;
   useEffect(() => {
     if (refused) putBack();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when a change is refused

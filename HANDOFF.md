@@ -143,6 +143,16 @@ Play nights friends sign up for: `/events` (the list) and `/events/{id}` (one ev
 - **The past** came from tcgcsv.com's archive with `python scripts/backfill-prices.py` (weekly from 2024-02-08). Run it again after adding many older cards, to give them a past too: it only downloads days it doesn't have in `~/ccs-prices`, and leaves days the site recorded alone. The archive slows down fast callers, so the first run takes about an hour.
 - **As I added cards** counts each card from its added date. From the first day the site recorded, it uses that day's real total, so cards sold or traded since are in it. **Prices only** counts cards that already had a price at the start of the range: first prices are often from before release and far too high.
 
+### Without a connection
+
+For the owner, the Collection and Trade pages work offline, and changes made there are saved later.
+
+- `src/lib/offline.ts` keeps the last loaded collection and unsent changes in IndexedDB (`ccs-offline`), by account. Signing out clears it, after a warning if changes are waiting.
+- `useCollection.ts` shows that copy until the site answers. A change that can't be sent stays in the queue (`waiting`) and goes out, oldest first, after the collection has been loaded again: never from the kept copy, or an undo could put back old cards. The request ID stops a change being made twice. Changes made offline stand alone, so one that is refused is named and the rest still go.
+- `public/sw.js` keeps the HTML and files of `PAGES` (`/collection`, `/collection/trade`, `/life`) when a page asks it to (`keepPages`, production builds only). Pages are asked for from the site first; the kept ones are for no answer, or none in six seconds. Any other page says it needs a connection. Files under `/_next/static` never change under the same name, so kept ones are used right away.
+- Don't turn on Next's `experimental.useOffline`: it holds navigation until the connection is back, so the kept pages would never open.
+- Scanning, the want list, sets, value, decks and events still need a connection. Prices are the last ones this browser heard.
+
 ### Want list and price alerts
 
 `/collection/wants` (`src/components/wants/`, rules in `src/lib/wants.ts`): cards to buy, any printing or one in particular, each with a price to wait for. "Watch prices" on a list in the collection adds all of it (`?list=`).

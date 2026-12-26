@@ -8,6 +8,7 @@ import { useAuth } from "@/components/AuthProvider";
 import { isAdminUser } from "@/lib/admin";
 import type { Deck } from "@/lib/decks";
 import { db } from "@/lib/firebase";
+import { keepPages } from "@/lib/offline";
 import { FINISHED, alive, goFirst, lastOne, newLife, places, toGame, type Life } from "@/lib/life";
 import { Dialog, todayDate } from "../collection/ui";
 import { neutralBtn, primaryBtn, quietBtn } from "../formStyles";
@@ -39,6 +40,7 @@ export function LifeCounter() {
   useEffect(() => { if (db) void getDocs(collection(db, "decks")).then(s => setDecks(s.docs.map(d => ({ id: d.id, ...d.data() }) as Deck).sort((a, b) => a.name.localeCompare(b.name))), () => { /* names can be typed */ }); }, []);
 
   const playing = !!state;
+  useEffect(() => { if (playing) void keepPages(); }, [playing]);
   // Keep the screen on. The browser lets go whenever the page is hidden, so ask again each time it's back.
   useEffect(() => {
     if (!playing || !("wakeLock" in navigator)) return;

@@ -11,6 +11,7 @@ import type { KingdomRows, StoreRates } from "@/lib/storePrices";
 import type { PastTrade } from "@/lib/trade";
 import type { GridDoc, IndexDoc } from "@/lib/priceHistory";
 import { CollectionError, type CollectionBinder } from "@/lib/collection";
+import { OfflineError, keepPages, keeperFor } from "@/lib/offline";
 import type { AppChange } from "./AppChanges";
 import type { TradeShare } from "@/lib/tradeBinder";
 import type { CollectionApi, CollectionChange } from "./useCollection";
@@ -18,16 +19,23 @@ import type { CollectionApi, CollectionChange } from "./useCollection";
 /** The owner's collection over /api/collection */
 export function collectionApi(user: User): CollectionApi {
   const call = async <T,>(body?: unknown, url = "/api/collection", method = "POST"): Promise<T> => {
+    const out = () => { throw new OfflineError("Couldn't reach the site. Check your connection and try again."); };
+    const token = await user.getIdToken().catch((e: { code?: string }) => { if (e?.code === "auth/network-request-failed") return out(); throw e; });
     const res = await fetch(url, {
-      headers: { Authorization: `Bearer ${await user.getIdToken()}`, ...(body ? { "Content-Type": "application/json" } : {}) },
+      headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) },
       ...(body ? { method, body: JSON.stringify(body) } : {}),
-    }).catch(() => { throw new Error("Couldn't reach the site. Check your connection and try again."); });
+    }).catch(out);
     const data = await res.json().catch(() => null) as (T & { error?: string }) | null;
     if (res.ok && data) return data;
     const message = data?.error ?? "Something went wrong. Try again in a minute.";
     throw res.status >= 400 && res.status < 500 ? new CollectionError(message) : new Error(message);
   };
+  const HELD = `ccs-trades-waiting-${user.uid}`;
+  const heldTrades = (): PastTrade[] => { try { return JSON.parse(localStorage.getItem(HELD) ?? "[]"); } catch { return []; } };
+  const holdTrades = (l: PastTrade[]) => { try { if (l.length) localStorage.setItem(HELD, JSON.stringify(l)); else localStorage.removeItem(HELD); } catch { /* private mode */ } };
+  const sendTrade = async ({ id, ...t }: PastTrade) => { await setDoc(doc(db!, "users", user.uid, "trades", id), t); holdTrades(heldTrades().filter(h => h.id !== id)); };
   return {
+    offline: keeperFor(user.uid),
     load: async () => (await call<{ binders: CollectionBinder[] }>()).binders,
     change: (request, ops) => call<CollectionChange>({ request, ops }),
     kingdom: async ids => (await call<{ rows: KingdomRows }>({ ids }, "/api/card-kingdom")).rows,
@@ -54,9 +62,15 @@ export function collectionApi(user: User): CollectionApi {
       stop: async () => { await call({}, "/api/collection/share", "DELETE"); },
     },
     trades: {
-      load: async () => (await getDocs(query(collection(db!, "users", user.uid, "trades"), orderBy("at", "desc"), limit(100)))).docs.map(d => ({ ...d.data(), id: d.id }) as PastTrade),
-      save: ({ id, ...t }) => setDoc(doc(db!, "users", user.uid, "trades", id), t),
-      remove: id => deleteDoc(doc(db!, "users", user.uid, "trades", id)),
+      load: async () => {
+        // Recorded without a connection, and the page was closed before they got through
+        const held = heldTrades();
+        for (const t of held) void sendTrade(t).catch(() => {});
+        const kept = (await getDocs(query(collection(db!, "users", user.uid, "trades"), orderBy("at", "desc"), limit(100)))).docs.map(d => ({ ...d.data(), id: d.id }) as PastTrade);
+        return [...held.filter(t => !kept.some(k => k.id === t.id)), ...kept].sort((a, b) => b.at.localeCompare(a.at));
+      },
+      save: t => { holdTrades([...heldTrades(), t]); return sendTrade(t); },
+      remove: id => { holdTrades(heldTrades().filter(t => t.id !== id)); return deleteDoc(doc(db!, "users", user.uid, "trades", id)); },
     },
   };
 }
@@ -67,6 +81,7 @@ export function useCollectionApi(): { api: CollectionApi | null; uid: string | n
   const router = useRouter();
   const isAdmin = isAdminUser(user);
   useEffect(() => { if (!loading && !isAdmin) router.replace("/play-box"); }, [loading, isAdmin, router]);
+  useEffect(() => { if (isAdmin) void keepPages(); }, [isAdmin]);
   const api = useMemo(() => (user && isAdmin ? collectionApi(user) : null), [user, isAdmin]);
   return { api, uid: api && user ? user.uid : null };
 }

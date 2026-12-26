@@ -21,6 +21,8 @@ const PAGE = 30, soft = "text-paper-600 dark:text-paper-300";
 export function GameLog({ api }: { api: GamesApi }) {
   const [games, setGames] = useState<Game[] | null>(null), [decks, setDecks] = useState<Deck[]>([]), [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState<{ was?: Game; filled?: ReturnType<typeof toGame>; start: GamePlayer[] } | null>(null);
+  /** A game from the life counter that isn't in the log yet */
+  const [left, setLeft] = useState<ReturnType<typeof toGame> | null>(null);
   const [pod, setPod] = useState<string | null>(null), [shown, setShown] = useState(PAGE);
   const [removed, setRemoved] = useState<Game | null>(null), [problem, setProblem] = useState<string | null>(null);
   const params = useSearchParams(), forDeck = params.get("deck"), forEvent = params.get("event"), fromLife = params.get("from") === "life";
@@ -43,12 +45,10 @@ export function GameLog({ api }: { api: GamesApi }) {
         const e = await call<{ event: EventView }>(`/${encodeURIComponent(forEvent)}`).then(r => r.event).catch(() => null);
         if (!gone) setForm({ start: (e?.people ?? []).filter(p => !p.waiting).slice(0, 8).map(p => ({ name: p.name, deck: "" })) });
       }
-      else if (fromLife) {
-        // Played on the life counter just now. It waits there until it is saved here.
-        let filled: ReturnType<typeof toGame> | null = null;
-        try { filled = JSON.parse(localStorage.getItem(FINISHED) ?? "null"); } catch { /* nothing to fill in */ }
-        if (filled) setForm({ filled, start: filled.players });
-      }
+      // Played on the life counter. It waits there until it is saved here, or let go.
+      let filled: ReturnType<typeof toGame> | null = null;
+      try { filled = JSON.parse(localStorage.getItem(FINISHED) ?? "null"); } catch { /* nothing to fill in */ }
+      if (filled) { setLeft(filled); if (fromLife) setForm({ filled, start: filled.players }); }
       if (deck || forEvent || fromLife) window.history.replaceState(null, "", window.location.pathname);
     })();
     return () => { gone = true; };
@@ -59,7 +59,8 @@ export function GameLog({ api }: { api: GamesApi }) {
   const list = useMemo(() => (games ?? []).filter(g => !pod || podsOf(g, decks).includes(pod)), [games, decks, pod]);
   const names = useMemo(() => byPlayer(games ?? []).map(p => p.label), [games]);
 
-  const save = async (g: Game) => { await api.save(g); if (form?.filled) try { localStorage.removeItem(FINISHED); } catch { /* private mode */ } setGames(l => newestFirst([...(l ?? []).filter(x => x.id !== g.id), g])); setForm(null); setRemoved(null); };
+  const letGo = () => { setLeft(null); try { localStorage.removeItem(FINISHED); } catch { /* private mode */ } };
+  const save = async (g: Game) => { await api.save(g); if (form?.filled) letGo(); setGames(l => newestFirst([...(l ?? []).filter(x => x.id !== g.id), g])); setForm(null); setRemoved(null); };
   const remove = async (g: Game) => {
     setProblem(null);
     try { await api.remove(g.id); setGames(l => (l ?? []).filter(x => x.id !== g.id)); setRemoved(g); } catch { setProblem("That game couldn't be deleted. Try again."); }
@@ -103,6 +104,7 @@ export function GameLog({ api }: { api: GamesApi }) {
       {!games && !error && <p role="status" className={`flex items-center gap-2 ${soft}`}><Loader2 className="w-4 h-4 animate-spin" aria-hidden /> Loading games…</p>}
       {problem && <Problem>{problem}</Problem>}
       {removed && <p role="status" className="mb-5 flex flex-wrap items-center gap-3">Game deleted. <button type="button" onClick={() => void undo()} className={neutralBtn}>Undo</button></p>}
+      {games && left && !form && <p role="status" className="mb-5 flex flex-wrap items-center gap-3">A game from the life counter isn&apos;t in the log yet. <button type="button" onClick={() => setForm({ filled: left, start: left.players })} className={neutralBtn}>Log it</button><button type="button" onClick={letGo} className={quietBtn}>Leave it out</button></p>}
       {games?.length === 0 && <p className="max-w-prose">No games yet. After a game, log who played, what they played and who won. Win rates for each deck, player and pod build up from there. Only you can see them.</p>}
       {games && games.length > 0 && (
         <>

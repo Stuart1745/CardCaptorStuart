@@ -81,7 +81,7 @@ export interface ScanInto {
 
 export function ScanView({ api, keep, into }: { api: CollectionApi | null; keep?: (key: string, pictures: ScanPictures) => void; into?: ScanInto }) {
   const pile = into ? `${TRAY}-${into.pile}` : TRAY, limit = useRef(into?.set);
-  const { binders, change, notice, saving } = useCollection(api);
+  const { binders, change, notice, saving, waiting } = useCollection(api);
   const video = useRef<HTMLVideoElement>(null), worker = useRef<Worker | null>(null), camera = useRef<MediaStreamTrack | null>(null);
   const [state, setState] = useState<{ step: "off" | "starting" | "on" } | { step: "failed"; why: string }>({ step: "off" });
   const [index, setIndex] = useState<{ releases: Release[]; count: number } | null>(null);
@@ -286,12 +286,12 @@ export function ScanView({ api, keep, into }: { api: CollectionApi | null; keep?
   };
   // A save that was refused, or never got through: the scans come back. Otherwise their photos can go.
   useEffect(() => {
-    if (!notice || saving || !sent.current.length) return;
+    if (!notice || saving || waiting || notice.late || !sent.current.length) return;
     const back = sent.current;
     sent.current = [];
     if (notice.bad) update(t => [...t, ...back]);
     else setPhotos(p => { const n = { ...p }; for (const { key } of back) if (n[key]) { URL.revokeObjectURL(n[key]); delete n[key]; } return n; });
-  }, [notice, saving, update]);
+  }, [notice, saving, waiting, update]);
 
   const picked = pickNames(settings.sets, index?.releases ?? []);
   const q = seen.quad, guide = Math.min(size.w, size.h * 0.6) * GUIDE;
@@ -359,6 +359,7 @@ export function ScanView({ api, keep, into }: { api: CollectionApi | null; keep?
         {into && tray.length > 0 && <button type="button" onClick={save} className={`${primaryBtn} w-full sm:w-auto sm:mr-2 mb-2 min-h-12`}>Add {plural(count, "card")} to {into.label}</button>}
         {tray.length > 0 && <button type="button" onClick={() => { track("scan review", { cards: count, check: tray.filter(t => t.unsure || t.again).length }); setReviewing(true); }} className={`${into ? neutralBtn : primaryBtn} w-full sm:w-auto mb-4 min-h-12`}>Review {plural(count, "card")}</button>}
         {error && <Problem>{error}</Problem>}
+        {waiting > 0 && <p role="status" className="mb-3 text-sm font-medium">No connection. What you added is kept on this device and saved when you&apos;re back online.</p>}
         {(saving || notice) && <p role="status" className={`mb-3 text-sm font-medium ${notice?.bad ? "text-red-700 dark:text-red-300" : "text-emerald-700 dark:text-emerald-400"}`}>{saving ? "Saving…" : <>{notice!.text}. <Link href="/collection" className="underline underline-offset-2">See your binders</Link></>}</p>}
         <ul className="divide-y divide-paper-200 dark:divide-paper-800">
           {tray.map(s => <ScanRow key={s.key} {...row(s)} />)}
