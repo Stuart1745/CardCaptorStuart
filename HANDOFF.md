@@ -70,6 +70,7 @@ users/{uid}/receiptQueue/{id} — receipt inbox items (status: Draft/Approved/Re
 users/{uid}/cards/{id}        — items approved in the receipt inbox (unused by the collection)
 users/{uid}/collection/{id}   — one document per binder or deck; cards as a JSON string (see Card collection)
 users/{uid}/collectionHistory/{id} — what AI apps changed in the collection, to undo it (see MCP Server)
+tradeBinders/{id} — the shared trade binder: uid, title, note, prices, binder IDs (server only)
 users/{uid}/prices/{id}       — past prices of the owner's cards, packed (see Value over time)
 users/{uid}/openings/{id}     — packs that were opened and the cards in them (see Box results)
 users/{uid}/games/{id}        — the game log (see Game log)
@@ -129,6 +130,7 @@ Play nights friends sign up for: `/events` (the list) and `/events/{id}` (one ev
 - **Prices** come from Scryfall in the browser (`src/lib/cardPrices.ts`), kept 12 hours; older ones are shown while new ones load.
 - **Sets** (`/collection/sets`, `SetProgress.tsx`): how much of a set is owned, what the missing cards cost at the cheapest version, and the missing ones as a list or into a binder.
 - **Trade** (`/collection/trade`, `TradeView.tsx`, `src/lib/trade.ts`): cards, cash, store credit and other things on both sides, at any of the prices below or TCGplayer's low, middle or high (`/api/tcg-prices`, from tcgcsv.com). Cards you get can be scanned (`ScanView` with `trade`, a pile of its own). Nothing changes until it is recorded; then it is kept in `users/{uid}/trades`. The trade being weighed is kept in this browser.
+- **Shared trade binder** (`/trades/{id}`, `src/lib/tradeBinder.ts`, `src/lib/server/tradeBinder.ts`): set up from the Trade page (`ShareTrades.tsx`, `/api/collection/share`, owner only). Anyone with the link sees the cards in the picked binders as they are now. `forTrade` names each field it lets out, so what was paid, dates and binder names stay private: add new card fields there only if visitors should see them. Visitors' picks stay in their browser; the list they send ends with `/collection/trade?give=…`, which fills your side of a trade (`findWanted`). One link at a time; stopping deletes it for good.
 - **My copies** (`DeckCopies.tsx`, on the owner's deck page): `findCopies` in `src/lib/deckCopies.ts` matches a deck to owned cards. Moving them puts them in the collection deck of that name; what is missing can be copied or saved as a list.
 - **Other prices** (`src/lib/storePrices.ts`): what Card Kingdom sells for and pays, and what a local store pays in cash or credit. Card Kingdom's list is one 70 MB file, so the server reads it in pieces and keeps the numbers for 12 hours (`src/lib/server/cardKingdom.ts`, `/api/card-kingdom`, owner only). The store's offers are worked out from the rates the owner fills in (`StoreRatesDialog.tsx`, saved at `users/{uid}/settings/store`). Its buylist site refuses automated lookups: never script it.
 - Test: `npm run build && npm run test:collection`.

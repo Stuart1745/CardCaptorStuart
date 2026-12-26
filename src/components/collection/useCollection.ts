@@ -7,6 +7,7 @@ import type { KingdomRows, StoreRates } from "@/lib/storePrices";
 import type { PastTrade } from "@/lib/trade";
 import type { GridDoc, IndexDoc } from "@/lib/priceHistory";
 import type { AppChangesApi } from "./AppChanges";
+import type { ShareApi } from "./ShareTrades";
 
 export interface CollectionChange { changed: CollectionBinder[]; deleted: string[] }
 /** Where the collection is kept. The page uses /api/collection. */
@@ -22,6 +23,8 @@ export interface CollectionApi {
   history?: { load(): Promise<{ index: IndexDoc; grids: GridDoc[] } | null>; start(): Promise<void> };
   /** What connected AI apps changed */
   appChanges?: AppChangesApi;
+  /** The trade binder anyone with its link can see */
+  share?: ShareApi;
   /** Trades that were recorded, newest first */
   trades?: { load(): Promise<PastTrade[]>; save(t: PastTrade): Promise<void>; remove(id: string): Promise<void> };
 }

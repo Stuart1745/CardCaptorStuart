@@ -51,9 +51,10 @@ export function newGuest(): { guest: string; cookie: string } {
 
 // --- Reading ---
 
-const ID = /^[a-z2-9]{12}$/;
+export const ID = /^[a-z2-9]{12}$/;
 const LETTERS = "abcdefghijkmnpqrstuvwxyz23456789";
-const newId = () => [...randomBytes(12)].map(b => LETTERS[b % LETTERS.length]).join("");
+/** An ID for a link: hard to guess, easy to read out */
+export const newId = () => [...randomBytes(12)].map(b => LETTERS[b % LETTERS.length]).join("");
 
 export async function readEvent(id: string): Promise<Doc<EventDoc> | null> {
   return ID.test(id) ? getDoc<EventDoc>(`events/${id}`) : null;

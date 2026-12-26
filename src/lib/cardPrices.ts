@@ -74,10 +74,11 @@ export async function collectionCall<T = ScryfallPriced>(identifiers: Ident[]): 
       if (res.status !== 429 && res.status < 500) throw new Error(`Scryfall answered ${res.status}`);
     } catch (e) {
       // A rate-limit refusal arrives without CORS headers, so the browser reports a network error
-      if (attempt >= 3) throw e;
+      if (attempt >= 2 || navigator?.onLine === false) throw e;
     }
-    if (attempt >= 3) throw new Error("Scryfall kept refusing");
-    await pause(3000 * (attempt + 1));
+    if (attempt >= 2) throw new Error("Scryfall kept refusing");
+    // The second time it says to stay away for a minute
+    await pause(attempt ? 60_000 : 5000);
   }
 }
 

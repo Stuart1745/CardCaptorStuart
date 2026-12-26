@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import { ArrowLeft, Loader2, Pencil, Plus, ScanLine, X } from "lucide-react";
 import { addTo, countOf, isList, rowKey, type CollectionCard } from "@/lib/collection";
@@ -10,8 +11,10 @@ import { addGot, evenUp, extraName, extrasWorth, linesText, linesWorth, type Ext
 import { inputCls, labelCls, neutralBtn, primaryBtn, quietBtn } from "../formStyles";
 import { RANGES, rangePrice, tcgRangesOf, type RangeKind, type RangeRows } from "@/lib/tcgRange";
 import type { PriceKind } from "@/lib/storePrices";
+import { findWanted, readWanted, type TradeShare } from "@/lib/tradeBinder";
 import { ExtraDialog } from "./ExtraDialog";
 import { PrintingPicker } from "./PrintingPicker";
+import { ShareTrades } from "./ShareTrades";
 import { StoreNotice } from "./StoreNotice";
 import { BinderOptions, Dialog, Problem, aboutCopy, cardImage, plural, todayDate } from "./ui";
 import { useStorePrices } from "./useStorePrices";
@@ -38,6 +41,9 @@ export function TradeView({ api }: { api: CollectionApi | null }) {
   const [error, setError] = useState<string | null>(null);
   /* eslint-disable-next-line react-hooks/set-state-in-effect -- read from this browser's storage */
   useEffect(() => { try { setTrade({ ...EMPTY, ...JSON.parse(localStorage.getItem(KEEP) ?? "{}") }); } catch { /* private mode */ } }, []);
+  // undefined until it is known
+  const [share, setShare] = useState<TradeShare | null | undefined>(api?.share ? undefined : null);
+  useEffect(() => { let on = true; void api?.share?.load().then(s => { if (on) setShare(s); }, () => { if (on) setShare(null); }); return () => { on = false; }; }, [api]);
   const update = (t: Partial<Trade>) => setTrade(v => { const n = { ...v, ...t }; try { localStorage.setItem(KEEP, JSON.stringify(n)); } catch { /* private mode */ } return n; });
 
   const mine = useMemo(() => (binders ?? []).filter(b => !isList(b)).flatMap(b => addTo(b.cards, []).map(c => ({ c, from: b.id, binder: b.binder, key: rowKey(c) }))), [binders]);
@@ -70,6 +76,16 @@ export function TradeView({ api }: { api: CollectionApi | null }) {
   const setGive = (g: Give, by: number) => update({ give: give.map(x => ({ from: x.from, key: x.key, q: x.from === g.from && x.key === g.key ? x.q + by : x.q })).filter(x => x.q > 0) });
   const setGet = (i: number, c: Partial<CollectionCard>) => update({ get: trade.get.map((x, k) => (k === i ? { ...x, ...c } : x)).filter(x => x.q > 0) });
   const to = binders?.find(b => b.id === trade.to) ?? binders?.find(b => !isList(b) && b.kind !== "deck");
+
+  // Opened from the list a friend sent: what they want goes on your side
+  const router = useRouter(), here = usePathname(), asked = useSearchParams().get("give"), [from, setFrom] = useState<string | null>(null);
+  useEffect(() => {
+    if (!asked || !binders || share === undefined) return;
+    const wanted = readWanted(asked), found = findWanted(wanted, binders, share?.binders ?? []), copies = found.give.reduce((n, g) => n + g.q, 0);
+    router.replace(here);
+    if (copies) setTrade(v => { const n = { ...v, give: found.give }; try { localStorage.setItem(KEEP, JSON.stringify(n)); } catch { /* private mode */ } return n; });
+    setFrom(!wanted.length ? "That link didn't have any cards in it." : `${copies ? `${plural(copies, "card")} from the list you were sent ${copies === 1 ? "is" : "are"} on your side.` : "None of the cards in that list are in your collection now."}${copies && found.short ? ` ${plural(found.short, "copy is", "copies are")} no longer in your collection.` : ""}`);
+  }, [asked, binders, share, router, here]);
 
   const forget = (id: string) => { setPast(l => l.filter(t => t.id !== id)); void api?.trades?.remove(id).catch(() => {}); };
   const putBack = () => { const l = last.current; last.current = null; if (l) { forget(l.id); update(l.trade); } };
@@ -145,7 +161,11 @@ export function TradeView({ api }: { api: CollectionApi | null }) {
   return (
     <>
       <Link href="/collection" className={`${quietBtn} -ml-3`}><ArrowLeft className="w-4 h-4" aria-hidden /> Collection</Link>
-      <h1 className="text-3xl font-brand font-bold mb-5"><span className="washi">Trade</span></h1>
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+        <h1 className="text-3xl font-brand font-bold"><span className="washi">Trade</span></h1>
+        {api?.share && share !== undefined && <ShareTrades api={api.share} binders={binders} share={share} onChange={setShare} />}
+      </div>
+      {from && <p role="status" className="mb-4">{from}</p>}
       <div className="flex flex-wrap items-end gap-3 mb-6">
         {priceMenu("trade-by", trade.their === undefined ? "Value cards at" : "Value yours at", trade.by, by => update({ by }))}
         {trade.their !== undefined && priceMenu("trade-their", "Value theirs at", trade.their, their => update({ their }))}

@@ -67,6 +67,37 @@ try {
     ok("low and high prices need a set code", bad.status === 400);
   }
 
+  // --- The shared trade binder ---
+  {
+    const { findWanted, forTrade, packWanted, readWanted, tradeKey } = await import("../src/lib/tradeBinder");
+    const { openShare, readShare, saveShare, stopShare } = await import("../src/lib/server/tradeBinder");
+    const { rowKey: rk } = await import("../src/lib/collection");
+    const u = "trader1", own = (id: string, kind: string, cards: CollectionCard[]) => put(`users/${u}/collection/${id}`, { binder: { stringValue: `Secret ${id}` }, kind: { stringValue: kind }, cards: { stringValue: JSON.stringify(cards) } });
+    own("trades", "binder", [card(1, 1, { p: 12.34, a: "2025-05-05" }), card(1, 2, { p: 9.87 }), card(2, 1, { f: "foil", c: "good", l: "ja", signed: true }), card(3, 1, { proxy: true })]);
+    own("mine", "binder", [card(1, 1, { p: 1 }), card(4, 1)]);
+    own("wish", "list", [card(5, 1)]);
+    const set = { title: "For trade", note: "Looking for <b>lands</b>", prices: true, binders: ["trades", "wish", "gone"] };
+    ok("nothing is shared to begin with", await readShare(u) === null);
+    const bad = await Promise.all([{ ...set, binders: [] }, { ...set, title: " " }, { ...set, uid: "someone" }, null].map(b => saveShare(u, b).then(() => "", e => (e as Error).message)));
+    ok("bad settings are refused, in words", bad.every(Boolean) && /at least one binder/.test(bad[0]) && await readShare(u) === null, bad.join(" / "));
+    const s = await saveShare(u, set), seen = await openShare(s.id);
+    ok("shared cards: copies together, no proxies, no list", seen?.cards.map(c => `${c.n}x${c.q}`).join() === "Card 1x3,Card 2x1", JSON.stringify(seen));
+    ok("nothing private in them", !/12\.34|9\.87|2025-05-05|2026-01-02|Secret|trades|trader1/.test(JSON.stringify(seen)) && Object.keys(forTrade([{ id: "x", binder: "x", kind: "binder", rev: 0, cards: [{ ...card(1, 1), later: "private" } as CollectionCard] }], ["x"])[0]).join() === "k,n,s,sn,cn,r,q,id");
+    const page = await fetch(`${SITE}/trades/${s.id}`), html = await page.text();
+    ok("anyone with the link can open it", page.status === 200 && html.includes("Card 1") && html.includes("noindex") && !html.includes("<b>lands"), String(page.status));
+    ok("and finds nothing private in the page", !/12\.34|9\.87|2025-05-05|2026-01-02|Secret|trader1/.test(html) && !html.includes("Card 4"));
+    const again = await saveShare(u, { ...set, title: "New name", binders: ["mine"] });
+    ok("changing it keeps the link", again.id === s.id && (await openShare(s.id))?.title === "New name" && (await openShare(s.id))?.cards.map(c => c.n).join() === "Card 1,Card 4");
+    await saveShare(u, set);
+    const wanted = [{ k: tradeKey(card(1, 1)), q: 4 }, { k: tradeKey(card(2, 1, { f: "foil", c: "good", l: "ja", signed: true })), q: 1 }];
+    ok("a list survives being a link", JSON.stringify(readWanted(new URL(`https://x/?give=${packWanted(wanted)}`).searchParams.get("give")!)) === JSON.stringify(wanted) && !readWanted("x*1,,*,<script>*2").length);
+    const f = findWanted([...wanted, { k: tradeKey(card(9, 1)), q: 2 }], await readCollection(u), ["trades"]);
+    ok("finds the copies asked for, the shared ones first", f.short === 2 && f.give.map(g => `${g.from}${g.q}`).join() === "trades1,trades2,mine1,trades1" && f.give[0].key === rk(card(1, 1, { p: 12.34, a: "2025-05-05" })), JSON.stringify(f));
+    for (const method of ["GET", "POST", "DELETE"]) ok(`strangers can't ${method} the settings`, (await fetch(`${SITE}/api/collection/share`, { method, ...(method === "GET" ? {} : { body: "{}" }) })).status === 403);
+    await stopShare(u);
+    ok("stopped, the link is dead, and a new one is different", await openShare(s.id) === null && (await fetch(`${SITE}/trades/${s.id}`)).status === 404 && (await fetch(`${SITE}/trades/..%2Fusers`)).status === 404 && (await saveShare(u, set)).id !== s.id);
+  }
+
   // --- Price history ---
   {
     const { halfOf, movers, packGrid, packKeys, packPrice, readHistory, unpackGrid, unpackKeys, unpackPrice, withTotals, worthOver } = await import("../src/lib/priceHistory");

@@ -12,14 +12,15 @@ import type { PastTrade } from "@/lib/trade";
 import type { GridDoc, IndexDoc } from "@/lib/priceHistory";
 import { CollectionError, type CollectionBinder } from "@/lib/collection";
 import type { AppChange } from "./AppChanges";
+import type { TradeShare } from "@/lib/tradeBinder";
 import type { CollectionApi, CollectionChange } from "./useCollection";
 
 /** The owner's collection over /api/collection */
 export function collectionApi(user: User): CollectionApi {
-  const call = async <T,>(body?: unknown, url = "/api/collection"): Promise<T> => {
+  const call = async <T,>(body?: unknown, url = "/api/collection", method = "POST"): Promise<T> => {
     const res = await fetch(url, {
       headers: { Authorization: `Bearer ${await user.getIdToken()}`, ...(body ? { "Content-Type": "application/json" } : {}) },
-      ...(body ? { method: "POST", body: JSON.stringify(body) } : {}),
+      ...(body ? { method, body: JSON.stringify(body) } : {}),
     }).catch(() => { throw new Error("Couldn't reach the site. Check your connection and try again."); });
     const data = await res.json().catch(() => null) as (T & { error?: string }) | null;
     if (res.ok && data) return data;
@@ -46,6 +47,11 @@ export function collectionApi(user: User): CollectionApi {
     appChanges: {
       load: async () => (await call<{ changes: AppChange[] }>(undefined, "/api/collection/changes")).changes,
       undo: id => call({ undo: id }, "/api/collection/changes"),
+    },
+    share: {
+      load: async () => (await call<{ share: TradeShare | null }>(undefined, "/api/collection/share")).share,
+      save: async s => (await call<{ share: TradeShare }>(s, "/api/collection/share")).share,
+      stop: async () => { await call({}, "/api/collection/share", "DELETE"); },
     },
     trades: {
       load: async () => (await getDocs(query(collection(db!, "users", user.uid, "trades"), orderBy("at", "desc"), limit(100)))).docs.map(d => ({ ...d.data(), id: d.id }) as PastTrade),

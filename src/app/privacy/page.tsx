@@ -70,6 +70,12 @@ export default function PrivacyPage() {
         them: it never sees your Venmo account or your Wizards account.
       </p>
 
+      <h2>The shared trade binder</h2>
+      <p>
+        The site owner can share cards for trade by link. The cards you pick there stay in your browser: the site doesn&apos;t store
+        them or learn who picked them. They only go anywhere when you send the list yourself.
+      </p>
+
       <h2>Connected AI apps</h2>
       <p>
         The site owner can connect an AI app (Claude, Gemini or Antigravity) to their own account. A connected app can read the
