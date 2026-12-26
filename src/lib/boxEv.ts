@@ -12,12 +12,11 @@
 // It is an average over a huge number of packs. A real box swings well above or below it.
 
 import { gunzipSync } from "node:zlib";
+import { BULK_FLOOR } from "@/lib/boxResults";
 import { TCGCSV_TTL_MS, tcgPrices, tcgProducts } from "@/lib/tcgcsv";
 
 const MTGJSON = "https://mtgjson.com/api/v5";
 const UA = "CardcaptorStuart/1.0 (+https://ccs.stuartrampy.me)";
-/** Cards under this price rarely sell on their own, so the headline value leaves them out. */
-export const BULK_FLOOR = 1;
 
 interface MjCard { uuid: string; name: string; number: string; rarity: string; identifiers: { tcgplayerProductId?: string } }
 interface MjSheet { cards: Record<string, number>; foil?: boolean; totalWeight: number }
@@ -92,6 +91,10 @@ export interface BoxEv {
   top: EvCard[];
   /** Share of a pack's cards that had a price (cards with none count as $0) */
   coverage: number;
+  /** Cards in one pack, tokens and ads left out */
+  cardsPerPack: number;
+  /** Other sets with cards in the pack (Special Guests, bonus sheets) */
+  along: string[];
   layouts: number;
   source: string;
   fetchedAt: string;
@@ -174,6 +177,8 @@ export async function boxEv(setCode: string, type: string): Promise<BoxEv> {
     byRarity: [...byRarity].map(([label, v]) => ({ label, perPack: v })).sort((a, b) => order.indexOf(a.label) - order.indexOf(b.label)),
     top: [...contrib.values()].sort((a, b) => b.value - a.value).slice(0, 12).map(({ name, rarity, foil, price, perPack, url, imageUrl }) => ({ name, rarity, foil, price, perPack, url, imageUrl })),
     coverage: cardsAll ? cardsPriced / cardsAll : 0,
+    cardsPerPack: cardsAll,
+    along: others.map(s => s.code),
     layouts: cfg.boosters.length,
     source: "Pack layouts: MTGJSON. Prices: TCGplayer market (via tcgcsv.com).",
     fetchedAt: new Date().toISOString(),

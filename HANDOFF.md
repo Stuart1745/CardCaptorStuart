@@ -70,6 +70,7 @@ users/{uid}/receiptQueue/{id} — receipt inbox items (status: Draft/Approved/Re
 users/{uid}/cards/{id}        — items approved in the receipt inbox (unused by the collection)
 users/{uid}/collection/{id}   — one document per binder or deck; cards as a JSON string (see Card collection)
 users/{uid}/prices/{id}       — past prices of the owner's cards, packed (see Value over time)
+users/{uid}/openings/{id}     — packs that were opened and the cards in them (see Box results)
 users/{uid}/games/{id}        — the game log (see Game log)
 users/{uid}/wants/{id}        — the want list, a card each (see Want list)
 users/{uid}/devices/{id}      — browsers that get price alerts: { token, name, at }
@@ -146,6 +147,18 @@ Play nights friends sign up for: `/events` (the list) and `/events/{id}` (one ev
 - **Any printing** leaves out World Championship decks, Collectors' Editions, oversized cards and other languages: cheap, but not what is wanted. Sixteen cards go in one Scryfall search.
 - **Notifications** go through Firebase Cloud Messaging (`src/lib/server/push.ts`). No key to manage: the App Hosting service account may send, and the browser uses Firebase's own public key. `public/sw.js` only shows them and opens the page; it has no fetch handler, so it can't serve an old site. A device Google says is gone (404) is forgotten, and its page then shows alerts as off.
 - **Try it** with "Send a test" on the page (`/api/alerts/test`). On Windows, Chrome's `getNotifications()` can come back empty even when one was shown.
+- Test: in `test:collection`.
+
+---
+
+## Box results
+
+`/play-box/results`, owner only (`?box=` for one box; `src/components/results/`, sums in `src/lib/boxResults.ts`): what the cards from opened packs are worth, against what the packs cost and against an average pack (`/api/box-ev`).
+
+- **Cards** come from the scanner (`ScanView` with `into`: a pile of its own, limited to what that box's boosters hold), by hand, or from days already in the collection. An opening keeps its own copy of the cards, so selling one later doesn't change the result.
+- **Worth** counts cards at $1 or more (`BULK_FLOOR`, shared with the expected value), at today's price, or the price it was recorded at when there is none today.
+- **Cost** is what was typed for those packs, or their share of `playBoxCosts`, or of today's sealed price if nothing was filled in (the page says so).
+- **Saving** writes the opening and the box's packs left together, then adds the cards to a binder. If the collection refuses, or it is undone, the opening is taken back and the packs return (`took`).
 - Test: in `test:collection`.
 
 ---

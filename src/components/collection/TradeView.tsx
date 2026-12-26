@@ -139,7 +139,7 @@ export function TradeView({ api }: { api: CollectionApi | null }) {
     <>
       <button type="button" onClick={() => setScanning(false)} className={`${quietBtn} -ml-3`}><ArrowLeft className="w-4 h-4" aria-hidden /> Back to the trade</button>
       <h1 className="text-2xl font-brand font-bold mb-4">Scan the cards you get</h1>
-      <ScanView api={api} trade={cards => { update({ get: addGot(trade.get, cards) }); setScanning(false); }} />
+      <ScanView api={api} into={{ pile: "trade", label: "the trade", done: cards => { update({ get: addGot(trade.get, cards) }); setScanning(false); } }} />
     </>
   );
   return (

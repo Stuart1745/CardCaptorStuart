@@ -68,9 +68,19 @@ function ScanDetails({ scan, onSave, onClose }: { scan: Scanned; onSave: (d: Par
 const foilTwin = (card: ScanCard, options: ScanCard[], mode: Finish) =>
   mode === "auto" && !card.finishes.includes("nonfoil") && options.some(o => o.set === card.set && o.finishes.includes("nonfoil"));
 
-/** `trade`: hands over what was scanned instead of saving it. Those scans are a pile of their own. */
-export function ScanView({ api, keep, trade }: { api: CollectionApi | null; keep?: (key: string, pictures: ScanPictures) => void; trade?: (cards: Got[]) => void }) {
-  const pile = trade ? `${TRAY}-trade` : TRAY;
+/** Hands over what was scanned instead of saving it. */
+export interface ScanInto {
+  /** Those scans are a pile of their own, by this name */
+  pile: string;
+  /** Where the cards go, for the buttons: "the trade" */
+  label: string;
+  /** Start limited to what this set's boosters hold; `extras` adds its Commander and promo cards */
+  set?: { code: string; extras: boolean };
+  done: (cards: Got[]) => void;
+}
+
+export function ScanView({ api, keep, into }: { api: CollectionApi | null; keep?: (key: string, pictures: ScanPictures) => void; into?: ScanInto }) {
+  const pile = into ? `${TRAY}-${into.pile}` : TRAY, limit = useRef(into?.set);
   const { binders, change, notice, saving } = useCollection(api);
   const video = useRef<HTMLVideoElement>(null), worker = useRef<Worker | null>(null), camera = useRef<MediaStreamTrack | null>(null);
   const [state, setState] = useState<{ step: "off" | "starting" | "on" } | { step: "failed"; why: string }>({ step: "off" });
@@ -104,14 +114,20 @@ export function ScanView({ api, keep, trade }: { api: CollectionApi | null; keep
   }, [pile]);
   /* eslint-enable react-hooks/set-state-in-effect */
   const update = useCallback((fn: (t: Scanned[]) => Scanned[]) => setTray(t => { const n = fn(t); remember(pile, { list: n }); return n; }), [pile]);
-  const set = (s: Partial<typeof settings>) => setSettings(v => { const n = { ...v, ...s }; remember(SETTINGS, n); return n; });
+  // A box's own limit is for that box only, so it isn't remembered
+  const set = (s: Partial<typeof settings>) => setSettings(v => { const n = { ...v, ...s }; remember(SETTINGS, limit.current ? { ...n, sets: recall(SETTINGS, { sets: [] as string[] }).sets } : n); return n; });
 
   // --- Worker ---
   const send = (m: ToWorker, move: Transferable[] = []) => worker.current?.postMessage(m, move);
   const busy = useRef(false);
   const heard = useCallback((m: FromWorker) => {
     if (m.type === "loading") setLoaded(m.done / m.total);
-    else if (m.type === "ready") { setIndex({ releases: releases(m.sets, m.boxes, todayDate()), count: m.count }); track("scan index", { ms: Math.round(m.ms), downloaded: m.downloaded, built: m.built, count: m.count }); }
+    else if (m.type === "ready") {
+      const all = releases(m.sets, m.boxes, todayDate()), only = limit.current && all.find(r => r.code === limit.current!.code);
+      if (only) setSettings(v => ({ ...v, sets: [...only.picks, ...(limit.current!.extras ? only.extras.filter(e => e.label !== "Tokens").map(e => e.pick) : [])] }));
+      setIndex({ releases: all, count: m.count });
+      track("scan index", { ms: Math.round(m.ms), downloaded: m.downloaded, built: m.built, count: m.count });
+    }
     else if (m.type === "failed") { setState({ step: "failed", why: m.message }); track("scan failed", { why: m.message }); }
     else if (m.type === "seen") { busy.current = false; setSeen(m); }
     else if (m.type === "stats") { track("scan stats", { ...m, type: undefined, ms: Math.round(m.ms), slowest: Math.round(m.slowest), light: Math.round(m.light), glare: r3(m.glare), detail: r3(m.detail) }); }
@@ -249,13 +265,13 @@ export function ScanView({ api, keep, trade }: { api: CollectionApi | null; keep
   const row = (x: Scanned) => ({ scan: x, price: priceOf(x), have: have(x.card.name), onDetails: () => setDialog({ details: x.key }), onFix: () => setDialog({ fix: x.key }), onMore: (n: number) => more(x, n), onFinish: () => flip(x), onRemove: () => remove(x), onSure: () => { track("scan sure", { key: x.key }); edit(x.key, { unsure: false }); }, onAgain: (two: boolean) => sameOrTwo(x, two) });
 
   const save = () => {
-    if ((!binders && !trade) || !tray.length) return;
+    if ((!binders && !into) || !tray.length) return;
     // Paid: what it goes for today, so gains count from the day it came in
     const cards = tray.map((s): CollectionCard => ({ id: s.card.id, n: s.card.name, s: s.card.set, sn: s.card.setName, cn: s.card.number, r: s.card.rarity, q: s.q, a: todayDate(), f: s.f, c: s.c, l: s.l, p: s.p ?? (s.proxy || (to && isList(to)) ? undefined : priceOf(s) ?? undefined), misprint: s.misprint, altered: s.altered, signed: s.signed, proxy: s.proxy }));
-    if (trade) {
-      track("scan trade", { cards: cards.length });
+    if (into) {
+      track(`scan ${into.pile}`, { cards: cards.length });
       update(() => []);
-      return trade(cards.map((c, i) => ({ ...c, finishes: tray[i].card.finishes })));
+      return into.done(cards.map((c, i) => ({ ...c, finishes: tray[i].card.finishes })));
     }
     if (!binders) return;
     const id = to?.id ?? newBinderId("Scanned", binders.map(b => b.id));
@@ -285,7 +301,7 @@ export function ScanView({ api, keep, trade }: { api: CollectionApi | null; keep
       {reviewing && (
         <ReviewScans tray={tray} photos={photos} row={row} binders={binders} to={to?.id ?? ""} onTo={id => set({ to: id })} worth={worth} error={error}
           undo={undo && { text: undo.text, onUndo: () => { update(() => undo.tray); setUndo(null); } }}
-          onAdd={() => setDialog("add")} onChangeAll={keys => setDialog({ bulk: keys })} onBack={() => { setReviewing(false); setUndo(null); }} onSave={save} saveLabel={trade && `Add ${plural(count, "card")} to the trade`} />
+          onAdd={() => setDialog("add")} onChangeAll={keys => setDialog({ bulk: keys })} onBack={() => { setReviewing(false); setUndo(null); }} onSave={save} saveLabel={into && `Add ${plural(count, "card")} to ${into.label}`} />
       )}
       {/* The camera stays on underneath while reviewing, but nothing is read */}
       <div className={reviewing ? "hidden" : "grid lg:grid-cols-[minmax(0,26rem)_1fr] gap-5 items-start"} onPointerDown={() => send({ type: "touched" })}>
@@ -340,8 +356,8 @@ export function ScanView({ api, keep, trade }: { api: CollectionApi | null; keep
           <h2 className="text-lg font-semibold">{count ? plural(count, "card") : "Nothing scanned yet"}</h2>
           {worth > 0 && <p className="font-semibold tabular-nums">{formatPrice(worth)}</p>}
         </div>
-        {trade && tray.length > 0 && <button type="button" onClick={save} className={`${primaryBtn} w-full sm:w-auto sm:mr-2 mb-2 min-h-12`}>Add {plural(count, "card")} to the trade</button>}
-        {tray.length > 0 && <button type="button" onClick={() => { track("scan review", { cards: count, check: tray.filter(t => t.unsure || t.again).length }); setReviewing(true); }} className={`${trade ? neutralBtn : primaryBtn} w-full sm:w-auto mb-4 min-h-12`}>Review {plural(count, "card")}</button>}
+        {into && tray.length > 0 && <button type="button" onClick={save} className={`${primaryBtn} w-full sm:w-auto sm:mr-2 mb-2 min-h-12`}>Add {plural(count, "card")} to {into.label}</button>}
+        {tray.length > 0 && <button type="button" onClick={() => { track("scan review", { cards: count, check: tray.filter(t => t.unsure || t.again).length }); setReviewing(true); }} className={`${into ? neutralBtn : primaryBtn} w-full sm:w-auto mb-4 min-h-12`}>Review {plural(count, "card")}</button>}
         {error && <Problem>{error}</Problem>}
         {(saving || notice) && <p role="status" className={`mb-3 text-sm font-medium ${notice?.bad ? "text-red-700 dark:text-red-300" : "text-emerald-700 dark:text-emerald-400"}`}>{saving ? "Saving…" : <>{notice!.text}. <Link href="/collection" className="underline underline-offset-2">See your binders</Link></>}</p>}
         <ul className="divide-y divide-paper-200 dark:divide-paper-800">

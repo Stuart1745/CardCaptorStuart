@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Package, Plus, X, DollarSign, Image as ImageIcon } from "lucide-react";
+import { Package, Plus, TrendingUp, X, DollarSign, Image as ImageIcon } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { isAdminUser } from "@/lib/admin";
 import { db } from "@/lib/firebase";
@@ -275,14 +275,20 @@ export default function PlayBoxPage() {
             <p className="text-paper-500 dark:text-paper-400 mt-1">Manage your sealed product inventory, draft boxes, and custom cubes.</p>
           </div>
           {isAdmin && (
-            <button
-              type="button"
-              onClick={() => setIsModalOpen(true)}
-              className="flex items-center justify-center gap-2 px-4 py-2 bg-accent text-on-accent font-medium rounded-lg shadow-sm hover:bg-accent-hover transition-colors w-full sm:w-auto"
-            >
-              <Plus className="w-4 h-4" />
-              Add Box
-            </button>
+            <div className="flex gap-2">
+              <Link href="/play-box/results" className="flex flex-1 sm:flex-none items-center justify-center gap-2 px-4 py-2 rounded-lg font-medium bg-paper-100 text-paper-700 dark:bg-paper-800 dark:text-paper-200 hover:bg-paper-200 dark:hover:bg-paper-700 transition-colors">
+                <TrendingUp className="w-4 h-4" aria-hidden />
+                Box results
+              </Link>
+              <button
+                type="button"
+                onClick={() => setIsModalOpen(true)}
+                className="flex flex-1 sm:flex-none items-center justify-center gap-2 px-4 py-2 bg-accent text-on-accent font-medium rounded-lg shadow-sm hover:bg-accent-hover transition-colors"
+              >
+                <Plus className="w-4 h-4" />
+                Add Box
+              </button>
+            </div>
           )}
         </div>
 

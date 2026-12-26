@@ -329,6 +329,34 @@ try {
   ok("language survives export and import", csv[0].Language === "ja" && binderFromManaBox(csv)[0].cards[0].l === "ja" && !("l" in binderFromManaBox(csv)[0].cards[1]));
   ok("a wanted card isn't an owned one", countOf(newInFile([{ kind: "list", cards: [card(9, 1)] }], [{ id: "b", binder: "B", kind: "binder", cards: [card(9, 1)] }]).flatMap(b => b.cards)) === 1);
 
+  // --- Box results ---
+  {
+    const R = await import("../src/lib/boxResults");
+    const pull = (n: number, q: number, more = {}) => ({ id: uuid(n), n: `Card ${n}`, s: "fdn", cn: String(n), r: "R", q, ...more });
+    const today: Record<string, number | null> = { [uuid(1)]: 10, [uuid(2)]: 0.4, [uuid(3)]: null, [uuid(4)]: null };
+    const now = (c: { id: string }) => today[c.id] ?? null;
+    const first = { cards: [pull(1, 1, { each: 12 }), pull(2, 3, { each: 1.5 }), pull(3, 1, { each: 2 }), pull(4, 1)] }, second = { cards: [pull(1, 1), pull(1, 1, { f: "foil" as const })] };
+    const w = R.worthOf([first, second], now);
+    ok("only cards worth a dollar count, and the last price stands in for none", w.worth === 32 && Math.abs(w.all - 33.2) < 1e-9 && w.cards === 8 && w.unpriced === 1);
+    ok("what they were worth when recorded", w.then === 12 + 4.5 + 2 + 20);
+    ok("best pulls: copies together, foils apart, dearest first", w.best.length === 3 && w.best[0].q === 2 && w.best[2].n === "Card 3");
+    const box = { total: 30, cost: 120, market: 150 };
+    ok("packs cost their share of the box, or what was typed", R.costOf([{ packs: 3 }, { packs: 6, paid: 20 }], box).cost === 32 && R.costOf([{ packs: 3, paid: 0 }], box).cost === 0);
+    const sealed = R.costOf([{ packs: 3 }], { total: 30, market: 150 });
+    ok("without a price paid, today's sealed price, and it says so", sealed.cost === 15 && sealed.sealed && !R.costOf([{ packs: 3 }], box).sealed && !R.costOf([{ packs: 3, paid: 5 }], { total: 30, market: 150 }).sealed && R.costOf([{ packs: 3 }], { total: 30 }).cost === null);
+    ok("never takes off more packs than the box has", R.takeOff(3, 30) === 3 && R.takeOff(5, 2) === 2 && R.takeOff(5, 2, 3) === 5 && R.takeOff(9, 2, 3) === 5 && R.takeOff(1, 0) === 0);
+    const filled = { packs: 3, on: "2026-12-26", cards: 40 };
+    ok("asks for what is missing", R.openingProblem(filled, "2026-12-26") === null && !!R.openingProblem({ ...filled, packs: 0 }, "2026-12-26") && !!R.openingProblem({ ...filled, on: "2026-12-27" }, "2026-12-26") && !!R.openingProblem({ ...filled, cards: 0 }, "2026-12-26"));
+    ok("notices more cards than the packs hold", R.tooMany(60, 3, 14) && !R.tooMany(42, 3, 14) && !R.tooMany(10, 3, 14) && !R.tooMany(60, 3, undefined));
+    const opening = { id: "o", boxId: "b", on: "2026-12-26", at: "2026-12-26T12:00:00Z", packs: 3, took: 3, paid: undefined, cards: [R.pullOf(card(1, 2, { f: "foil", p: 9 }), 4.5), R.pullOf(card(2, 1), null)] }, back = R.fromDoc("o", R.toDoc(opening));
+    ok("comes back as it was saved, without empty fields", back.cards.length === 2 && back.cards[0].each === 4.5 && back.cards[0].f === "foil" && !("p" in back.cards[0]) && !("paid" in back) && back.took === 3 && !("id" in R.toDoc(opening)));
+    const shelf = [{ id: "a", binder: "A", kind: "binder", rev: 0, cards: [card(1, 2), card(2, 1, { a: "2026-02-01" }), card(3, 1, { s: "spg" }), card(4, 1, { s: "spg", a: "2026-05-05" }), card(6, 1, { proxy: true })] }, { id: "w", binder: "W", kind: "list", rev: 0, cards: [card(5, 9)] }, { id: "d", binder: "D", kind: "deck", rev: 0, cards: [card(7, 60)] }];
+    const days = R.daysOf(shelf, "fdn", ["spg"]);
+    ok("groups cards by day and binder, with bonus cards, without lists or proxies", days.length === 3 && days[0].on === "2026-02-01" && days.find(d => d.key === "a|2026-01-02")!.count === 3 && days.some(d => d.key === "d|2026-01-02"));
+    ok("tells how many rares a day has", R.daysOf([{ ...shelf[0], cards: [card(1, 2), card(2, 1, { r: "M" }), card(3, 5, { r: "C" })] }], "fdn")[0].rares === 3);
+    ok("new cards go where the set already is, not to a deck", R.homeOf(shelf, "fdn") === "a" && R.homeOf(shelf, "tla") === undefined);
+  }
+
   // --- A deck's cards ---
   const { findCopies } = await import("../src/lib/deckCopies");
   const b = (id: string, kind: string, cards: CollectionCard[]): CollectionBinder => ({ id, binder: id, kind, cards, rev: 0 });

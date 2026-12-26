@@ -14,7 +14,7 @@ import { BOX_COSTS, isReusableBox, jumpstartProduct, type BoxCost } from "@/lib/
 import { JumpstartGuide } from "@/components/JumpstartGuide";
 import { ContentWarnings } from "@/components/ContentWarnings";
 import { BoxEvPanel } from "@/components/BoxEvPanel";
-import { ArrowLeft, Package, Loader2, AlertCircle, BookOpen, Map as MapIcon, Star, Zap, Share2, Check, Settings, X, Image as ImageIcon } from "lucide-react";
+import { ArrowLeft, Package, Loader2, AlertCircle, BookOpen, Map as MapIcon, Star, Zap, Share2, Check, Settings, TrendingUp, X, Image as ImageIcon } from "lucide-react";
 
 const COLOR_NAME_TO_SYMBOL: Record<string, string> = { White: 'W', Blue: 'U', Black: 'B', Red: 'R', Green: 'G' };
 
@@ -976,6 +976,12 @@ export default function PlayboxDetailsPage() {
                   className="flex items-center gap-2 px-3 py-1.5 text-sm bg-paper-100 text-paper-700 dark:bg-paper-800 dark:text-paper-300 rounded-lg hover:bg-paper-200 dark:hover:bg-paper-700 transition-colors font-semibold">
                   <Settings className="w-4 h-4" /> Edit
                 </button>
+              )}
+              {isAdmin && !isReusableBox(boxInfo.type) && (
+                <Link href={`/play-box/results?box=${encodeURIComponent(id)}`}
+                  className="flex items-center gap-2 px-3 py-1.5 text-sm bg-paper-100 text-paper-700 dark:bg-paper-800 dark:text-paper-300 rounded-lg hover:bg-paper-200 dark:hover:bg-paper-700 transition-colors font-semibold">
+                  <TrendingUp className="w-4 h-4" /> Results
+                </Link>
               )}
               {isAdmin && !isReusableBox(boxInfo.type) && (
                 <button type="button" onClick={() => changePacks(-1)} disabled={isSavingPack || boxInfo.remaining <= 0}
