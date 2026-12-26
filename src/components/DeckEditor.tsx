@@ -20,18 +20,20 @@ Deck
 ...`;
 
 /** Create or edit a deck. Saves to Firestore decks/{id} (admin only by the rules). */
-export function DeckEditor({ deck, allPods = [], onClose, onSaved }: {
+export function DeckEditor({ deck, draft, allPods = [], onClose, onSaved }: {
   deck?: Deck;
+  /** What a new deck starts with */
+  draft?: { name: string; commander: string; decklist: string };
   /** Pod names already used on other decks, offered as suggestions */
   allPods?: string[];
   onClose: () => void;
   onSaved: (deck: Deck) => void;
 }) {
-  const [name, setName] = useState(deck?.name ?? "");
+  const [name, setName] = useState(deck?.name ?? draft?.name ?? "");
   const [format, setFormat] = useState(deck?.format ?? "Commander");
-  const [commander, setCommander] = useState(deck?.commander ?? "");
+  const [commander, setCommander] = useState(deck?.commander ?? draft?.commander ?? "");
   const [link, setLink] = useState(deck?.link ?? "");
-  const [decklist, setDecklist] = useState(deck?.decklistText ?? "");
+  const [decklist, setDecklist] = useState(deck?.decklistText ?? draft?.decklist ?? "");
   const [bracket, setBracket] = useState<string>(deck?.bracket ? String(deck.bracket) : "");
   const [podsText, setPodsText] = useState((deck?.pods ?? []).join(", "));
   const [isPrecon, setIsPrecon] = useState(!!deck?.precon);

@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Papa from "papaparse";
-import { ArrowLeft, ArrowLeftRight, BellPlus, ChartLine, Copy, Download, FolderInput, FolderPlus, Heart, Layers, Loader2, Pencil, Plus, ScanLine, Search, SlidersHorizontal, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, BellPlus, ChartLine, Copy, Download, FolderInput, FolderPlus, Heart, Layers, Lightbulb, Loader2, Pencil, Plus, ScanLine, Search, SlidersHorizontal, Trash2, Upload } from "lucide-react";
 import { CONDITIONS, CONDITION_LABEL, LANGUAGES, countOf, isList, newBinderId, paidOf, rowKey, toLines, toManaBoxRows, type CardPick, type CollectionBinder, type CollectionCard } from "@/lib/collection";
 import { CARD_TYPES, formatPrice, knownPrintings, pricePrintings, scryfallGet, type PriceRows } from "@/lib/cardPrices";
 import type { PriceKind } from "@/lib/storePrices";
@@ -217,6 +217,7 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
                 <Link href={`${path}/value`} className={neutralBtn}><ChartLine className="w-4 h-4" aria-hidden /> Value</Link>
                 <Link href={`${path}/sets`} className={neutralBtn}><Layers className="w-4 h-4" aria-hidden /> Sets</Link>
                 <Link href={`${path}/trade`} className={neutralBtn}><ArrowLeftRight className="w-4 h-4" aria-hidden /> Trade</Link>
+                <Link href="/decks/build" className={neutralBtn}><Lightbulb className="w-4 h-4" aria-hidden /> What can I build?</Link>
               </>}
             </>
           )}

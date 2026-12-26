@@ -414,6 +414,35 @@ try {
     ok("what the cards do, most first", jobsOf(d).map(j => `${j.job} ${j.cards}`).join() === "Ramp 61,Token 60");
   }
 
+  // --- What can I build? ---
+  {
+    const { commanderIdeas, draftFor, draftText, matchPrecons, poolOf, readFacts } = await import("../src/lib/deckIdeas");
+    const { parseDecklist } = await import("../src/lib/decks");
+    const seen: string[] = [], number = (n: string) => (seen.includes(n) ? seen.indexOf(n) : seen.push(n) - 1);
+    const own = (n: string, q = 1, more: Partial<CollectionCard> = {}): CollectionCard => ({ id: uuid(number(n)), n, s: "abc", sn: "", cn: "1", r: "C", a: "2026-01-01", q, ...more });
+    const bin = (kind: string, cards: CollectionCard[], id = kind) => ({ id, binder: id, kind, rev: 0, cards });
+    const pool = poolOf([bin("binder", [own("Elf A", 2, { f: "foil" }), own("Elf A"), own("Fake", 1, { proxy: true })]), bin("deck", [own("In Deck")]), bin("list", [own("Wanted")])], false);
+    ok("what counts as there to build with", [...pool.keys()].join() === "elf a" && pool.get("elf a")!.q === 3 && !pool.get("elf a")!.copy.f && poolOf([bin("deck", [own("In Deck")])], true).size === 1);
+    const pre = matchPrecons({ names: ["Boss // Back", "Elf A", "Forest", "Other"], decks: [{ f: "X", n: "X", s: "abc", d: "2026-01-01", c: [0], l: "1 2x30 3" }, { f: "Y", n: "Y", s: "abc", d: "2020-01-01", c: [1], l: "1x4 2x30" }] }, pool);
+    ok("precons: basics count, copies are counted, the closest comes first", pre.map(p => `${p.id} ${p.have}/${p.total}`).join() === "Y 33/35,X 31/33" && pre[1].missing.map(m => m.name).join() === "Boss // Back,Other" && pre[0].missing[0].qty === 2, JSON.stringify(pre.map(p => [p.id, p.have, p.total, p.missing])));
+    const spell = (n: string, colors: string, does = "", types = "", kind = "C", mv = 2) => `${n}|${colors}|${kind}|${mv}|10|${does}|${types}`;
+    const lots = (n: number, make: (i: number) => string) => Array.from({ length: n }, (_, i) => make(i));
+    const lines = [spell("Elf Boss", "BG", "", "0"), spell("Loner", "R"), ...lots(40, i => spell(`Elf ${i}`, "G", "", "0")), ...lots(20, i => spell(`Token ${i}`, "B", "t")), ...lots(12, i => spell(`Ramp ${i}`, "G", "R")), ...lots(30, i => spell(`Red ${i}`, "R", "t", "0")), ...lots(500, i => spell(`Unowned ${i}`, "", "t")), spell("Shapeshifter", "", "", "*"), spell("Dual", "BG", "P", "", "L", 0), spell("Forest", "G", "", "", "B", 0)];
+    const facts = readFacts({ kinds: { t: "Tokens" }, types: ["Elf", "Goblin"], cards: lines, commanders: ["Elf Boss|t|0", "Loner||"] });
+    const mine = poolOf([bin("binder", lines.filter(l => !l.startsWith("Unowned")).map(l => own(l.split("|")[0])))], false), ideas = commanderIdeas(facts, mine);
+    ok("commanders: only in their colors, and by what they ask for", ideas.length === 1 && ideas[0].fits === 61 && ideas[0].reasons.map(r => `${r.label} ${r.cards}`).join() === "Elves 41,Tokens 20", JSON.stringify(ideas.map(i => [i.name, i.fits, i.reasons])));
+    const d = draftFor("Elf Boss", facts, mine), groups = (g: string) => d.filter(c => c.group === g).reduce((n, c) => n + c.qty, 0);
+    ok("a draft is 99 cards from owned cards, with ramp and lands", d.reduce((n, c) => n + c.qty, 0) === 99 && groups("Ramp") === 10 && groups("Lands") === 37 && new Set(d.map(c => c.name)).size === d.length && !d.some(c => /Red|Unowned|Elf Boss/.test(c.name)) && d.some(c => c.name === "Dual") && d.some(c => c.name === "Swamp"), JSON.stringify(d.map(c => [c.qty, c.name])));
+    ok("elves before tokens: the rarer want says more", d.filter(c => c.name.startsWith("Elf ")).length === 40);
+    const read = parseDecklist(draftText(ideas[0], d));
+    ok("the draft reads back as a deck, tagged and with its printings", read.reduce((n, l) => n + l.qty, 0) === 100 && read[0].board === "commander" && read.find(l => l.name === "Ramp 0")?.tags?.[0] === "Ramp" && read.find(l => l.name === "Elf 0")?.set === "abc");
+    const small = draftFor("Elf Boss", facts, poolOf([bin("binder", [own("Elf Boss"), own("Elf 0")])], false));
+    ok("too few cards makes a short draft, not made-up cards", small.filter(c => c.group !== "Lands").length === 1 && small.reduce((n, c) => n + c.qty, 0) === 38);
+    const { readFileSync } = await import("node:fs");
+    const real = JSON.parse(readFileSync("public/build/cards.json", "utf8")) as { cards: string[]; commanders: string[]; types: string[] }, pc = JSON.parse(readFileSync("public/build/precons.json", "utf8"));
+    ok("the real card file is whole", real.cards.length > 30000 && real.cards.every(l => l.split("|").length === 7) && real.commanders.length > 3000 && matchPrecons(pc, new Map()).every(p => p.total === 100 || p.total === 101) && pc.decks.length > 150);
+  }
+
   // --- A deck's cards ---
   const { findCopies } = await import("../src/lib/deckCopies");
   const b = (id: string, kind: string, cards: CollectionCard[]): CollectionBinder => ({ id, binder: id, kind, cards, rev: 0 });

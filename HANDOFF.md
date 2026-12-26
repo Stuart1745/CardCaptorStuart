@@ -181,6 +181,18 @@ On every deck page, for everyone who opens it, and in the MCP tool `check_deck` 
 
 ---
 
+## What can I build?
+
+`/decks/build`, owner only (`src/components/build/`, matching in `src/lib/deckIdeas.ts`): commanders the owner has with how many of their cards go with each, a first draft of 99 from owned cards, every Commander precon by how much of it is owned, and the site's decks.
+
+- **Card facts** are in `public/build/cards.json` and precons in `public/build/precons.json`, made by `scripts/build_deck_ideas.py` every Monday (`limited-stats.yml`). What a card "does" and a commander "wants" are the patterns in `KINDS` there; change them there only.
+- **A guess, and the page says so.** A want few cards meet (Goblins) counts for more than a common one (artifacts). Ramp, draw and removal are picked mostly by how much they are played.
+- Cards in decks are left out unless the box is ticked; proxies and lists never count; basic lands always do.
+- Prices for missing cards: one search for 20 names at the cheapest printing (`cheapest.ts`).
+- Test: in `test:collection`.
+
+---
+
 ## Game log
 
 `/decks/games`, owner only (`src/components/games/`, sums in `src/lib/games.ts`): who played, which deck, who won. Kept in `users/{uid}/games`, never in the public `decks`, because it holds friends' names; the usage log doesn't note what is tapped there.
