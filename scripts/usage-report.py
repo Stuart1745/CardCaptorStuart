@@ -88,7 +88,7 @@ if of("scan start") or cards:
     s = of("scan stats"); frames = sum(e["frames"] for e in s)
     if frames:
         print(f"{frames} frames in about {len(s) * 5 / 60:.1f} minutes: {frames / len(s) / 5:.0f} a second, {mid([e['ms'] for e in s]):.0f} ms each (slowest {max(e['slowest'] for e in s)} ms)")
-        print("Frames that were: " + ", ".join(f"{label} {100 * sum(e[k] for e in s) / frames:.0f}%" for k, label in [("read", "read"), ("weak", "a poor match"), ("unclear", "a toss-up between two cards"), ("nothing", "no card")]))
+        print("Frames that were: " + ", ".join(f"{label} {100 * sum(e[k] for e in s) / frames:.0f}%" for k, label in [("read", "read"), ("weak", "a poor match (or no card in view)"), ("unclear", "a toss-up between two cards"), ("nothing", "no card")]))
         first, last = s[:max(1, len(s) // 4)], s[-max(1, len(s) // 4):]
         print(f"First quarter {mid([e['ms'] for e in first]):.0f} ms a frame, last quarter {mid([e['ms'] for e in last]):.0f} ms (a rise means the phone got hot)")
         print("Light, glare, detail (medians): when mostly read " + " / ".join(f"{mid([e[k] for e in s if e['read'] * 2 > e['frames']]):.3g}" for k in ("light", "glare", "detail")) + ", otherwise " + " / ".join(f"{mid([e[k] for e in s if e['read'] * 2 <= e['frames']]):.3g}" for k in ("light", "glare", "detail")))
@@ -117,7 +117,7 @@ if of("scan start") or cards:
     for e in removed: print(f"  Deleted: {e['name']} (score {cards.get(e['key'], {}).get('score')}, {(e['t'] - cards[e['key']]['t']) / 1000:.0f} s after it was read)" if e["key"] in cards else f"  Deleted: {e['name']}")
     stuck = of("scan stuck")
     if stuck:
-        print(f"Stuck {len(stuck)} times (nothing read for a while):")
+        print(f"Stuck {len(stuck)} times (a card in view, not read for a while):")
         for e in stuck[:25]:
             nxt = next((x for x in by[e["session"]] if x["what"] == "scan card" and x["t"] > e["t"]), None)
             print(f"  nearest {e['near']} {e['score']} / next {e['nextScore']}; then " + (f"{nxt['name']} after {(nxt['t'] - e['t']) / 1000 + e['secs']:.1f} s" if nxt else "nothing") + f"  [{e['key']}]")

@@ -3,7 +3,7 @@
 import { colorShift } from "@/lib/scan/foil";
 import { Landing } from "@/lib/scan/landing";
 import { fileSize, idOf, readIndex, type IndexInfo, type ScanIndex } from "@/lib/scan/index-file";
-import { Corners, GUIDE, Matcher, recognize, type Match } from "@/lib/scan/matcher";
+import { Corners, GUIDE, Matcher, cardShape, recognize, type Match } from "@/lib/scan/matcher";
 import { PRINT_H, PRINT_W, comparePrintings, findDifferences, toGray, type Differences } from "@/lib/scan/printings";
 import { inPicks, type Boxes, type SetEntry } from "@/lib/scan/sets";
 import { THUMB_H, THUMB_W, straighten, type Pixels, type Quad } from "@/lib/scan/vision";
@@ -34,9 +34,9 @@ export type FromWorker =
   | { type: "foil"; key: number; shift: number | null; looks: Uint8Array[] }
   /** For the usage log: how the last few seconds of frames went */
   | { type: "stats"; frames: number; read: number; weak: number; unclear: number; nothing: number; ms: number; slowest: number; light: number; glare: number; detail: number }
-  /** Nothing has been recognized for a while: the nearest card and its score */
+  /** A card has been in view for a while and isn't recognized: the nearest one and its score */
   | { type: "stuck"; key: string; secs: number; score: number; near: string | null; nextScore: number }
-  /** What the camera saw (JPEG), for a card or a stuck moment, to try the scanner again on real pictures */
+  /** What the camera saw (JPEG), for a card or a stuck moment with a card in view, to try the scanner again on real pictures */
   | { type: "photo"; key: string; photo: Uint8Array }
   | { type: "error"; message: string };
 
@@ -149,7 +149,8 @@ function leave() {
 const STATS_EVERY = 5000, STUCK_AFTER = 2500, MOST_STUCK = 40, PHOTO_W = 480, PHOTO_H = 800;
 let stats = { since: 0, read: 0, weak: 0, unclear: 0, nothing: 0, times: [] as number[], light: 0, glare: 0, detail: 0, measured: 0 };
 /** The time without a card, since the last one left */
-let gap: { since: number; last: number; told: boolean } | null = null, stuck = 0;
+/** `look`: when to check again whether a card is there */
+let gap: { since: number; last: number; look: number; told: boolean } | null = null, stuck = 0;
 
 function count(kind: "read" | "weak" | "unclear" | "nothing", ms: number, p: Pixels, now: number) {
   if (now - stats.since > STATS_EVERY * 2) stats = { since: now, read: 0, weak: 0, unclear: 0, nothing: 0, times: [], light: 0, glare: 0, detail: 0, measured: 0 };
@@ -168,6 +169,9 @@ function count(kind: "read" | "weak" | "unclear" | "nothing", ms: number, p: Pix
   post({ type: "stats", frames: times.length, read, weak, unclear, nothing, ms: times[times.length >> 1], slowest: times[times.length - 1], light: light / measured, glare: glare / measured, detail: detail / measured });
   stats.since = 0;
 }
+
+const photoOf = (key: string, image: ImageBitmap, v: Quad, s: number) =>
+  photo(key, image, ((v[0] + v[2] + v[4] + v[6]) / 4) * s, ((v[1] + v[3] + v[5] + v[7]) / 4) * s, Math.hypot(v[2] - v[0], v[3] - v[1]) * s);
 
 /** Keep a picture of the card with a little around it, laid out like the guide on screen so it can be scanned again */
 function photo(key: string, image: ImageBitmap, x: number, y: number, cardWidth: number) {
@@ -190,14 +194,18 @@ async function frame(image: ImageBitmap) {
   if (current) gap = null;
   else {
     // A pause (a dialog, another app) isn't time spent looking
-    if (!gap || t - gap.last > 1500) gap = { since: t, last: t, told: false };
+    if (!gap || t - gap.last > 1500) gap = { since: t, last: t, look: t + STUCK_AFTER, told: false };
     gap.last = t;
     const secs = (t - gap.since) / 1000;
-    // Something nearly recognized, or a long wait: an empty table for a moment doesn't count
-    if (!good && !gap.told && stuck < MOST_STUCK && t - gap.since > STUCK_AFTER && ((best?.score ?? 0) > 0.5 || secs > 6)) {
-      gap.told = true;
-      post({ type: "stuck", key: `s${++stuck}`, secs, score: best?.score ?? 0, near: best ? info.names[info.name[best.card]] : null, nextScore: other?.score ?? 0 });
-      photo(`s${stuck}`, image, image.width / 2, image.height / 2, Math.min(image.width, image.height * 0.6) * GUIDE);
+    // Something nearly recognized, or a long wait. Only with a card in view: an empty table isn't being stuck, and a picture must never be of the room
+    if (!good && !gap.told && stuck < MOST_STUCK && t > gap.look && ((best?.score ?? 0) > 0.5 || secs > 6)) {
+      gap.look = t + STUCK_AFTER;
+      const card = cardShape(p, corners);
+      if (card) {
+        gap.told = true;
+        post({ type: "stuck", key: `s${++stuck}`, secs, score: best?.score ?? 0, near: best ? info.names[info.name[best.card]] : null, nextScore: other?.score ?? 0 });
+        photoOf(`s${stuck}`, image, card, image.width / p.width);
+      }
     }
   }
 
@@ -223,8 +231,7 @@ async function frame(image: ImageBitmap) {
     const rows = lookAlikes(sight!.embedding, best);
     current = { key: ++keys, art: info.art[best.card], name, misses: 0, looks: [thumb], votes: new Map(), rows, compares: 0, best: best.card, since: t, done: false, views: [] };
     post({ type: "card", key: current.key, card: cardAt(best.card), options: rows.map(cardAt), settled: rows.length === 1, score: best.score, ms: performance.now() - waiting.since, next: other ? info.names[info.name[other.card]] : null, nextScore: other?.score ?? 0, gap: wait, landed });
-    const s = image.width / p.width, v = sight!.quad;
-    photo(String(current.key), image, ((v[0] + v[2] + v[4] + v[6]) / 4) * s, ((v[1] + v[3] + v[5] + v[7]) / 4) * s, Math.hypot(v[2] - v[0], v[3] - v[1]) * s);
+    photoOf(String(current.key), image, sight!.quad, image.width / p.width);
     waiting = null;
   } else { waiting = { name, seen: 1, since: t }; image.close(); return; }
 

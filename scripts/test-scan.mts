@@ -6,7 +6,7 @@ import sharp from "sharp";
 import { colorShift } from "../src/lib/scan/foil";
 import { idOf, readIndex, type IndexInfo } from "../src/lib/scan/index-file";
 import { Landing } from "../src/lib/scan/landing";
-import { Corners, Matcher, recognize } from "../src/lib/scan/matcher";
+import { Corners, Matcher, cardShape, recognize } from "../src/lib/scan/matcher";
 import { PRINT_H, PRINT_W, comparePrintings, findDifferences, toGray } from "../src/lib/scan/printings";
 import { inPicks, pickNames, releases } from "../src/lib/scan/sets";
 import { straighten, type Quad } from "../src/lib/scan/vision";
@@ -81,6 +81,15 @@ for (const [i, row] of rows.entries()) {
 ok("finds the right card", card >= N * 0.95, `${card} of ${N}, ${(ms / N).toFixed(0)} ms each; missed: ${wrong.join(", ") || "none"}`);
 ok("finds the printing with the set limited", exactInSet >= card * 0.93, `${exactInSet} of ${card}`);
 ok("finds the printing among every set", exact >= card * 0.75, `${exact} of ${card}; sure of ${sure} look-alikes, right about ${sureRight}`);
+
+// Pictures of stuck moments are only kept when a card is there: never of the room
+{
+  const seen = await Promise.all(jpgs.slice(0, 12).map(async j => cardShape(await photo(j), corners)));
+  ok("sees that a card is there", seen.filter(Boolean).length >= 11, `${seen.filter(Boolean).length} of 12`);
+  const room = (k: number) => ({ width: W, height: H, data: new Uint8Array(W * H * 4).map((_, i) => { const x = (i >> 2) % W, y = (i / 4 / W) | 0, c = i % 4; // a ceiling, a wall and a striped curtain
+    return c === 3 ? 255 : y < 500 + k * 30 + x * 0.1 * k ? 170 + c * -14 + (y >> 5) : x > 180 + k * 40 && x < 460 + k * 30 ? 90 + ((x >> 4) % 5) * 28 + c * 9 : 120 + c * 12; }) });
+  ok("and that a room isn't one", [0, 1, 2, 3].every(k => !cardShape(room(k), corners)) && !cardShape({ width: W, height: H, data: new Uint8Array(W * H * 4).fill(120) }, corners));
+}
 
 // A second copy landing on the first: seen when something slides over a still card, not when the camera moves
 const still = await photo(jpgs[0]), other = await photo(jpgs[1]), at = recognize(still, m, corners)!.quad;
