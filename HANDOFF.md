@@ -159,7 +159,7 @@ For the owner, the Collection and Trade pages work offline, and changes made the
 
 - **Each morning** the same request that records prices (`/api/prices/record`) prices every wanted card (`src/lib/server/wants.ts`), once a day, and sends one notification for all that got to their price. A card is told about once, and again only after its price was more than 5% above the target. An alert that didn't get through is kept in `alerts/state` and sent on the next run; the request then answers 502, so the job shows as failed.
 - **Any printing** leaves out World Championship decks, Collectors' Editions, oversized cards and other languages: cheap, but not what is wanted. Sixteen cards go in one Scryfall search.
-- **Notifications** go through Firebase Cloud Messaging (`src/lib/server/push.ts`). No key to manage: the App Hosting service account may send, and the browser uses Firebase's own public key. `public/sw.js` only shows them and opens the page; it has no fetch handler, so it can't serve an old site. A device Google says is gone (404) is forgotten, and its page then shows alerts as off.
+- **Notifications** go through Firebase Cloud Messaging (`src/lib/server/push.ts`). No key to manage: the App Hosting service account may send, and the browser uses Firebase's own public key. `public/sw.js` shows them and opens the page (its other job is under Without a connection). A device Google says is gone (404) is forgotten, and its page then shows alerts as off.
 - **Try it** with "Send a test" on the page (`/api/alerts/test`). On Windows, Chrome's `getNotifications()` can come back empty even when one was shown.
 - Test: in `test:collection`.
 
