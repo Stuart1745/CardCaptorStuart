@@ -4,12 +4,13 @@ import React, { useEffect, useState } from "react";
 import { Loader2, Search } from "lucide-react";
 import type { CollectionCard } from "@/lib/collection";
 import { formatPrice, scryfallGet } from "@/lib/cardPrices";
-import { inputCls, labelCls } from "../formStyles";
+import { inputCls, labelCls, primaryBtn } from "../formStyles";
 import { Problem, cardImage } from "./ui";
 
 export interface ScryPrint {
   id: string; name: string; set: string; set_name: string; collector_number: string; rarity: string; released_at: string;
   finishes: string[]; prices: { usd?: string | null; usd_foil?: string | null; usd_etched?: string | null };
+  oracle_id?: string; card_faces?: { oracle_id?: string }[];
 }
 /** A printing as the collection stores it, without what differs between copies */
 export type Printing = Pick<CollectionCard, "id" | "n" | "s" | "sn" | "cn" | "r"> & { finishes: string[]; prices?: ScryPrint["prices"] };
@@ -23,8 +24,8 @@ export const toPrinting = (c: ScryPrint): Printing => ({
 /** "fdn 123", "FDN #123" */
 const SET_NUMBER = /^([a-z0-9]{3,6})\s+#?(\d+[a-z★†]?)$/i;
 
-/** Find a card by name (or set code and number), then choose which printing of it. */
-export function PrintingPicker({ start = "", onPick }: { start?: string; onPick: (p: Printing) => void }) {
+/** Find a card by name (or set code and number), then choose which printing of it, or with `onAny` that it doesn't matter. */
+export function PrintingPicker({ start = "", onPick, onAny }: { start?: string; onPick: (p: Printing, print: ScryPrint) => void; onAny?: (print: ScryPrint) => void }) {
   const [text, setText] = useState(start);
   /** The exact name whose printings are shown */
   const [name, setName] = useState(start);
@@ -86,13 +87,14 @@ export function PrintingPicker({ start = "", onPick }: { start?: string; onPick:
           ))}
         </ul>
       )}
+      {onAny && shown && shown.length > 0 && <button type="button" onClick={() => onAny(shown[0])} className={`${primaryBtn} w-full`}>Any printing will do</button>}
       {shown && (shown.length === 0 ? <p className="text-sm text-paper-600 dark:text-paper-300">No printing found.</p> : (
         <ul className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {shown.map(c => {
             const price = c.prices.usd ?? c.prices.usd_foil ?? c.prices.usd_etched;
             return (
               <li key={c.id}>
-                <button type="button" onClick={() => onPick(toPrinting(c))} className="w-full h-full p-2 rounded-xl text-left hover:bg-paper-100 dark:hover:bg-paper-800">
+                <button type="button" onClick={() => onPick(toPrinting(c), c)} className="w-full h-full p-2 rounded-xl text-left hover:bg-paper-100 dark:hover:bg-paper-800">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={cardImage(c.id, "normal")} alt="" loading="lazy" className="w-full aspect-[488/680] rounded-[5%/3.5%] bg-paper-200 dark:bg-paper-800" />
                   <span className="mt-2 block text-sm font-medium leading-snug">{c.set_name}</span>

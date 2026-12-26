@@ -89,10 +89,12 @@ export function CardDialog({ card, binder, binders, price, others: prices, chang
   );
 }
 
-/** Add cards by hand. Stays open, so several can go in one after another. */
-export function AddCardDialog({ binders, binderId, change, onClose }: { binders: CollectionBinder[]; binderId?: string; change: CollectionStore["change"]; onClose: () => void }) {
-  const [printing, setPrinting] = useState<Printing | null>(null);
-  const [details, setDetails] = useState<CopyDetails>(NEW_COPY);
+/** Add cards by hand. Stays open, so several can go in one after another; with `start`, it is for that card only and `onAdded` hears how many. */
+export function AddCardDialog({ binders, binderId, change, onClose, start, onAdded }: {
+  binders: CollectionBinder[]; binderId?: string; change: CollectionStore["change"]; onClose: () => void; start?: { printing: Printing; q: number; f?: "foil" | "etched" }; onAdded?: (q: number) => void;
+}) {
+  const [printing, setPrinting] = useState<Printing | null>(start?.printing ?? null);
+  const [details, setDetails] = useState<CopyDetails>({ ...NEW_COPY, ...(start ? { q: start.q, f: start.f } : {}) });
   const [to, setTo] = useState(binderId ?? binders[0]?.id ?? "");
   const [name, setName] = useState("");
   const [added, setAdded] = useState<string | null>(null);
@@ -111,6 +113,7 @@ export function AddCardDialog({ binders, binderId, change, onClose }: { binders:
     const done = `Added ${details.q > 1 ? `${details.q} ` : ""}${printing.n} to ${where}`;
     const e = change([...(to ? [] : [{ op: "create" as const, id, name }]), { op: "add", to: id, cards: [card] }], done);
     if (e) return setError(e);
+    if (start) return onAdded?.(details.q);
     setTo(id);
     setAdded(done);
     setPrinting(null);
@@ -126,7 +129,7 @@ export function AddCardDialog({ binders, binderId, change, onClose }: { binders:
   return (
     <Dialog title={printing.n} onClose={onClose} footer={
       <div className="flex justify-end gap-2">
-        <button type="button" onClick={() => setPrinting(null)} className={neutralBtn}>Back</button>
+        <button type="button" onClick={() => setPrinting(null)} className={neutralBtn}>{start ? "Another printing" : "Back"}</button>
         <button type="button" onClick={add} className={primaryBtn}>Add {details.q > 1 ? plural(details.q, "copy", "copies") : "card"}</button>
       </div>
     }>

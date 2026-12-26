@@ -8,7 +8,8 @@ The masters are Stuart's Gemini-generated images (2026-11-24), downsized:
 Run from the repo root:  python scripts/make_brand.py
 Writes: src/app/icon.png (512), src/app/apple-icon.png (180), src/app/favicon.ico (16/32/48),
 public/logo.png (64), public/brand/banner.png (nav sticker), public/brand/stacked.jpg (sign-in),
-src/app/opengraph-image.jpg (1200x630 link preview), public/icons/ (web app icons: 192, 512, maskable 512).
+src/app/opengraph-image.jpg (1200x630 link preview), public/icons/ (web app icons: 192, 512, maskable 512;
+badge-96, the white star Android shows in its status bar).
 """
 from pathlib import Path
 from PIL import Image, ImageDraw
@@ -46,6 +47,15 @@ def main():
     inner = full.resize((400, 400), Image.LANCZOS)
     mask_bg.paste(inner, (56, 56))
     mask_bg.save(icons / "icon-maskable-512.png", optimize=True)
+
+    # Notification badge: Android keeps only its shape, so it is a plain four-pointed star
+    big = 96 * 8
+    star = Image.new("L", (big, big), 0)
+    c, far, near = big / 2, big * 0.46, big * 0.13
+    ImageDraw.Draw(star).polygon([(c, c - far), (c + near, c - near), (c + far, c), (c + near, c + near), (c, c + far), (c - near, c + near), (c - far, c), (c - near, c - near)], fill=255)
+    badge = Image.new("RGBA", (96, 96), (255, 255, 255, 0))
+    badge.putalpha(star.resize((96, 96), Image.LANCZOS))
+    badge.save(icons / "badge-96.png", optimize=True)
 
     # Favicon: tighter on the S and star so it still reads at 16 px
     tight = emblem.crop((int(s * 0.14), int(s * 0.11), int(s * 0.85), int(s * 0.82)))

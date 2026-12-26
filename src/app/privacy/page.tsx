@@ -48,6 +48,10 @@ export default function PrivacyPage() {
           <strong>A game log the site owner keeps</strong>: the day, the names of the people who played, their decks, who won and any
           notes. Only the owner can see it. If you&apos;re in it and would rather not be, ask the owner to take your name out.
         </li>
+        <li>
+          <strong>Price alerts for the site owner</strong>: where the owner turns them on, the site keeps the browser&apos;s
+          notification address from Google (Firebase Cloud Messaging) until they are turned off. Only the owner gets them.
+        </li>
       </ul>
       <p>
         Data is stored in Google Cloud Firestore and the site is hosted on Firebase App Hosting, both in the United

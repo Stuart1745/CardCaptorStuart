@@ -4,7 +4,7 @@
 // The access token comes from Google's metadata server at runtime and stays in memory. For local
 // work, point FIRESTORE_EMULATOR_HOST at an emulator; no credential is ever read from a file.
 
-const PROJECT = process.env.GOOGLE_CLOUD_PROJECT || "cardcaptorstuart";
+export const PROJECT = process.env.GOOGLE_CLOUD_PROJECT || "cardcaptorstuart";
 const EMULATOR = process.env.FIRESTORE_EMULATOR_HOST;
 const API = EMULATOR ? `http://${EMULATOR}/v1` : "https://firestore.googleapis.com/v1";
 const ROOT = `projects/${PROJECT}/databases/(default)/documents`;
@@ -15,7 +15,8 @@ export interface Doc<T = Record<string, unknown>> { id: string; data: T; updateT
 export class ConflictError extends Error {}
 
 let cached: { token: string; until: number } | null = null;
-async function accessToken(): Promise<string> {
+/** The site's own sign-in to Google Cloud, for this database and for push notifications */
+export async function accessToken(): Promise<string> {
   if (EMULATOR) return "owner";
   if (cached && Date.now() < cached.until) return cached.token;
   const res = await fetch("http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token", {

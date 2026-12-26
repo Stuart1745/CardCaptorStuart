@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Papa from "papaparse";
-import { ArrowLeft, ArrowLeftRight, ChartLine, Copy, Download, FolderInput, FolderPlus, Layers, Loader2, Pencil, Plus, ScanLine, Search, SlidersHorizontal, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, BellPlus, ChartLine, Copy, Download, FolderInput, FolderPlus, Heart, Layers, Loader2, Pencil, Plus, ScanLine, Search, SlidersHorizontal, Trash2, Upload } from "lucide-react";
 import { CONDITIONS, CONDITION_LABEL, LANGUAGES, countOf, isList, newBinderId, paidOf, rowKey, toLines, toManaBoxRows, type CardPick, type CollectionBinder, type CollectionCard } from "@/lib/collection";
 import { CARD_TYPES, formatPrice, knownPrintings, pricePrintings, scryfallGet, type PriceRows } from "@/lib/cardPrices";
 import type { PriceKind } from "@/lib/storePrices";
@@ -201,6 +201,7 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
           <button type="button" onClick={() => show("add")} className={neutralBtn}><Plus className="w-4 h-4" aria-hidden /> Add card</button>
           {current ? (
             <>
+              {isList(current) && current.cards.length > 0 && <Link href={`${path}/wants?list=${encodeURIComponent(current.id)}`} className={neutralBtn}><BellPlus className="w-4 h-4" aria-hidden /> Watch prices</Link>}
               {!isList(current) && <Link href={`${path}/value?binder=${encodeURIComponent(current.id)}`} className={neutralBtn}><ChartLine className="w-4 h-4" aria-hidden /> Value</Link>}
               <button type="button" onClick={() => show("rename")} className={neutralBtn}><Pencil className="w-4 h-4" aria-hidden /> Rename</button>
               <button type="button" onClick={() => exportCsv([current], current.binder)} className={neutralBtn}><Download className="w-4 h-4" aria-hidden /> Export</button>
@@ -209,6 +210,7 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
           ) : (
             <>
               <button type="button" onClick={() => show("new")} className={neutralBtn}><FolderPlus className="w-4 h-4" aria-hidden /> New</button>
+              <Link href={`${path}/wants`} className={neutralBtn}><Heart className="w-4 h-4" aria-hidden /> Want list</Link>
               <button type="button" onClick={() => show("import")} className={neutralBtn}><Upload className="w-4 h-4" aria-hidden /> Import</button>
               {!empty && <>
                 <button type="button" onClick={() => exportCsv(binders, "collection")} className={neutralBtn}><Download className="w-4 h-4" aria-hidden /> Export</button>

@@ -6,6 +6,7 @@ import { DAILY, daysBetween, halfOf, ownedCards, packGrid, packKeys, packPrice, 
 import { countOf, paidOf } from "@/lib/collection";
 import { readCollection } from "./collection";
 import { ConflictError, commit, getDoc, listDocs, type Write } from "./firestore";
+import { checkWants } from "./wants";
 
 /** Dollars for normal, foil and etched */
 type Prices = Map<string, [number | null, number | null, number | null]>;
@@ -75,12 +76,16 @@ export async function recordPrices(uid: string, today: string, pricesFor = scryf
 
 let running: Promise<boolean> | null = null, failedAt = 0;
 
-/** Record today for everyone whose prices are kept (`priceOwners`). One at a time, and not again right after a failure. */
+/** Record today for everyone whose prices are kept (`priceOwners`), and check their want lists. One at a time, and not again right after a failure. */
 export function recordDue(): Promise<boolean> {
   if (Date.now() - failedAt < 60_000) return Promise.reject(new Error("It just failed; try again in a minute"));
   running ??= (async () => {
     let any = false;
-    for (const o of await listDocs("priceOwners")) any = await recordPrices(o.id, new Date().toISOString().slice(0, 10)) || any;
+    const today = new Date().toISOString().slice(0, 10);
+    const failed: unknown[] = [];
+    // The want list is looked at even when the history couldn't be added to
+    for (const o of await listDocs("priceOwners")) for (const job of [recordPrices, checkWants]) try { any = await job(o.id, today) || any; } catch (e) { failed.push(e); }
+    if (failed.length) throw failed[0];
     return any;
   })().catch(e => { failedAt = Date.now(); throw e; }).finally(() => { running = null; });
   return running;

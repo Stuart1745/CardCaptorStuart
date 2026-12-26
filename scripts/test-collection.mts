@@ -114,6 +114,69 @@ try {
     ok("but only the owner can start a record", (await fetch(`${SITE}/api/prices/record`, { method: "POST", headers: { Authorization: "Bearer x.y.z" } })).status === 403 && ![...docs.keys()].some(k => k.startsWith("priceOwners/")));
   }
 
+  // --- The want list ---
+  {
+    const { alertFor, atTarget, byCloseness, cheapest, priced, printsOf } = await import("../src/lib/wants");
+    type P = Parameters<typeof cheapest>[1][number]; type W = Parameters<typeof priced>[0];
+    const { checkWants } = await import("../src/lib/server/wants");
+    const { sendTo, sendToAll } = await import("../src/lib/server/push");
+    const { getDoc, listDocs } = await import("../src/lib/server/firestore");
+    const print = (id: number, usd: number | null, more: Partial<P> = {}, foil: number | null = null): P => ({ id: uuid(id), name: "Card", oracle_id: uuid(900), set: `s${id}`, set_name: `Set ${id}`, collector_number: "1", rarity: "rare", released_at: "2026-01-01", finishes: [], prices: { usd: usd === null ? null : String(usd), usd_foil: foil === null ? null : String(foil) }, ...more });
+    const list = [print(1, 9), print(2, 5, {}, 4), print(3, 0.5, { set_type: "memorabilia" }), print(4, 0.6, { border_color: "gold" }), print(5, 0.7, { lang: "ja" }), print(6, 0.8, { oversized: true }), print(7, null)];
+    ok("the cheapest that can be played, in the finish wanted", cheapest({}, list)?.usd === 4 && cheapest({}, list)?.f === "foil" && cheapest({ f: "normal" }, list)?.usd === 5 && cheapest({ f: "foil" }, list)?.id === uuid(2));
+    const only = (n: number) => ({ only: { id: uuid(n), s: "", sn: "", cn: "" } });
+    ok("or just the printing asked for, whatever it is", cheapest(only(1), list)?.usd === 9 && cheapest(only(3), list)?.usd === 0.5 && cheapest(only(7), list) === undefined && cheapest({ ...only(1), f: "foil" }, list) === undefined);
+    const want = (more: Partial<W> = {}): W => ({ id: "w", n: "Card", o: uuid(900), q: 1, a: "2026-01-01", img: uuid(1), target: 5, ...more });
+    const days = [6, 5, 4.9, 5.1, 4.8, 5.3, null, 5]; let w = want(); const met: number[] = [];
+    days.forEach((usd, i) => { const r = priced(w, [print(1, usd)], `2026-01-0${i + 1}`); w = r.want; if (r.met) met.push(i); });
+    ok("says so when a price is met, once, and again only after it was clearly above", met.join() === "1,7", met.join());
+    ok("remembers the lowest", w.low?.usd === 4.8 && w.low.on === "2026-01-05");
+    ok("no target, no alert", !priced(want({ target: undefined }), [print(1, 1)], "2026-01-01").met && !atTarget(want()));
+    ok("words for one and for many", alertFor([{ n: "Sol Ring", usd: 1, target: 1.5, sn: "Commander" }]).title === "Sol Ring is $1.00" && alertFor([1, 2, 3, 4, 5].map(i => ({ n: `C${i}`, usd: i, target: 9, sn: "" }))).body === "C1 $1.00, C2 $2.00, C3 $3.00, and 2 more");
+    ok("those at their price first, then the closest", [want({ id: "far", target: 1, now: { usd: 9 } as never }), want({ id: "none", target: undefined }), want({ id: "near", now: { usd: 6 } as never }), want({ id: "there", now: { usd: 5 } as never })].sort(byCloseness).map(x => x.id).join() === "there,near,far,none");
+    const asked: string[] = [], many = await printsOf(Array.from({ length: 20 }, (_, i) => uuid(i)), async p => { asked.push(decodeURIComponent(p)); return { data: [print(asked.length, 1)], has_more: asked.length === 1 }; });
+    ok("asks for many cards at once, page by page, within Scryfall's limit", asked.length === 3 && many.get(uuid(900))!.length === 3 && asked.every(a => a.split("&q=")[1].length <= 1000));
+
+    // The daily check, for an account of its own
+    const u = "wants1", putWant = (id: string, o: number, target: number) => put(`users/${u}/wants/${id}`, { n: { stringValue: `Want ${id}` }, o: { stringValue: uuid(o) }, q: { integerValue: "1" }, a: { stringValue: "2026-01-01" }, img: { stringValue: uuid(1) }, target: { integerValue: String(target) } });
+    let price = 10, looked = 0, sent: { title: string; body: string }[] = [], answer = { sent: 1, gone: 0, failed: 0 };
+    const get = async () => { looked++; return { data: [print(1, price, { oracle_id: uuid(901) }), print(2, 50, { oracle_id: uuid(902) })], has_more: false }; };
+    const send = async (_: string, n: { title: string; body: string }) => { sent.push(n); return answer; }, check = (day: string) => checkWants(u, day, get, send);
+    ok("nothing wanted, nothing asked", !(await check("2026-02-01")) && looked === 0);
+    putWant("a", 901, 8); putWant("b", 902, 8);
+    const read = async (id: string) => (await getDoc<W>(`users/${u}/wants/${id}`))!.data;
+    ok("prices each card once a day", await check("2026-02-01") && !(await check("2026-02-01")) && looked === 1 && (await read("a")).now?.usd === 10 && (await read("a")).on === "2026-02-01" && (await read("a")).target === 8 && !sent.length);
+    price = 7; answer = { sent: 0, gone: 0, failed: 1 };
+    ok("an alert that doesn't get through is an error", await check("2026-02-02").then(() => false, () => true) && sent.length === 1 && sent[0].title === "Want a is $7.00", JSON.stringify(sent));
+    answer = { sent: 1, gone: 0, failed: 0 };
+    ok("and is sent the next time, without pricing again", !(await check("2026-02-02")) && looked === 2 && sent.length === 2 && !(await check("2026-02-02")) && sent.length === 2);
+    ok("not again while it stays there", await check("2026-02-03") && sent.length === 2 && (await read("a")).hit === "2026-02-02");
+    const was = JSON.stringify([...docs]);
+    ok("when Scryfall doesn't answer, nothing is changed", await checkWants(u, "2026-02-04", async () => { throw new Error("down"); }, send).then(() => false, () => JSON.stringify([...docs]) === was));
+    ok("a card taken off meanwhile stays off", await checkWants(u, "2026-02-04", async () => { docs.delete(`users/${u}/wants/b`); return get(); }, send) && !docs.has(`users/${u}/wants/b`) && (await read("a")).on === "2026-02-04");
+    price = 20; await check("2026-02-05"); price = 6; sent = [];
+    await Promise.all([check("2026-02-06"), check("2026-02-06")].map(p => p.catch(() => {})));
+    ok("asked twice at once, prices are saved once", (await read("a")).hit === "2026-02-06" && sent.length >= 1 && sent.every(s => s.title === "Want a is $6.00"), JSON.stringify(sent));
+
+    // Sending: what Google answers decides what happens to the device
+    const real = globalThis.fetch, codes: Record<string, number[]> = { good: [200], old: [404], busy: [503, 200], bad: [400] }, calls: { token: string; body: string }[] = [];
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (!String(url).startsWith("https://fcm.googleapis.com/")) return real(url, init);
+      const { message } = JSON.parse(String(init!.body)); calls.push({ token: message.token, body: message.data.body });
+      return new Response("{}", { status: codes[message.token].length > 1 ? codes[message.token].shift() : codes[message.token][0] });
+    }) as typeof fetch;
+    const note = { title: "T", body: "B", url: "/collection/wants", tag: "wants" };
+    for (const t of ["good", "old", "bad"]) put(`users/${u}/devices/${t}`, { token: { stringValue: t }, name: { stringValue: t }, at: { stringValue: "x" } });
+    const count = await sendToAll(u, note);
+    ok("sends to every device, and forgets one that is gone", count.sent === 1 && count.gone === 1 && count.failed === 1 && (await listDocs(`users/${u}/devices`)).map(d => d.id).sort().join() === "bad,good", JSON.stringify(count));
+    ok("tries again when Google is busy, not when it refuses", await sendTo("busy", note) === "sent" && calls.filter(c => c.token === "busy").length === 2 && calls.filter(c => c.token === "bad").length === 1);
+    globalThis.fetch = real;
+    const r = await fetch(`${SITE}/api/alerts/test`, { method: "POST", body: JSON.stringify({ device: "a".repeat(32) }) });
+    ok("strangers can't send a test alert", r.status === 403);
+    const sw = await fetch(`${SITE}/sw.js`);
+    ok("the service worker is served, and not kept", sw.status === 200 && /javascript/.test(sw.headers.get("content-type") ?? "") && /max-age=0/.test(sw.headers.get("cache-control") ?? ""), String(sw.headers.get("cache-control")));
+  }
+
   // --- The game log ---
   {
     const { byDeck, byPlayer, newestFirst, podsOf, problemWith, tidy } = await import("../src/lib/games");
