@@ -21,4 +21,5 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Record today's prices
-        run: curl -sS --fail-with-body --max-time 280 --retry 3 --retry-delay 120 --retry-all-errors -X POST https://ccs.stuartrampy.me/api/prices/record
+        # --data "" sends a length of 0; without one, Google turns a POST away (411)
+        run: curl -sS --fail-with-body --max-time 280 --retry 3 --retry-delay 120 --retry-all-errors --data "" https://ccs.stuartrampy.me/api/prices/record
