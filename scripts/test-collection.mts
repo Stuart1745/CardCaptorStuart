@@ -357,6 +357,41 @@ try {
     ok("new cards go where the set already is, not to a deck", R.homeOf(shelf, "fdn") === "a" && R.homeOf(shelf, "tla") === undefined);
   }
 
+  // --- Deck checks ---
+  {
+    const { canLead, canPair, checkDeck, factsFor, ownLimit, sizeOff } = await import("../src/lib/deckCheck");
+    type Fact = import("../src/lib/deckCheck").FactCard;
+    const legal = { commander: "legal", modern: "legal", brawl: "legal", standardbrawl: "legal" };
+    const fact = (n: number, more: Partial<Fact> = {}): Fact => ({ id: uuid(n), name: `Card ${n}`, type_line: "Creature — Elf", oracle_text: "", color_identity: ["G"], legalities: legal, released_at: "2020-01-01", ...more });
+    const lead = fact(1, { type_line: "Legendary Creature — Elf", color_identity: ["B", "G"] }), land = fact(2, { type_line: "Basic Land — Forest" });
+    const run = (facts: Fact[], list: [n: number, qty: number, board?: string][], format = "Commander") => checkDeck({ id: "d", name: "D", format, thumbnail: "", colors: [], cards: list.map(([n, qty, board = "main"]) => ({ qty, name: facts.find(f => f.id === uuid(n))?.name ?? `Card ${n}`, board: board as "main", type: "", cmc: 0, printing: uuid(n) })) }, new Map(facts.map(f => [f.id, f])), "2026-12-26");
+    const titles = (r: ReturnType<typeof run>) => r.problems.map(p => p.title).join("|");
+    const good = run([lead, land, fact(3)], [[1, 1, "commander"], [2, 98], [3, 1]]);
+    ok("a good deck is ready to play", !good.problems.length && good.fine.join() === "100 cards,all legal in Commander,all in your commander's colors,no extra copies");
+    ok("counts the cards, commander included", titles(run([lead, land], [[1, 1, "commander"], [2, 98]])) === "1 card short" && titles(run([lead, land], [[1, 1, "commander"], [2, 101]])) === "2 cards too many");
+    ok("other formats only have a least", titles(run([land], [[2, 75]], "Modern")) === "" && titles(run([land], [[2, 59]], "Modern")) === "1 card short" && titles(run([land], [[2, 60], [2, 16, "sideboard"]], "Modern")) === "1 card too many in the sideboard" && sizeOff({ format: "Other", cards: [] }) === 0);
+    const with3 = (more: Partial<Fact>, qty = 1) => run([lead, land, fact(3, more)], [[1, 1, "commander"], [2, 99 - qty], [3, qty]]);
+    ok("banned, not legal and not out yet are told apart", titles(with3({ legalities: { commander: "banned" } })) === "Banned in Commander" && titles(with3({ legalities: { commander: "not_legal" } })) === "Not legal in Commander" && titles(with3({ legalities: { commander: "not_legal" }, released_at: "2027-02-05" })) === "Not out yet" && !titles(with3({ name: "Griselbrand", legalities: { commander: "banned" } })));
+    ok("a gold-bordered copy is a note, not a ban", (r => !r.problems.length && r.notes.length === 1)(with3({ border_color: "gold", legalities: { commander: "not_legal" } })));
+    const blue = with3({ color_identity: ["U", "G"] });
+    ok("names cards outside the commander's colors", titles(blue) === "Outside your commander's colors" && blue.problems[0].cards[0].note === "blue" && blue.problems[0].detail.includes("black and green") && !titles(with3({ color_identity: [] })));
+    ok("one of each, unless the card says otherwise", titles(with3({}, 2)) === "Too many copies" && !titles(with3({ oracle_text: "A deck can have any number of cards named Card 3." }, 30)) && !titles(with3({ oracle_text: "A deck can have up to nine cards named Card 3." }, 9)) && titles(with3({ oracle_text: "A deck can have up to nine cards named Card 3." }, 10)) === "Too many copies" && ownLimit(land) === Infinity);
+    ok("four of each elsewhere, sideboard included", titles(run([land, fact(3)], [[2, 57], [3, 3], [3, 2, "sideboard"]], "Modern")) === "Too many copies" && !titles(run([land, fact(3)], [[2, 57], [3, 3], [3, 1, "sideboard"]], "Modern")));
+    ok("a deck needs a commander that can be one", titles(run([land], [[2, 100]])) === "No commander" && titles(run([fact(1), land], [[1, 1, "commander"], [2, 99]])) === "Can't be a commander");
+    ok("who can be a commander", canLead(fact(5, { type_line: "Legendary Planeswalker — Jace", oracle_text: "Jace can be your commander." })) && !canLead(fact(5, { type_line: "Legendary Planeswalker — Jace" })) && canLead(fact(5, { type_line: "Legendary Planeswalker — Jace" }), "Brawl") && canLead(fact(5, { type_line: "Legendary Artifact — Vehicle", power: "4" })) && !canLead(fact(5, { type_line: "Legendary Artifact" })));
+    const p = (oracle_text: string, name = "X", type_line = "Legendary Creature — Human") => fact(6, { oracle_text, name, type_line });
+    ok("who can be commanders together", canPair(p("Partner (You can have two commanders if both have partner.)"), p("Flying\nPartner")) && !canPair(p("Partner"), p("Flying")) && canPair(p("Partner—Survivors (x)"), p("Partner—Survivors")) && !canPair(p("Partner—Survivors"), p("Partner")) && canPair(p("Partner with Y (x)", "X"), p("Partner with X", "Y")) && !canPair(p("Partner with Y", "X"), p("Partner with Q", "Z")) && canPair(p("Friends forever (x)"), p("Partner—Friends forever (x)"))
+      && canPair(p("Choose a Background (x)"), p("", "B", "Legendary Enchantment — Background")) && canPair(p("Doctor's companion (x)"), p("", "D", "Legendary Creature — Time Lord Doctor")));
+    const token = { id: uuid(9), component: "token", name: "Elf", type_line: "Token Creature — Elf" }, elf = fact(9, { name: "Elf", oracle_id: "elf", type_line: "Token Creature — Elf", power: "1", toughness: "1", colors: ["G"] });
+    const makers = [lead, land, fact(3, { all_parts: [token, { id: uuid(3), component: "combo_piece", name: "Card 3", type_line: "Card" }], oracle_text: "Put a +1/+1 counter on it. Roll a d20." }), fact(4, { all_parts: [{ ...token, id: uuid(10) }, { id: uuid(11), component: "combo_piece", name: "Foretell", type_line: "Card" }, { id: uuid(12), component: "combo_piece", name: "Other", type_line: "Creature" }] })];
+    const asked: string[][] = [], facts = await factsFor([3, 4].map(n => ({ qty: 1, name: `Card ${n}`, board: "main" as const, type: "", cmc: 0, printing: uuid(n) })), async ids => { asked.push(ids); return new Map([...makers, elf, { ...elf, id: uuid(10) }].filter(f => ids.includes(f.id)).map(f => [f.id, f])); });
+    ok("looks up the tokens, and nothing else that is linked", asked.length === 2 && asked[1].join() === `${uuid(9)},${uuid(10)}`);
+    const t = run([...makers, elf, { ...elf, id: uuid(10) }], [[1, 1, "commander"], [2, 97], [3, 1], [4, 1]]);
+    ok("one token with two printings is listed once, with its makers", t.tokens.length === 1 && t.tokens[0].about === "1/1 green" && t.tokens[0].from.join() === "Card 3,Card 4" && facts.size === 4);
+    ok("counters and dice", t.extras.map(e => e.name).sort().join() === "+1/+1 counters,a d20");
+    ok("cards that couldn't be looked up are owned up to", (r => !r.fine.includes("all legal in Commander") && r.notes[0].startsWith("1 card couldn't"))(run([lead, land], [[1, 1, "commander"], [2, 98], [3, 1]])));
+  }
+
   // --- A deck's cards ---
   const { findCopies } = await import("../src/lib/deckCopies");
   const b = (id: string, kind: string, cards: CollectionCard[]): CollectionBinder => ({ id, binder: id, kind, cards, rev: 0 });

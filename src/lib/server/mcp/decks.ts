@@ -3,6 +3,7 @@
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { bracketCuts, bracketStepsUp, replacementQueries, type NearCombo } from "@/lib/bracketEdges";
+import { checkDeck, factsFor, type FactCard } from "@/lib/deckCheck";
 import { cardKey, deckLine, editDecklistText, textFromCards, type AddLine } from "@/lib/deckText";
 import {
   DECK_FORMATS, bracketLabel, bracketReasons, colorIdentityOf, coverArtFor, deckBracket, deckFromText, deckSize, fetchCardByName, gameChangersIn, groupDeck,
@@ -12,7 +13,7 @@ import { gameChangerAlternatives, isGameChanger } from "@/lib/gameChangers";
 import { notesForDeck } from "../contentNotes";
 import { commit, getDoc, listDocs, type Write } from "../firestore";
 import { SITE } from "../oauth";
-import { OVERWRITE, READ, WRITE, day, deckSummaries, findDeck, plural, siteApi, text, warningsText, type Caller } from "./shared";
+import { OVERWRITE, READ, WRITE, day, deckSummaries, findDeck, plural, scryfallPrintings, siteApi, text, warningsText, type Caller } from "./shared";
 
 const deckRef = z.string().min(1).max(100).describe("Deck ID from list_decks, or its exact name");
 const deckUrl = (id: string) => `${SITE}/decks/${id}`;
@@ -63,6 +64,27 @@ export function registerDeckTools(server: McpServer) {
       "\n## Cards",
       view === "decklist" ? d.decklistText || textFromCards(d.cards)
         : `Number in [brackets] is mana value.\n${(view === "types" ? groupDeck : groupDeckByRole)(d.cards).map(g => `\n**${g.label}** (${g.count})\n${g.cards.map(line).join("\n")}`).join("\n")}`,
+    );
+  });
+
+  server.registerTool("check_deck", {
+    title: "Check a deck is ready to play",
+    description: "What is wrong with a deck, if anything: its size, cards that are banned or not legal in its format, too many copies, cards outside the commander's colors, and commanders that can't be. Also the tokens, emblems and counters to bring for it. Worth running after changing a deck's cards.",
+    inputSchema: z.strictObject({ deck: deckRef }),
+    annotations: READ,
+  }, async ({ deck: ref }) => {
+    const { deck: d } = await findDeck(ref);
+    if (!d.cards.length) return text(`${d.name} has no cards yet.`);
+    const facts = await factsFor(d.cards, async ids => await scryfallPrintings(ids) as Map<string, FactCard>);
+    if (!facts.size) throw new Error("Scryfall couldn't be reached, so the deck wasn't checked. Try again in a minute.");
+    const r = checkDeck(d, facts, new Date().toISOString().slice(0, 10));
+    return text(
+      `# ${d.name} (${d.id}): ${r.problems.length ? `${plural(r.problems.length, "thing")} to fix` : r.fine.length ? "ready to play" : `no rules to check for ${d.format}`}`, deckUrl(d.id),
+      ...r.problems.map(p => `\n**${p.title}**\n${p.detail}${p.cards.map(c => `\n- ${c.name}${c.note ? ` (${c.note})` : ""}`).join("")}`),
+      r.fine.length > 0 && `\nIn order: ${r.fine.join(", ")}.`,
+      ...r.notes.map(n => `Note: ${n}`),
+      r.tokens.length > 0 && `\n## Tokens to bring (${r.tokens.length})\n${r.tokens.map(t => `- ${t.name}${t.about ? `, ${t.about}` : ""}: from ${t.from.join("; ")}`).join("\n")}`,
+      r.extras.length > 0 && `\nAlso handy: ${r.extras.map(e => `${e.name} (${plural(e.cards, "card")})`).join(", ")}.`,
     );
   });
 

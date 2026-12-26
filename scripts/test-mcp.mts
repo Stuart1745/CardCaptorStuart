@@ -121,6 +121,7 @@ try {
   await expect("get_deck unknown", "get_deck", { deck: "nope" }, ["list_decks"], true);
   await expect("get_deck path trick", "get_deck", { deck: "../users/owner1" }, ["No deck"], true);
   await expect("check_bracket", "check_bracket", { deck: "fin-ffx" }, ["Farewell", "Bracket 2", "Austere Command"]);
+  await expect("check_deck", "check_deck", { deck: "fin-ffx" }, ["ready to play", "In order: 100 cards, all legal in Commander", /## Tokens to bring \(\d+\)\n- [\s\S]*\n- Spirit, 1\/1 white: from /, "+1/+1 counters ("]);
   await expect("list_game_changers", "list_game_changers", {}, ["59 Game Changers", "Mox Opal"]);
   await expect("search_cards", "search_cards", { query: "!\"Sol Ring\"" }, ["Sol Ring", "3 owned (3 in Rares)"]);
   await expect("search_cards owned", "search_cards", { query: "otag:life-drain id<=b t:creature", owned_only: true }, [/Blood Artist|none is in the collection/]);

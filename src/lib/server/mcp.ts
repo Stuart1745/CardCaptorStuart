@@ -9,7 +9,7 @@ import type { Caller } from "./mcp/shared";
 const INSTRUCTIONS = `Cardcaptor Stuart is the owner's Magic: The Gathering site: Commander decks, sealed play boxes and the card collection.
 - Start with list_decks or list_play_boxes to get IDs.
 - Check what is owned (check_collection, or search_cards with owned_only) before suggesting cards to buy.
-- Commander brackets follow Wizards' December 14, 2026 update: 1 Exhibition, 2 Battlecruiser, 3 Clash, 4 High-Power, 5 Unlimited. list_game_changers has the current Game Changers list; don't rely on memory for it. Run check_bracket after changing a deck.
+- Commander brackets follow Wizards' December 14, 2026 update: 1 Exhibition, 2 Battlecruiser, 3 Clash, 4 High-Power, 5 Unlimited. list_game_changers has the current Game Changers list; don't rely on memory for it. Run check_bracket and check_deck after changing a deck.
 - The site is public: anything written to a deck can be read by anyone.
 - The collection is read-only here: the owner sorts it into binders on the site's Collection page.
 - Every deck change keeps the version before it; restore_deck brings one back.`;

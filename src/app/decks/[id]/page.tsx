@@ -14,6 +14,8 @@ import { DEFAULT_DECKS, type Deck, type DeckCardEntry, deckSize, groupDeck, link
 import { ManaIcon } from "@/components/ManaIcon";
 import { FloatingPreview } from "@/components/FloatingPreview";
 import { BracketPanel } from "@/components/BracketPanel";
+import { DeckChecks, TokenList } from "@/components/deckcheck/DeckChecks";
+import { useDeckCheck } from "@/components/deckcheck/useDeckCheck";
 import { DeckCopies } from "@/components/collection/DeckCopies";
 import { collectionApi } from "@/components/collection/useCollectionApi";
 import { ContentWarnings } from "@/components/ContentWarnings";
@@ -93,6 +95,8 @@ export default function DeckDetailsPage() {
       }
     })();
   }, [id]);
+
+  const checked = useDeckCheck(loading ? null : deck), check = checked.step === "done" ? checked.check : null;
 
   // Prices for signed-in visitors, once the saved deck has loaded
   useEffect(() => {
@@ -361,6 +365,8 @@ export default function DeckDetailsPage() {
               )}
             </header>
 
+            {!!deck.cards?.length && <DeckChecks state={checked} cardLink={cardLink} onEdit={isAdmin ? () => setIsEditorOpen(true) : undefined} />}
+
             {bracket && <BracketPanel deck={deck} cardLink={cardLink} />}
 
             {(hasGuide || hasPrimer) && (
@@ -430,6 +436,14 @@ export default function DeckDetailsPage() {
                     </a>
                   </li>
                 ))}
+                {!!check?.tokens.length && (
+                  <li className="mt-1 pt-1.5 border-t border-paper-100 dark:border-paper-800">
+                    <a href="#tokens" className="flex items-center justify-between gap-3 rounded-md px-2 py-1 -mx-2 hover:bg-paper-50 dark:hover:bg-paper-800 text-paper-700 dark:text-paper-200">
+                      <span>Tokens to bring</span>
+                      <span className="tabular-nums text-paper-500 dark:text-paper-400">{check.tokens.length}</span>
+                    </a>
+                  </li>
+                )}
               </ul>
               {curve.some(n => n > 0) && (
                 <div className="mt-4 pt-4 border-t border-paper-100 dark:border-paper-800">
@@ -504,6 +518,7 @@ export default function DeckDetailsPage() {
                 </div>
               </section>
             ))}
+            {check && <TokenList check={check} id="tokens" onShow={showImage} onHide={hidePreview} />}
           </div>
         )}
       </div>

@@ -163,6 +163,18 @@ Play nights friends sign up for: `/events` (the list) and `/events/{id}` (one ev
 
 ---
 
+## Deck checks
+
+On every deck page, for everyone who opens it, and in the MCP tool `check_deck` (rules in `src/lib/deckCheck.ts`, screens in `src/components/deckcheck/`): deck size, cards that are banned, not legal or not out yet, too many copies, cards outside the commander's colors, and commanders that can't be one or can't be paired. The Deck Hub shows only a wrong size ("1 card short"), which needs no lookup.
+
+- **Nothing is stored.** Each visit asks Scryfall about the deck's exact printings, then about the tokens they make, so bans and new sets need no update here.
+- **Tokens to bring** groups printings by `oracle_id` and names the cards that make each one. Emblems and helper cards (the Monarch) are in; reminder cards (Foretell) are left out. Counters and dice are read from the rules text.
+- **Recently unbanned cards** that Scryfall still lists as banned go through `isStillBanned`.
+- Limited and other formats have only a least size; the format "Other" has no rules to check.
+- Test: in `test:collection` and `test:mcp`.
+
+---
+
 ## Game log
 
 `/decks/games`, owner only (`src/components/games/`, sums in `src/lib/games.ts`): who played, which deck, who won. Kept in `users/{uid}/games`, never in the public `decks`, because it holds friends' names; the usage log doesn't note what is tapped there.

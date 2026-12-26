@@ -5,6 +5,7 @@ import Link from "next/link";
 import { QrCode, ExternalLink, X, Users } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { type Deck, linkLabel, deckSize, deckBracket } from "@/lib/decks";
+import { sizeOff } from "@/lib/deckCheck";
 import { ManaIcon } from "@/components/ManaIcon";
 import { formatPrice } from "@/lib/cardPrices";
 
@@ -14,7 +15,7 @@ export function DeckCard({ deck, onPodSelect, value }: { deck: Deck; onPodSelect
   // QR points at this app's deck page (it has the full list); falls back to the external link.
   const shareUrl = typeof window !== "undefined" ? `${window.location.origin}/decks/${deck.id}` : (deck.link ?? "");
   const size = deckSize(deck.cards ?? []);
-  const bracket = deckBracket(deck);
+  const bracket = deckBracket(deck), off = sizeOff(deck);
 
   return (
     <>
@@ -51,6 +52,7 @@ export function DeckCard({ deck, onPodSelect, value }: { deck: Deck; onPodSelect
               <span className="sticker text-xs font-semibold uppercase tracking-wider text-emerald-950 bg-mint px-2 py-1 rounded-md">
                 {deck.format}{size > 0 ? ` · ${size}` : ""}
               </span>
+              {off !== 0 && <span className="sticker text-xs font-semibold text-amber-950 bg-butter px-2 py-1 rounded-md">{Math.abs(off)} {Math.abs(off) === 1 ? "card" : "cards"} {off < 0 ? "short" : "too many"}</span>}
               {deck.precon && (
                 <span title={`Preconstructed: ${deck.precon}`} className="sticker text-xs font-semibold uppercase tracking-wider text-sky-950 bg-sky-200 px-2 py-1 rounded-md">
                   Precon
