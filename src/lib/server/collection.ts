@@ -78,8 +78,11 @@ export async function readCollection(uid: string): Promise<CollectionBinder[]> {
 
 export interface CollectionChange { changed: CollectionBinder[]; deleted: string[] }
 
+/** What else to save in the same commit, from the binders before and after */
+type Also = (before: Map<string, CollectionBinder>, changed: CollectionBinder[], deleted: string[]) => Write[];
+
 /** Apply the changes in a request, and return the binders that are different now. */
-export async function changeCollection(uid: string, body: unknown): Promise<CollectionChange> {
+export async function changeCollection(uid: string, body: unknown, also?: Also): Promise<CollectionChange> {
   const parsed = Request_.safeParse(body);
   if (!parsed.success) throw new CollectionError(`That change wasn't understood (${parsed.error.issues[0]?.path.join(".") || "body"}). Nothing was changed.`);
   const { request } = parsed.data, ops = parsed.data.ops as CollectionOp[], only = touched(ops);
@@ -107,6 +110,7 @@ export async function changeCollection(uid: string, body: unknown): Promise<Coll
     }
     for (const [i, old] of before) if (!after.has(i)) { writes.push({ delete: `${at(uid)}/${i}`, ifUpdateTime: old.updateTime }); deleted.push(i); }
     try {
+      if (also && writes.length) writes.push(...also(new Map(docs.map(d => [d.binder.id, d.binder])), changed, deleted));
       await commit(writes);
       // A binder that was already gone is deleted as far as the page is concerned
       return { changed, deleted: [...new Set([...deleted, ...deletedBy(ops).filter(i => !after.has(i))])] };

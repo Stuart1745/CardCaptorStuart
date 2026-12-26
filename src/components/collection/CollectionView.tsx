@@ -11,6 +11,7 @@ import type { PriceKind } from "@/lib/storePrices";
 import { dangerBtn, inputCls, labelCls, neutralBtn, primaryBtn, quietBtn } from "../formStyles";
 import { FloatingPreview } from "../FloatingPreview";
 import { ManaBoxImporter } from "../ManaBoxImporter";
+import { AppChanges } from "./AppChanges";
 import { AddCardDialog, CardDialog } from "./CardDialogs";
 import { BinderOptions, BinderPicker, BulkDialog, Dialog, MARKS, Problem, aboutCopy, cardImage, downCls, plural, signed, upCls, whole } from "./ui";
 import { PasteList } from "./PasteList";
@@ -251,6 +252,8 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
               </div>
             ))}
           </dl>
+
+          {!open && api?.appChanges && <AppChanges api={api.appChanges} onUndone={store.reload} />}
 
           {api?.kingdom && (
             <section aria-label="Other prices" className="mb-5">

@@ -8,7 +8,7 @@ import { isAdminUser } from "@/lib/admin";
 
 type Access = "read" | "write";
 const CHOICES: { value: Access; label: string; detail: string }[] = [
-  { value: "write", label: "View and edit", detail: "Also create, change and delete decks, and update play boxes. Deck changes can be undone." },
+  { value: "write", label: "View and edit", detail: "Also create, change and delete decks, add, move and remove cards in your collection, and update play boxes. Deck and collection changes can be undone." },
   { value: "read", label: "View only", detail: "Read your decks, play boxes and card collection. It can't change anything." },
 ];
 

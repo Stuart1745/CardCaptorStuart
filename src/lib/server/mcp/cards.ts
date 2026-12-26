@@ -1,4 +1,4 @@
-// MCP tools for cards: Scryfall search, and the owner's collection (read only; it is changed on the site's Collection page).
+// MCP tools for cards: Scryfall search, and reading the owner's collection (collection.ts has the ones that change it).
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { cardKey } from "@/lib/deckText";
@@ -23,6 +23,9 @@ function collection(uid: string) {
   value.catch(() => kept.delete(uid));
   return value;
 }
+
+/** Read it afresh next time: it was just changed */
+export const forgetCollection = (uid: string) => { kept.delete(uid); };
 
 /** Card name -> the copies owned */
 async function ownedByName(uid: string) {
@@ -151,7 +154,7 @@ Set owned_only to find cards for a deck from what is already in the collection.`
     annotations: { ...READ, openWorldHint: false },
   }, async () => {
     const { cards, importedAt } = await collection(uid);
-    if (!cards.length) return text("The collection is empty. Cards are added on the site's Collection page.");
+    if (!cards.length) return text("The collection is empty.");
     const byBinder = new Map<string, Owned[]>(), owned = cards.filter(c => !isList(c));
     for (const c of cards) byBinder.set(`${c.binder} (${c.kind})`, [...(byBinder.get(`${c.binder} (${c.kind})`) ?? []), c]);
     const paid = (l: Owned[]) => money(l.reduce((n, c) => n + (c.p ?? 0) * c.q, 0));

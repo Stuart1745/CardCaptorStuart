@@ -73,7 +73,7 @@ export default function PrivacyPage() {
       <h2>Connected AI apps</h2>
       <p>
         The site owner can connect an AI app (Claude, Gemini or Antigravity) to their own account. A connected app can read the
-        owner&apos;s decks, play boxes and card collection and, if allowed, change decks and boxes. The site keeps the app&apos;s
+        owner&apos;s decks, play boxes and card collection and, if allowed, change them. The site keeps the app&apos;s
         name, when it was connected and a scrambled copy of its access key, until it is disconnected. No one else&apos;s
         information is shared with these apps.
       </p>

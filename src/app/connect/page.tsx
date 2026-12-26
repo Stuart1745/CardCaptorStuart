@@ -33,8 +33,8 @@ export default function ConnectPage() {
       <div className="max-w-3xl mx-auto">
         <h1 className="text-3xl font-brand font-bold text-paper-900 dark:text-paper-50"><span className="washi">Connect Claude or Gemini</span></h1>
         <p className="mt-2 max-w-prose text-paper-700 dark:text-paper-200">
-          Claude, Gemini and Antigravity can work with this site directly: read and edit decks, check brackets, look up what&apos;s in the
-          collection, and keep play boxes up to date. Only the site&apos;s owner can connect one.
+          Claude, Gemini and Antigravity can work with this site directly: read and edit decks, check brackets, look up and
+          sort the collection, and keep play boxes up to date. Only the site&apos;s owner can connect one.
         </p>
 
         <section aria-labelledby="address" className="mt-8">

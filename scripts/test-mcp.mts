@@ -167,6 +167,39 @@ try {
   await expect("undelete", "restore_deck", { deck_id: id, version: gone.split("\n").find(l => l.includes('"Deleted"'))!.slice(2).split(":")[0] }, ["Restored Test Brew"]);
   ok("undelete: back", has(id, "Goblin Guide"));
 
+  // --- The collection ---
+  type Row = { n: string; s: string; cn: string; q: number; f?: string; c?: string; p?: number; id: string };
+  const bin = (name: string) => [...docs].filter(([k]) => k.startsWith("users/owner1/collection/")).map(([, d]) => d.fields as Record<string, { stringValue?: string }>).find(f => f.binder.stringValue === name);
+  const inside = (name: string): Row[] => JSON.parse(bin(name)?.cards.stringValue ?? "[]");
+  const whole = () => JSON.stringify([...docs].filter(([k]) => k.startsWith("users/owner1/collection/")).map(([k, d]) => { const f = d.fields as Record<string, { stringValue?: string }>; return [k, f.binder.stringValue, (JSON.parse(f.cards.stringValue!) as Row[]).map(r => JSON.stringify(Object.entries(r).sort())).sort()]; }).sort());
+  const start = whole(), undoOf = (out: string) => out.match(/change="([\w-]+)"/)![1];
+  const added = await expect("add cards", "add_cards_to_collection", { binder: "Trades", create_binder: true, cards: [{ name: "Counterspell", set: "DMR", collector_number: "45", quantity: 2, condition: "light_played" }, { name: "Rhystic Study", quantity: 1, paid: 20 }] }, ["Added 3 cards to Trades", "2 Counterspell (DMR) 45, lightly played", "$20.00 each", "had no set"]);
+  ok("add: saved with today's price and what was paid", (r => r.length === 2 && r.find(c => c.n === "Counterspell")?.c === "light_played" && r.find(c => c.n === "Counterspell")!.p! > 0 && r.find(c => c.n === "Rhystic Study")?.p === 20)(inside("Trades")), JSON.stringify(inside("Trades")));
+  await expect("add: seen at once by the reading tools", "check_collection", { names: ["Counterspell"] }, ["2 in Trades"]);
+  await expect("add: no such binder", "add_cards_to_collection", { binder: "Nope", cards: [{ name: "Sol Ring" }] }, ["no binder called", "Rares"], true);
+  await expect("add: wrong number", "add_cards_to_collection", { binder: "Rares", cards: [{ name: "Sol Ring", set: "DMR", collector_number: "45" }] }, ["is Counterspell", "Nothing was changed"], true);
+  await expect("add: misspelled", "add_cards_to_collection", { binder: "Rares", cards: [{ name: "Sool Ringg" }] }, ["Not found: Sool Ringg"], true);
+  await expect("add: a finish it doesn't come in", "add_cards_to_collection", { binder: "Rares", cards: [{ name: "Black Lotus", set: "LEA", collector_number: "232", finish: "foil" }] }, ["comes only in normal"], true);
+  const moved = await expect("move some", "move_cards_in_collection", { cards: [{ name: "sol ring", quantity: 2 }], from: "Rares", to: "Trades" }, ["Moved 2 Sol Ring to Trades", "from Rares"]);
+  ok("move: none lost, none made", inside("Rares").find(c => c.n === "Sol Ring")?.q === 1 && inside("Trades").find(c => c.n === "Sol Ring")?.q === 2);
+  await expect("move: more than there are", "move_cards_in_collection", { cards: [{ name: "Sol Ring", quantity: 9 }], from: "Rares", to: "Trades" }, ["only 1 of Sol Ring in Rares", "Nothing was changed"], true);
+  await expect("remove: which ones is unclear", "remove_cards_from_collection", { cards: [{ name: "Sol Ring", quantity: 1 }] }, ["could be any of", "in Rares", "in Trades"], true);
+  await expect("undo out of order is refused", "undo_collection_change", { change: undoOf(added) }, ["changed since"], true);
+  const fixed = await expect("correct a card", "change_cards_in_collection", { cards: [{ name: "Counterspell" }], set_to: { condition: "near_mint", paid: 1.5, signed: true } }, ["Changed 2 Counterspell", "signed yes"]);
+  ok("correct: saved", (c => !c.c && c.p === 1.5)(inside("Trades").find(c => c.n === "Counterspell")!));
+  const took = await expect("remove", "remove_cards_from_collection", { cards: [{ name: "Rhystic Study" }], from: "Trades" }, ["Took out 1 Rhystic Study"]);
+  await expect("a full binder can't just be deleted", "organize_binders", { action: "delete", binder: "Trades" }, ["Say where they go"], true);
+  const dropped = await expect("delete a binder", "organize_binders", { action: "delete", binder: "Trades", move_cards_to: "Rares" }, ["moved its 4 cards to Rares"]);
+  ok("delete: its cards moved", !bin("Trades") && inside("Rares").some(c => c.n === "Counterspell"));
+  await expect("rename needs a name", "organize_binders", { action: "rename", binder: "Rares" }, ["new_name"], true);
+  await expect("lists the changes", "undo_collection_change", {}, ["Deleted Trades", "Moved 2 Sol Ring", "Added 3 cards"]);
+  // The page's own way to the same thing needs the owner
+  ok("page: changes need the owner", (await fetch(`${SITE}/api/collection/changes`)).status === 403 && (await post("/api/collection/changes", { undo: undoOf(dropped) })).status === 403);
+  for (const [what, out] of [["delete", dropped], ["remove", took], ["correct", fixed], ["move", moved], ["add", added]] as const) await expect(`undo ${what}`, "undo_collection_change", { change: undoOf(out) }, ["Undone"]);
+  ok("undone one by one, the collection is exactly as it was", whole() === start, `${start}\n${whole()}`);
+  await expect("undo twice", "undo_collection_change", { change: undoOf(added) }, ["already undone"], true);
+  ok("what is kept is only in the owner's own data", [...docs.keys()].filter(k => k.includes("istory/") && k.includes("ollection")).every(k => k.startsWith("users/owner1/collectionHistory/")));
+
   await expect("open packs", "open_packs", { box: "Avatar", packs: 3 }, ["30 -> 27"]);
   await expect("open too many", "open_packs", { box: "Avatar", packs: 28 }, ["Nothing was changed"], true);
   await expect("put back", "open_packs", { box: "Avatar", packs: -3 }, ["27 -> 30"]);

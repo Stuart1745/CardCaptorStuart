@@ -6,6 +6,7 @@ import { CollectionError, applyOps, type CollectionBinder, type CollectionOp } f
 import type { KingdomRows, StoreRates } from "@/lib/storePrices";
 import type { PastTrade } from "@/lib/trade";
 import type { GridDoc, IndexDoc } from "@/lib/priceHistory";
+import type { AppChangesApi } from "./AppChanges";
 
 export interface CollectionChange { changed: CollectionBinder[]; deleted: string[] }
 /** Where the collection is kept. The page uses /api/collection. */
@@ -19,6 +20,8 @@ export interface CollectionApi {
   rates?: { load(): Promise<StoreRates | null>; save(r: StoreRates): Promise<void> };
   /** Past prices: null when none are kept yet. `start` begins keeping them. */
   history?: { load(): Promise<{ index: IndexDoc; grids: GridDoc[] } | null>; start(): Promise<void> };
+  /** What connected AI apps changed */
+  appChanges?: AppChangesApi;
   /** Trades that were recorded, newest first */
   trades?: { load(): Promise<PastTrade[]>; save(t: PastTrade): Promise<void>; remove(id: string): Promise<void> };
 }

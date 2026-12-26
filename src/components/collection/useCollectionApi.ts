@@ -11,6 +11,7 @@ import type { KingdomRows, StoreRates } from "@/lib/storePrices";
 import type { PastTrade } from "@/lib/trade";
 import type { GridDoc, IndexDoc } from "@/lib/priceHistory";
 import { CollectionError, type CollectionBinder } from "@/lib/collection";
+import type { AppChange } from "./AppChanges";
 import type { CollectionApi, CollectionChange } from "./useCollection";
 
 /** The owner's collection over /api/collection */
@@ -41,6 +42,10 @@ export function collectionApi(user: User): CollectionApi {
         return index && days ? { index, grids: [...docs.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, d]) => d as unknown as GridDoc).concat(days) } : null;
       },
       start: async () => { await call({}, "/api/prices/record"); },
+    },
+    appChanges: {
+      load: async () => (await call<{ changes: AppChange[] }>(undefined, "/api/collection/changes")).changes,
+      undo: id => call({ undo: id }, "/api/collection/changes"),
     },
     trades: {
       load: async () => (await getDocs(query(collection(db!, "users", user.uid, "trades"), orderBy("at", "desc"), limit(100)))).docs.map(d => ({ ...d.data(), id: d.id }) as PastTrade),
