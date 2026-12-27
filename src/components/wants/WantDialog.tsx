@@ -13,12 +13,12 @@ export const search: Search = path => scryfallGet(path);
 export const finishName = (f?: "foil" | "etched") => (f === "etched" ? "etched foil" : f ?? "");
 
 /** Add a card to the want list, or change one: which printing, which finish, and the price to wait for. */
-export function WantDialog({ was, onSave, onRemove, onGot, onClose }: {
-  was?: Want; onSave: (w: Want) => Promise<string | null>; onRemove?: () => void; onGot?: (print: WantPrint, f?: "foil" | "etched") => void; onClose: () => void;
+export function WantDialog({ was, start, onSave, onRemove, onGot, onClose }: {
+  was?: Want; /** The card to add, when it is known already */ start?: Pick<Want, "n" | "o" | "img">; onSave: (w: Want) => Promise<string | null>; onRemove?: () => void; onGot?: (print: WantPrint, f?: "foil" | "etched") => void; onClose: () => void;
 }) {
-  const [card, setCard] = useState(was && { n: was.n, o: was.o, img: was.img }), [only, setOnly] = useState(was?.only);
+  const [card, setCard] = useState(was ? { n: was.n, o: was.o, img: was.img } : start), [only, setOnly] = useState(was?.only);
   const [f, setF] = useState<Want["f"]>(was?.f), [q, setQ] = useState(was?.q ?? 1), [target, setTarget] = useState(was?.target === undefined ? "" : String(was.target));
-  const [picking, setPicking] = useState(!was), [prints, setPrints] = useState<{ of: string; list: WantPrint[] | null } | null>(null);
+  const [picking, setPicking] = useState(!was && !start), [prints, setPrints] = useState<{ of: string; list: WantPrint[] | null } | null>(null);
   const [saving, setSaving] = useState(false), [error, setError] = useState<string | null>(null);
 
   const oracle = card?.o;
@@ -55,7 +55,7 @@ export function WantDialog({ was, onSave, onRemove, onGot, onClose }: {
   return (
     <Dialog title={card.n} onClose={onClose} footer={
       <div className="flex flex-wrap items-center justify-between gap-2">
-        {onRemove ? <button type="button" onClick={onRemove} className={dangerBtn}><Trash2 className="w-4 h-4" aria-hidden /> Remove</button> : <button type="button" onClick={() => setPicking(true)} className={neutralBtn}>Back</button>}
+        {onRemove ? <button type="button" onClick={onRemove} className={dangerBtn}><Trash2 className="w-4 h-4" aria-hidden /> Remove</button> : <button type="button" onClick={() => (start ? onClose() : setPicking(true))} className={neutralBtn}>{start ? "Cancel" : "Back"}</button>}
         <div className="flex gap-2">
           {onGot && <button type="button" onClick={() => got && onGot(got, now?.f)} disabled={!got} className={neutralBtn}><PackageCheck className="w-4 h-4" aria-hidden /> Got it</button>}
           <button type="button" onClick={() => void save()} disabled={saving} className={primaryBtn}>{saving && <Loader2 className="w-4 h-4 animate-spin" aria-hidden />} {was ? "Save" : "Add"}</button>

@@ -204,6 +204,17 @@ On every deck page, for everyone who opens it, and in the MCP tool `check_deck` 
 
 ---
 
+## Card lookup
+
+`/cards` and `/cards/{Scryfall ID}`, for anyone (`src/components/cards/`, the query and reading of answers in `src/lib/cardSearch.ts`): search every card, then its text, rulings, legality, printings and prices, and the site's decks that run it. On phones it is the magnifier at the top.
+
+- **For the owner** it also says how many are owned and in which binder, adds to the collection or the want list, and searches only owned cards. `useOwner.ts` is how a public page reads the collection; `useCollectionApi()` can't be used there because it sends everyone else away.
+- The search lives in the address (`?q=&colors=&type=&format=&max=&sort=&mine=`). The last results stay in memory so Back from a card shows them at once.
+- The browser asks Scryfall itself. Only the card's own page is also asked for on the server (`src/lib/server/scryfallCard.ts`, kept half a day), for its title and the picture in shared links.
+- Test: in `test:collection`.
+
+---
+
 ## Practice hands
 
 `/decks/{id}/hands`, for anyone (`src/components/hands/`, shuffling and odds in `src/lib/hands.ts`): opening hands, mulligans (the first is free in Commander), draws, and the chance of having lands and each category by a turn. Nothing is saved. Test: in `test:collection`.

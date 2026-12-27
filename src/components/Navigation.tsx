@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { ThemeToggle } from "./ThemeToggle";
 import { LoginButton } from "./LoginButton";
 import { useAuth } from "./AuthProvider";
-import { Layers, Box, CalendarDays, Package, Plug, ScanLine } from "lucide-react";
+import { Layers, Box, CalendarDays, Package, Plug, ScanLine, Search } from "lucide-react";
 import { isAdminUser } from "@/lib/admin";
 
 export function Navigation() {
@@ -18,9 +18,12 @@ export function Navigation() {
     { href: "/play-box", label: "Play Box", icon: Package, requiresAdmin: false },
     { href: "/decks", label: "Decks", icon: Layers, requiresAdmin: false },
     { href: "/events", label: "Events", icon: CalendarDays, requiresAdmin: false },
+    { href: "/cards", label: "Cards", icon: Search, requiresAdmin: false },
     { href: "/collection", label: "Collection", icon: Box, requiresAdmin: true },
     { href: "/connect", label: "Connect", icon: Plug, requiresAdmin: true },
   ].filter(link => !link.requiresAdmin || isAdmin);
+  // On phones there is no room for these: Cards is the magnifier up top, Connect is in the footer
+  const wide = new Set(["/cards", "/connect"]), crowded = links.filter(l => !wide.has(l.href)).length > 3;
 
   return (
     // Phones: two rows (logo and account on top, page links below) that scroll away with the
@@ -46,14 +49,14 @@ export function Navigation() {
                   key={link.href}
                   aria-current={isActive ? "page" : undefined}
                   href={link.href}
-                  className={`${link.href === "/connect" ? "hidden md:flex" : "flex"} items-center gap-1.5 sm:gap-2 px-1.5 sm:px-3 py-2 rounded-md text-sm font-medium whitespace-nowrap transition-colors ${
+                  className={`${wide.has(link.href) ? "hidden md:flex" : "flex"} items-center gap-1.5 sm:gap-2 px-1.5 sm:px-3 py-2 rounded-md text-sm font-medium whitespace-nowrap transition-colors ${
                     isActive
                       ? "gel-underline text-paper-900 dark:text-paper-50"
                       : "text-paper-600 dark:text-paper-300 hover:bg-paper-100 dark:hover:bg-paper-900 hover:text-paper-900 dark:hover:text-paper-50"
                   }`}
                 >
                   {/* More than three links only fit a phone without their icons */}
-                  <Icon className={`w-4 h-4 ${links.length > 3 ? "hidden sm:block" : ""}`} />
+                  <Icon className={`w-4 h-4 ${crowded ? "hidden sm:block" : ""}`} />
                   {link.label}
                 </Link>
               );
@@ -61,6 +64,7 @@ export function Navigation() {
           </div>
           <div className="order-2 md:order-3 flex items-center gap-2 sm:gap-4 shrink-0">
             <LoginButton />
+            <Link href="/cards" aria-label="Look up a card" aria-current={pathname === "/cards" ? "page" : undefined} className="md:hidden p-2 rounded-full text-paper-600 dark:text-paper-300 hover:bg-paper-100 dark:hover:bg-paper-800"><Search className="w-5 h-5" aria-hidden /></Link>
             <ThemeToggle />
           </div>
         </div>

@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import React, { useState } from "react";
-import { ExternalLink, Trash2 } from "lucide-react";
+import { BookOpen, Trash2 } from "lucide-react";
 import { isList, newBinderId, rowKey, type CollectionBinder, type CollectionCard, type CollectionOp } from "@/lib/collection";
 import { formatPrice } from "@/lib/cardPrices";
 import { dangerBtn, inputCls, labelCls, neutralBtn, primaryBtn } from "../formStyles";
@@ -60,7 +61,7 @@ export function CardDialog({ card, binder, binders, price, others: prices, chang
             {price !== null && !printing && <p className="tabular-nums"><span className="font-semibold">{formatPrice(price)}</span> <span className="text-paper-600 dark:text-paper-300">each today</span></p>}
             {card.a && <p className="text-paper-600 dark:text-paper-300">Added {new Date(`${card.a}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</p>}
             <button type="button" onClick={() => setChoosing(true)} className={neutralBtn}>Change printing</button>
-            <a href={`https://scryfall.com/card/${now.s}/${encodeURIComponent(now.cn)}`} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 py-1 font-medium text-sakura-700 dark:text-sakura-300 hover:underline underline-offset-2">Scryfall <ExternalLink className="w-3.5 h-3.5" aria-hidden /></a>
+            <Link href={`/cards/${now.id}`} prefetch={false} className="flex items-center gap-1.5 py-1 font-medium text-sakura-700 dark:text-sakura-300 hover:underline underline-offset-2"><BookOpen className="w-3.5 h-3.5" aria-hidden /> Rules, rulings and printings</Link>
           </div>
         </div>
         {!printing && prices.length > 0 && (

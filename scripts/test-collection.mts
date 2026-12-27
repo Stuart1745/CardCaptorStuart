@@ -551,6 +551,27 @@ try {
     ok("cards that couldn't be looked up are owned up to", (r => !r.fine.includes("all legal in Commander") && r.notes[0].startsWith("1 card couldn't"))(run([lead, land], [[1, 1, "commander"], [2, 98], [3, 1]])));
   }
 
+  // --- Card lookup ---
+  {
+    const s = await import("../src/lib/cardSearch"), ask = (p: string) => s.scryfallQuery(s.readQuery(new URLSearchParams(p)));
+    ok("nothing asked is no search", ask("") === null && ask("sort=usd") === null && ask("mine=1") === "game:paper");
+    ok("filters join what was typed", ask("q=elf&colors=GW&type=Creature&format=commander&max=2.50") === "elf id<=WG t:creature legal:commander usd<=2.50 game:paper");
+    ok("or stays inside what was typed", ask("q=t:elf or t:goblin&colors=r") === "(t:elf or t:goblin) id<=R game:paper" && ask("q=doctor") === "doctor game:paper");
+    ok("what isn't a choice is left out", ask("q=a&type=Cat&format=x&max=1 or 2&colors=xyz&sort=zz") === "a game:paper" && ask("q=a&format=toString") === "a game:paper");
+    const back = { q: "a b&c", colors: "UB", type: "Land", format: "modern", max: "3", sort: "usd" as const, mine: true };
+    ok("a search survives the address bar", JSON.stringify(s.readQuery(new URLSearchParams(s.writeQuery(back)))) === JSON.stringify(back) && s.writeQuery(s.NO_QUERY) === "");
+    ok("symbols are cut out of the text", JSON.stringify(s.splitSymbols("{T}: Add {W/U}. {not one}")) === JSON.stringify([{ symbol: "T", text: "{T}" }, { text: ": Add " }, { symbol: "W/U", text: "{W/U}" }, { text: ". {not one}" }]));
+    ok("symbol pictures", s.symbolImage("W/U").endsWith("/WU.svg") && s.symbolImage("∞").endsWith("/INFINITY.svg") && s.symbolImage("2/W").endsWith("/2W.svg"));
+    const shelf = [{ id: "b", binder: "B", kind: "binder", rev: 0, cards: [card(1, 2, { n: "Front // Back" }), card(2, 1, { n: "Front // Back", proxy: true }), card(3, 1, { n: "Front // Back" })] }, { id: "w", binder: "W", kind: "list", rev: 0, cards: [card(1, 9, { n: "Front // Back" })] }] as CollectionBinder[];
+    const n = s.ownedCounts(shelf), at = s.copiesOf(shelf, "Front // Back", uuid(3));
+    ok("owned copies leave out lists and proxies", s.ownedOf(n, "front") === 3 && s.ownedOf(n, "Back") === 0 && s.ownedOf(null, "front") === 0);
+    ok("this printing comes first, and proxies are listed", at.length === 3 && at[0].card.id === uuid(3) && at.some(c => c.card.proxy));
+    const l = s.legalityOf({ name: "Griselbrand", legalities: { commander: "banned", modern: "banned", vintage: "restricted" } });
+    ok("a fresh unbanning counts", l[0].format === "Commander" && l[0].status === "legal" && l[1].status === "banned" && l[2].status === "restricted" && l.length === 3);
+    ok("decks that run it, by its front", s.runs({ cards: [{ name: "front" }] }, "Front // Back") && !s.runs({}, "Front"));
+    ok("only a card ID opens a card", s.CARD_ID.test("6904ea20-e504-47da-95a0-08739fdde260") && !s.CARD_ID.test("../sets") && (await fetch(`${SITE}/cards/nope`)).status === 404 && (await fetch(`${SITE}/cards`)).status === 200);
+  }
+
   // --- Practice hands ---
   {
     const { chance, draw, keep, libraryOf, mulligan, newHand, play, takeBack, toBottom, jobsOf } = await import("../src/lib/hands");

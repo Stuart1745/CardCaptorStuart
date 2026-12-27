@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import React, { useMemo, useState } from "react";
-import { Copy, FolderInput, ListPlus, Loader2 } from "lucide-react";
+import { Copy, FolderInput, Heart, ListPlus, Loader2 } from "lucide-react";
 import { newBinderId, type CollectionCard, type CollectionOp } from "@/lib/collection";
 import { collectionCall, formatPrice } from "@/lib/cardPrices";
 import { deckBinder, findCopies, isBasic } from "@/lib/deckCopies";
@@ -18,6 +19,8 @@ export function DeckCopies({ api, deck, priceOf, onClose }: { api: CollectionApi
   const [o, setO] = useState({ exact: false, otherDecks: false, basics: false, sideboard: false });
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  /** The list just made of what is missing */
+  const [listed, setListed] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const cards = useMemo(() => (deck.cards ?? []).filter(c => (o.sideboard || c.board !== "sideboard") && (o.basics || !isBasic(c.name))), [deck, o]);
   const copies = useMemo(() => (binders ? findCopies(cards.map(c => ({ name: c.name, qty: c.qty, id: c.printing, foil: c.foil })), binders, deck.name, o).map((x, i) => ({ ...x, card: cards[i] })) : null), [binders, cards, deck, o]);
@@ -49,7 +52,8 @@ export function DeckCopies({ api, deck, priceOf, onClose }: { api: CollectionApi
       const name = `${deck.name}: to buy`.slice(0, 80), same = binders.find(b => b.binder.toLowerCase() === name.toLowerCase()), id = same?.id ?? newBinderId(name, binders.map(b => b.id));
       // The list is made again each time, so asking twice doesn't double it
       const ops: CollectionOp[] = [...(same ? [{ op: "delete" as const, id, moveTo: null }] : []), { op: "create", id, name, kind: "list" }, { op: "add", to: id, cards: add }];
-      setError(change(ops, `${plural(add.reduce((n, c) => n + c.q, 0), "card")} on the list ${name}`));
+      const e = change(ops, `${plural(add.reduce((n, c) => n + c.q, 0), "card")} on the list ${name}`);
+      setError(e); setListed(e ? null : id);
     } catch { setError("Scryfall didn't answer. Try again in a moment."); }
     finally { setBusy(false); }
   };
@@ -77,6 +81,7 @@ export function DeckCopies({ api, deck, priceOf, onClose }: { api: CollectionApi
           )}
           {error && <Problem>{error}</Problem>}
           <StoreNotice store={store} />
+          {listed && !store.saving && !store.notice?.bad && <p><Link href={`/collection/wants?list=${encodeURIComponent(listed)}`} className={primaryBtn}><Heart className="w-4 h-4" aria-hidden /> Watch their prices on the want list</Link></p>}
           {missing.length > 0 && (
             <section>
               <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
