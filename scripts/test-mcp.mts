@@ -212,6 +212,38 @@ try {
   await expect("update a box", "update_play_box", { box: "Duskmourn", cost: 99.5, packs_left: 20 }, ["99.50", "36 -> 20"]);
   ok("a changed price is kept apart", Number(paidFor(dsk)?.doubleValue ?? paidFor(dsk)?.integerValue) === 99.5 && !("cost" in (docs.get(`playBoxes/${dsk}`)?.fields ?? {})));
 
+  // --- What is kept track of ---
+  await expect("no wants yet", "list_wants", {}, ["empty"]);
+  await expect("no games yet", "deck_records", {}, ["No games"]);
+  await expect("no value yet", "collection_value", {}, ["No prices have been recorded"]);
+  await expect("no boxes opened", "box_results", {}, ["No opened packs"]);
+  await expect("no events", "list_events", { past: true }, ["no events"]);
+  await expect("want a card", "set_wants", { cards: [{ name: "Rhystic Study", target_price: 0.5 }, { name: "Sol Ring", set: "C21", collector_number: "263", quantity: 2, target_price: 5000 }] }, ["Added", "waiting for $0.50", "only Commander 2021", "AT THAT PRICE"]);
+  await expect("change a want", "set_wants", { cards: [{ name: "rhystic study", target_price: 12, finish: "foil" }] }, ["Changed", "waiting for $12.00", "foil only"]);
+  await expect("half a printing", "set_wants", { cards: [{ name: "Sol Ring", set: "C21" }] }, ["both the set and the collector number"], true);
+  await expect("want a card that isn't", "set_wants", { cards: [{ name: "Opt", target_price: 1 }, { name: "Rhystic Studdy" }] }, ["Not found: Rhystic Studdy", "Nothing was changed"], true);
+  await expect("the want list", "list_wants", {}, [/^2 cards wanted, 1 at their price/, /2 \*\*Sol Ring[^]*Rhystic Study/]);
+  await expect("unwant what isn't there", "remove_wants", { names: ["Sol Ring", "Opt"] }, ["Not on the want list: Opt"], true);
+  await expect("unwant", "remove_wants", { names: ["Rhystic Study"] }, ["Taken off", "Rhystic Study"]);
+  ok("wants are in the owner's own data", [...docs.keys()].filter(k => k.includes("wants/")).join().startsWith("users/owner1/wants/") && [...docs.keys()].filter(k => k.includes("wants/")).length === 1);
+  {
+    const { commit } = await import("../src/lib/server/firestore"), { recordPrices } = await import("../src/lib/server/priceHistory"), { createEvent, signUp } = await import("../src/lib/server/events");
+    const at = (usd: number) => async (ids: string[]) => new Map(ids.map(id => [id, [usd, usd, usd] as [number, number, number]])), site = [...docs.keys()].find(k => k.startsWith("decks/"))!.split("/")[1];
+    await recordPrices("owner1", "2026-12-01", at(4)); await recordPrices("owner1", "2026-12-20", at(6));
+    await expect("value over time", "collection_value", { days: 10 }, ["on 2026-12-20", "Since 2026-12-01", "(+50%)", "$4.00 -> $6.00"]);
+    const game = (id: string, winner: number | null) => ({ set: `users/owner1/games/${id}`, data: { on: "2026-12-2" + id, at: "2026-12-20T00:00:00Z", players: [{ name: "Wilhelmina", deckId: site, deck: "x" }, { name: "Bartholomew", deck: "Goblins" }], winner, notes: "Bartholomew forgot his dice" } });
+    await commit([game("1", 1), game("2", null)]);
+    const records = await expect("deck records", "deck_records", {}, ["2 games logged", "Goblins: won 1 of 2 (50%, even share 50%)", "A draw", "Goblins won"]);
+    ok("no player is named", !/Wilhelmina|Bartholomew|dice/.test(records));
+    await expect("records of no such deck", "deck_records", { deck: "zzz" }, ["No logged game"]);
+    await commit([{ set: "users/owner1/openings/o1", data: { boxId: dsk, on: "2026-12-21", at: "2026-12-21T00:00:00Z", packs: 2, took: 2, cards: JSON.stringify([{ id: "00000000-0000-4000-8000-000000000000", n: "Big Card", s: "dsk", cn: "1", r: "M", q: 1, each: 40 }]) } }]);
+    await expect("box results", "box_results", { box: "dusk" }, ["2 packs, last opened 2026-12-21", "Cards worth $40.00", "The packs cost $5.53", "Best: Big Card $40.00"]);
+    const e = await createEvent({ isHost: true, guest: null }, { title: "Friday draft", kind: "Draft", startsAt: new Date(Date.now() + 864e5).toISOString(), timeZone: "America/Chicago", capacity: 8, price: 15, venmo: "someone", address: "12 Hidden Lane" });
+    await signUp({ isHost: false, guest: "guest1" }, e.id, "Wilhelmina");
+    const night = await expect("events", "list_events", {}, ["Friday draft", "1 going, 7 spots left", "$15 a person, 0 paid", `/events/${e.id}`]);
+    ok("no guest or address is given", !/Wilhelmina|Hidden/.test(night));
+  }
+
   // --- Disconnecting ---
   ok("revoke", (await post("/oauth/revoke", new URLSearchParams({ token: r1.body.refresh_token }))).status === 200);
   ok("revoked: no more calls", (await post("/mcp", {}, { Authorization: `Bearer ${r1.body.access_token}` })).status === 401);

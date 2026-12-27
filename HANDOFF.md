@@ -96,11 +96,12 @@ priceOwners/{uid}             — whose prices are recorded each day (closed to 
 
 `https://ccs.stuartrampy.me/mcp` lets AI apps work with the site. How to connect, and the list of connected apps: `/connect`.
 
-- **Tools:** `src/lib/server/mcp.ts` and `src/lib/server/mcp/` (decks, cards, changes to the collection, play boxes). A connection made as "View only" doesn't get the tools that change things. They share their logic with the pages (`lib/decks.ts`, `lib/boxTypes.ts`, `lib/bracketEdges.ts`), so change it there.
+- **Tools:** `src/lib/server/mcp.ts` and `src/lib/server/mcp/` (decks, cards, changes to the collection, play boxes, and `tracking.ts`: want list, value over time, deck records, box results, events). A connection made as "View only" doesn't get the tools that change things. They share their logic with the pages (`lib/decks.ts`, `lib/boxTypes.ts`, `lib/bracketEdges.ts`), so change it there.
 - **Sign-in:** `src/lib/server/oauth.ts`, an OAuth 2.1 server (PKCE, dynamic registration). Only emails in `ADMIN_EMAILS` can approve an app, and codes only go to the addresses in `appForRedirect` (Claude, Gemini, Antigravity, this computer). To allow another app, add its redirect address there.
 - **No secrets to manage:** tokens are random and only their SHA-256 hashes are stored. The server reaches Firestore as the App Hosting service account, which skips `firestore.rules`, so every route checks the caller itself.
 - **Collection changes** (`mcp/collection.ts`): add, move, remove, correct, and make, rename or delete binders. Cards are found from a description by `pickCards` (`src/lib/collectionPicks.ts`), which refuses when it could mean different copies. Each change is saved together with the binders as they were (`src/lib/server/collectionHistory.ts`, `users/{uid}/collectionHistory`, the last 60), and undone with `undo_collection_change` or on the Collection page ("Changes by apps", `/api/collection/changes`). An undo is refused if the binder has changed since.
 - **Collections (closed to browsers):** `mcpGrants`, `mcpTokens`, `mcpCodes` (a TTL policy on `expiresAt` clears out old tokens and codes), and `decks/{id}/history` (the last 30 versions, for `restore_deck`).
+- **Friends' names never go to an app.** The game log and events are answered in decks, counts and dates; notes and addresses are left out.
 - **Test:** `npm run build && npm run test:mcp` runs sign-in and every tool against a stand-in database. Add `-- --show` to read the answers.
 
 ---
@@ -170,6 +171,10 @@ Every morning, before prices are recorded, the whole collection is copied to `us
 - **Try it** with "Send a test" on the page (`/api/alerts/test`). On Windows, Chrome's `getNotifications()` can come back empty even when one was shown.
 - Test: in `test:collection`.
 
+### Price jumps
+
+Optional, turned on at the bottom of Value over time (`JumpPanel.tsx`; `users/{uid}/settings/jumps` exists while it is on). After each day's prices are recorded, `src/lib/server/jumps.ts` compares every owned card with a week before and sends one notification for those up by enough percent and dollars. A card is told about once, and again only when it goes up as much again or falls back first (`src/lib/jumps.ts`; state in `alerts/jumps`). It uses the devices turned on at the want list. Test: in `test:collection`.
+
 ### Watching a local store
 
 The want list also watches one store's online shelf (`ShopPanel.tsx`; which store is the owner's to fill in, in `users/{uid}/settings/shop`, never in this public repo) and sends an alert when a wanted card comes in, or drops to the wanted price.
@@ -210,6 +215,7 @@ On every deck page, for everyone who opens it, and in the MCP tool `check_deck` 
 
 - **For the owner** it also says how many are owned and in which binder, adds to the collection or the want list, and searches only owned cards. `useOwner.ts` is how a public page reads the collection; `useCollectionApi()` can't be used there because it sends everyone else away.
 - The search lives in the address (`?q=&colors=&type=&format=&max=&sort=&mine=`). The last results stay in memory so Back from a card shows them at once.
+- With nothing searched it lists the sets to come and the latest ones (`/api/sets?browse=1`, `browseSets`).
 - The browser asks Scryfall itself. Only the card's own page is also asked for on the server (`src/lib/server/scryfallCard.ts`, kept half a day), for its title and the picture in shared links.
 - Test: in `test:collection`.
 

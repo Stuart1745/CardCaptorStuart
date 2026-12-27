@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { browseSets } from '@/lib/cardSearch';
 
 // Draftable set list, straight from Scryfall, so new sets appear in the Add Box picker the
 // day Scryfall lists them — no code change needed. Cached for a day.
@@ -33,9 +34,10 @@ export interface DraftSet {
  * GET /api/sets: the draftable sets, newest first (the Add Box picker).
  * GET /api/sets?codes=FDN,J25: { releases: { FDN: "2024-11-15", ... } } for any set codes,
  * of any type (Jumpstart, Beginner Box and other sets the picker leaves out).
+ * GET /api/sets?browse=1: { soon, out }, the sets to come and the latest ones (the Cards page).
  */
 export async function GET(request: Request) {
-  const codes = new URL(request.url).searchParams.get('codes');
+  const params = new URL(request.url).searchParams, codes = params.get('codes');
   try {
     const res = await fetch('https://api.scryfall.com/sets', {
       headers: { 'User-Agent': 'MTG-Collection-Tracker/1.0', Accept: 'application/json' },
@@ -45,6 +47,12 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: `Scryfall returned ${res.status}` }, { status: 502 });
     }
     const { data } = await res.json() as { data: ScryfallSet[] };
+
+    if (params.has('browse')) {
+      // The day in the US, where the release dates are from
+      const day = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
+      return NextResponse.json(browseSets(data, day), { headers: { 'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=86400' } });
+    }
 
     if (codes !== null) {
       const wanted = new Set(codes.split(',').map(c => c.trim().toUpperCase()).filter(Boolean));

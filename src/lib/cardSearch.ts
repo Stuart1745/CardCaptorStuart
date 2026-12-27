@@ -16,7 +16,7 @@ export interface Card extends Omit<WantPrint, "card_faces">, CardFace {
 
 export const CARD_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
-export const SORTS = { edhrec: "Most played", name: "Name", released: "Newest", usd: "Price", cmc: "Mana value" } as const;
+export const SORTS = { edhrec: "Most played", name: "Name", released: "Newest", usd: "Price", cmc: "Mana value", set: "Set and number" } as const;
 export const FORMATS = { commander: "Commander", standard: "Standard", pioneer: "Pioneer", modern: "Modern", legacy: "Legacy", vintage: "Vintage", pauper: "Pauper", brawl: "Brawl" } as const;
 export const TYPES = ["Creature", "Planeswalker", "Instant", "Sorcery", "Artifact", "Enchantment", "Battle", "Land", "Legendary"] as const;
 
@@ -83,6 +83,16 @@ export const legalityOf = (c: Pick<Card, "name" | "legalities">): { format: stri
     const said = c.legalities?.[k] as Legality | undefined;
     return said ? [{ format, status: k === "commander" && said === "banned" && !isStillBanned(c.name) ? "legal" as const : said }] : [];
   });
+
+export interface SetRow { code: string; name: string; on: string; cards: number }
+interface ScrySet { code: string; name: string; set_type: string; released_at?: string; card_count: number; digital: boolean; parent_set_code?: string }
+const MAIN = new Set(["expansion", "core", "masters", "draft_innovation"]);
+/** Sets to look through: every one still to come, soonest first, and the last few that are out. Promos, tokens and a set's Commander decks go with their set and aren't listed. */
+export function browseSets(all: ScrySet[], today: string, recent = 8): { soon: SetRow[]; out: SetRow[] } {
+  const sets = all.filter(s => MAIN.has(s.set_type) && !s.digital && !s.parent_set_code && s.released_at)
+    .map(s => ({ code: s.code, name: s.name, on: s.released_at!, cards: s.card_count })).sort((a, b) => a.on.localeCompare(b.on) || a.name.localeCompare(b.name));
+  return { soon: sets.filter(s => s.on > today), out: sets.filter(s => s.on <= today).reverse().slice(0, recent) };
+}
 
 const front = (name: string) => name.split(" // ")[0].trim().toLowerCase();
 /** How many copies of each card are owned, by the name of its front. Lists and proxies aren't owned cards. */

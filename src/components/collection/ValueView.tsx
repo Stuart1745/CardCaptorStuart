@@ -8,6 +8,7 @@ import { cardPrice, formatPrice, knownPrintings } from "@/lib/cardPrices";
 import { dayBefore, daysBetween, movers, ownedCards, priceKey, pricedBy, readHistory, startIndex, withTotals, worthOver, type Mover, type PriceHistory } from "@/lib/priceHistory";
 import { isList, type CollectionCard } from "@/lib/collection";
 import { inputCls, labelCls, neutralBtn, primaryBtn, quietBtn } from "../formStyles";
+import { JumpPanel } from "./JumpPanel";
 import { Problem, cardImage, downCls, plural, signed, todayDate, upCls, whole } from "./ui";
 import { ValueChart, longDate, type Series } from "./ValueChart";
 import { useCollection, type CollectionApi } from "./useCollection";
@@ -156,6 +157,7 @@ export function ValueView({ api }: { api: CollectionApi }) {
           <p className="text-sm text-paper-600 dark:text-paper-300 mb-4">Tap a card to see its price over time.</p>
           <div className="grid md:grid-cols-2 gap-x-10 gap-y-8">{list("Up", view.moved.up)}{list("Down", view.moved.down)}</div>
           {!more && Math.max(view.moved.up.length, view.moved.down.length) > SHOWN && <button type="button" onClick={() => setMore(true)} className={`${neutralBtn} mt-4`}>Show more</button>}
+          <JumpPanel />
         </>
       )}
     </>

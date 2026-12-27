@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, Search, SlidersHorizontal } from "lucide-react";
 import { formatPrice, scryfallGet } from "@/lib/cardPrices";
-import { FORMATS, NO_QUERY, SORTS, TYPES, ownedCounts, ownedOf, readQuery, scryfallQuery, writeQuery, type Card, type CardQuery } from "@/lib/cardSearch";
+import { FORMATS, NO_QUERY, SORTS, TYPES, ownedCounts, ownedOf, readQuery, scryfallQuery, writeQuery, type Card, type CardQuery, type SetRow } from "@/lib/cardSearch";
 import { ManaIcon } from "../ManaIcon";
 import { inputCls, labelCls, neutralBtn } from "../formStyles";
 import { Problem, cardImage, plural } from "../collection/ui";
@@ -24,6 +24,35 @@ const EXAMPLES: [string, Partial<CardQuery>][] = [
   ["Legendary dragons", { q: "t:dragon", type: "Legendary" }],
   ["Game Changers", { q: "is:gamechanger" }],
 ];
+
+let sets: Promise<{ soon: SetRow[]; out: SetRow[] }> | null = null;
+/** The next sets and the latest ones, each a tap from its cards */
+function Sets({ path }: { path: string }) {
+  const [got, setGot] = useState<{ soon: SetRow[]; out: SetRow[]; now: number } | null>(null);
+  useEffect(() => {
+    let gone = false;
+    sets ??= fetch("/api/sets?browse=1").then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))));
+    // The search works without them, so a failure isn't worth a message
+    sets.then(s => { if (!gone) setGot({ ...s, now: Date.now() }); }, () => { sets = null; });
+    return () => { gone = true; };
+  }, []);
+  if (!got) return null;
+  const away = (on: string) => { const d = Math.ceil((Date.parse(`${on}T12:00:00`) - got.now) / 864e5); return d <= 1 ? "tomorrow" : d < 21 ? `in ${d} days` : d < 60 ? `in ${Math.round(d / 7)} weeks` : `in ${Math.round(d / 30.4)} months`; };
+  const list = (title: string, rows: SetRow[], soon: boolean) => rows.length > 0 && (
+    <section className="mt-8">
+      <h2 className="text-xl font-brand font-bold">{title}</h2>
+      <ul className="mt-2 divide-y divide-paper-200 dark:divide-paper-800">
+        {rows.map(s => {
+          const when = new Date(`${s.on}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+          const text = <><span className="font-medium">{s.name}</span><span className={`block text-sm tabular-nums ${soft}`}>{when}{soon && `, ${away(s.on)}`}{soon ? `. ${s.cards ? `${plural(s.cards, "card")} shown so far` : "No cards shown yet"}` : ""}</span></>;
+          return <li key={s.code}>{s.cards ? <Link href={`${path}?${writeQuery({ ...NO_QUERY, q: `set:${s.code}`, sort: "set" })}`} prefetch={false} className="block py-2.5 -mx-2 px-2 rounded-lg hover:bg-paper-100 dark:hover:bg-paper-800">{text}</Link> : <div className="py-2.5">{text}</div>}</li>;
+        })}
+      </ul>
+      {soon && <p className={`mt-2 text-sm ${soft}`}>Prereleases are usually the weekend before. Your store has its own dates.</p>}
+    </section>
+  );
+  return <>{list("Coming out", got.soon, true)}{list("Latest sets", got.out, false)}</>;
+}
 
 /** Find any card, by name, by what it says or by what it costs. */
 export function CardSearch() {
@@ -124,6 +153,7 @@ export function CardSearch() {
         <div className="mt-8 max-w-prose">
           <p>Type part of a name, or use <a href="https://scryfall.com/docs/syntax" target="_blank" rel="noopener noreferrer" className="font-medium text-sakura-700 dark:text-sakura-300 underline underline-offset-2">Scryfall&apos;s search words</a> to look for what a card does.</p>
           <div className="mt-4 flex flex-wrap gap-2">{EXAMPLES.map(([label, c]) => <Link key={label} href={`${path}?${writeQuery({ ...NO_QUERY, ...c })}`} className={neutralBtn}>{label}</Link>)}</div>
+          <Sets path={path} />
         </div>
       ) : (
         <div className="mt-6">

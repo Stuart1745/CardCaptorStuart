@@ -7,6 +7,7 @@ import { countOf, paidOf } from "@/lib/collection";
 import { backUp } from "./backups";
 import { readCollection } from "./collection";
 import { ConflictError, commit, getDoc, listDocs, type Write } from "./firestore";
+import { checkJumps } from "./jumps";
 import { checkWants } from "./wants";
 
 /** Dollars for normal, foil and etched */
@@ -77,7 +78,7 @@ export async function recordPrices(uid: string, today: string, pricesFor = scryf
 
 let running: Promise<boolean> | null = null, failedAt = 0;
 
-/** Record today for everyone whose prices are kept (`priceOwners`), and check their want lists. One at a time, and not again right after a failure. */
+/** Record today for everyone whose prices are kept (`priceOwners`), look for owned cards that jumped, and check their want lists. One at a time, and not again right after a failure. */
 export function recordDue(): Promise<boolean> {
   if (Date.now() - failedAt < 60_000) return Promise.reject(new Error("It just failed; try again in a minute"));
   running ??= (async () => {
@@ -85,7 +86,7 @@ export function recordDue(): Promise<boolean> {
     const today = new Date().toISOString().slice(0, 10);
     const failed: unknown[] = [];
     // Backups first. The want list is looked at even when the history couldn't be added to
-    for (const o of await listDocs("priceOwners")) for (const job of [(uid: string) => backUp(uid), recordPrices, checkWants]) try { any = await job(o.id, today) || any; } catch (e) { failed.push(e); }
+    for (const o of await listDocs("priceOwners")) for (const job of [(uid: string) => backUp(uid), recordPrices, checkJumps, checkWants]) try { any = await job(o.id, today) || any; } catch (e) { failed.push(e); }
     if (failed.length) throw failed[0];
     return any;
   })().catch(e => { failedAt = Date.now(); throw e; }).finally(() => { running = null; });

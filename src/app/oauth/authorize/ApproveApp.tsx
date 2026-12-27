@@ -8,8 +8,8 @@ import { isAdminUser } from "@/lib/admin";
 
 type Access = "read" | "write";
 const CHOICES: { value: Access; label: string; detail: string }[] = [
-  { value: "write", label: "View and edit", detail: "Also create, change and delete decks, add, move and remove cards in your collection, and update play boxes. Deck and collection changes can be undone." },
-  { value: "read", label: "View only", detail: "Read your decks, play boxes and card collection. It can't change anything." },
+  { value: "write", label: "View and edit", detail: "Also create, change and delete decks, add, move and remove cards in your collection and want list, and update play boxes. Deck and collection changes can be undone." },
+  { value: "read", label: "View only", detail: "Read your decks, play boxes, card collection and its value, want list, box results, deck records and event dates, without your friends' names. It can't change anything." },
 ];
 
 /** The owner's yes or no to one app, and how much it may do. */

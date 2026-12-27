@@ -551,6 +551,34 @@ try {
     ok("cards that couldn't be looked up are owned up to", (r => !r.fine.includes("all legal in Commander") && r.notes[0].startsWith("1 card couldn't"))(run([lead, land], [[1, 1, "commander"], [2, 98], [3, 1]])));
   }
 
+  // --- Owned cards that jump ---
+  {
+    const { jumpAlert, jumps } = await import("../src/lib/jumps"), { checkJumps } = await import("../src/lib/server/jumps"), { recordPrices } = await import("../src/lib/server/priceHistory"), { commit } = await import("../src/lib/server/firestore");
+    const { priceKey } = await import("../src/lib/priceHistory");
+    const week = (rows: Record<number, number[]>, dates: string[]) => ({ dates, prices: new Map(Object.entries(rows).map(([n, r]) => [priceKey({ id: uuid(Number(n)) }), Float32Array.from(r)])), since: new Map(Object.keys(rows).map(n => [priceKey({ id: uuid(Number(n)) }), 0])), totals: {} });
+    const days = ["2026-03-01", "2026-03-08"], own = [card(1, 2), card(2, 1), card(3, 1), card(4, 1)], rule = { up: 25, least: 2 };
+    const first = jumps(own, week({ 1: [10, 13], 2: [1, 2.5], 3: [100, 110], 4: [10, 5] }, days), {}, rule);
+    ok("a jump is both enough percent and enough dollars", first.news.map(j => j.n).join() === "Card 1" && first.news[0].q === 2 && first.told[priceKey({ id: uuid(1) })] === 13, JSON.stringify(first));
+    const again = (to: number, told = first.told) => jumps(own, week({ 1: [10, to] }, days), told, rule);
+    ok("not told twice, but told when it jumps again from there", again(13.5).news.length === 0 && again(16).news.length === 0 && again(17).news.length === 1);
+    ok("falling back starts it over", Object.keys(again(10).told).length === 0 && again(13, again(10).told).news.length === 1);
+    ok("what the alert says", jumpAlert(first.news).title === "Card 1 is up to $13.00" && jumpAlert(first.news).body === "It was $10.00 a week ago. You have 2." && jumpAlert([1, 2, 3, 4, 5].map(n => ({ n: `C${n} // B`, q: 1, from: 1, to: 9, f: "foil" as const }))).body.endsWith("C3 (foil) $1.00 to $9.00, and 2 more"));
+    const u = "jumps1"; let sent: { title: string }[] = [], answer = { sent: 1, gone: 0, failed: 0 };
+    const send = async (_: string, n: { title: string }) => { sent.push(n); return answer; }, at = (usd: number) => async (ids: string[]) => new Map(ids.map(id => [id, [usd, null, null] as [number, null, null]]));
+    put(`users/${u}/collection/b`, { binder: { stringValue: "B" }, kind: { stringValue: "binder" }, cards: { stringValue: JSON.stringify([card(1, 3)]) } });
+    await recordPrices(u, "2026-03-01", at(10));
+    ok("off until it is turned on", !(await checkJumps(u, "2026-03-01", send)) && !docs.has(`users/${u}/alerts/jumps`));
+    await commit([{ set: `users/${u}/settings/jumps`, data: rule }]);
+    ok("a day without prices isn't looked at", !(await checkJumps(u, "2026-03-02", send)));
+    await recordPrices(u, "2026-03-08", at(20)); answer = { sent: 0, gone: 0, failed: 1 };
+    ok("an alert that fails is an error", await checkJumps(u, "2026-03-08", send).then(() => false, () => true) && sent.length === 1);
+    answer = { sent: 1, gone: 0, failed: 0 }; sent = [];
+    await checkJumps(u, "2026-03-08", send); await checkJumps(u, "2026-03-08", send);
+    ok("then it is sent once", sent.length === 1 && sent[0].title === "Card 1 is up to $20.00");
+    await recordPrices(u, "2026-03-09", at(21)); await checkJumps(u, "2026-03-09", send);
+    ok("and not the day after", sent.length === 1);
+  }
+
   // --- Card lookup ---
   {
     const s = await import("../src/lib/cardSearch"), ask = (p: string) => s.scryfallQuery(s.readQuery(new URLSearchParams(p)));
@@ -568,6 +596,9 @@ try {
     ok("this printing comes first, and proxies are listed", at.length === 3 && at[0].card.id === uuid(3) && at.some(c => c.card.proxy));
     const l = s.legalityOf({ name: "Griselbrand", legalities: { commander: "banned", modern: "banned", vintage: "restricted" } });
     ok("a fresh unbanning counts", l[0].format === "Commander" && l[0].status === "legal" && l[1].status === "banned" && l[2].status === "restricted" && l.length === 3);
+    const set = (code: string, released_at: string, more = {}) => ({ code, name: code, set_type: "expansion", released_at, card_count: 10, digital: false, ...more });
+    const b = s.browseSets([set("new", "2027-02-01"), set("far", "2027-06-01"), set("now", "2026-12-26"), set("old", "2020-01-01"), set("dig", "2027-01-01", { digital: true }), set("tok", "2027-01-01", { parent_set_code: "new" }), set("sld", "2027-01-01", { set_type: "box" })], "2026-12-26", 1);
+    ok("sets to come are soonest first, and a set is out on its day", b.soon.map(x => x.code).join() === "new,far" && b.out.map(x => x.code).join() === "now");
     ok("decks that run it, by its front", s.runs({ cards: [{ name: "front" }] }, "Front // Back") && !s.runs({}, "Front"));
     ok("only a card ID opens a card", s.CARD_ID.test("6904ea20-e504-47da-95a0-08739fdde260") && !s.CARD_ID.test("../sets") && (await fetch(`${SITE}/cards/nope`)).status === 404 && (await fetch(`${SITE}/cards`)).status === 200);
   }

@@ -8,7 +8,7 @@ import { sendToAll } from "./push";
 interface State { checked: string; tell: string }
 
 /** Scryfall's search, about two a second */
-const search: Search = async path => {
+export const search: Search = async path => {
   for (let tries = 0; ; tries++) {
     await new Promise(r => setTimeout(r, tries ? 5000 * tries : 520));
     const res = await fetch(`https://api.scryfall.com${path}`, { cache: "no-store", signal: AbortSignal.timeout(20_000), headers: { "User-Agent": "CardcaptorStuart/1.0 (+https://ccs.stuartrampy.me)", Accept: "application/json" } }).catch(() => null);
