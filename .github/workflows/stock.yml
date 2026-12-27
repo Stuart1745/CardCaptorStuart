@@ -1,0 +1,27 @@
+name: Look for wanted cards at the store
+
+# A few times a day: asks the site to look for the want list's cards on the owner's local store's online
+# shelf. The site does the work, and not more often than every few hours, so asking again is harmless.
+# No key is needed: the request carries nothing and the answer says only whether anything was looked for.
+on:
+  schedule:
+    - cron: "52 15 * * *" # 15:52 UTC (9:52 AM CST / 10:52 AM CDT)
+    - cron: "52 19 * * *" # 1:52 PM CST
+    - cron: "52 23 * * *" # 5:52 PM CST
+    - cron: "52 2 * * *" # 8:52 PM CST
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: stock
+  cancel-in-progress: false
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Look for wanted cards
+        # Not retried: a store that said no is left alone until the next time
+        run: curl -sS --fail-with-body --max-time 280 --data "" https://ccs.stuartrampy.me/api/alerts/stock

@@ -76,6 +76,8 @@ users/{uid}/openings/{id}     — packs that were opened and the cards in them (
 users/{uid}/games/{id}        — the game log (see Game log)
 users/{uid}/wants/{id}        — the want list, a card each (see Want list)
 users/{uid}/devices/{id}      — browsers that get price alerts: { token, name, at }
+users/{uid}/settings/shop     — the store watched for wanted cards: { name, domain, when }
+users/{uid}/alerts/stock      — when the store was last looked at, and alerts still to send
 users/{uid}/alerts/state      — the last day the want list was checked, and alerts still to send
 priceOwners/{uid}             — whose prices are recorded each day (closed to browsers)
 ```
@@ -162,6 +164,14 @@ For the owner, the Collection and Trade pages work offline, and changes made the
 - **Notifications** go through Firebase Cloud Messaging (`src/lib/server/push.ts`). No key to manage: the App Hosting service account may send, and the browser uses Firebase's own public key. `public/sw.js` shows them and opens the page (its other job is under Without a connection). A device Google says is gone (404) is forgotten, and its page then shows alerts as off.
 - **Try it** with "Send a test" on the page (`/api/alerts/test`). On Windows, Chrome's `getNotifications()` can come back empty even when one was shown.
 - Test: in `test:collection`.
+
+### Watching a local store
+
+The want list also watches one store's online shelf (`ShopPanel.tsx`; which store is the owner's to fill in, in `users/{uid}/settings/shop`, never in this public repo) and sends an alert when a wanted card comes in, or drops to the wanted price.
+
+- **How:** `src/lib/server/storeWatch.ts` asks the product search that every Shopify store offers to programs (`/api/ucp/mcp`, tool `search_catalog`; the store's `/agents.md` has its rules), a card a second, four times a day (`.github/workflows/stock.yml` calls `/api/alerts/stock`). It stops at the first refusal and tries again the next time. `src/lib/storeStock.ts` reads titles like `Meren (Extended Art) [CMM - 445]` and decides what is news: a card that sold out and came back within three days isn't.
+- **Signed requests:** those rules ask programs to identify themselves with Web Bot Auth (`src/lib/server/webBot.ts`). The private key is the Secret Manager secret `site-request-signing-key` (an Ed25519 key, PKCS8 PEM), read at runtime by the App Hosting service account, which needs `roles/secretmanager.secretAccessor` on it. Until it exists the watch is off and says so. The public half is served at `/.well-known/http-message-signatures-directory`, and what the site can do at `/ucp-agent.json`.
+- **Never** point this at a store's buylist or anything that has turned programs away.
 
 ---
 

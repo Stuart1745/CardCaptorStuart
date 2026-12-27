@@ -59,7 +59,8 @@ export default function RootLayout({
           <UsageLog />
           <ThemeProvider attribute="class" defaultTheme="light">
             <Navigation />
-            {children}
+            {/* A screen tall at least: the footer would otherwise show, then be pushed away as a page fills */}
+            <div className="flex-1 flex flex-col min-h-dvh">{children}</div>
             <InstallPrompt />
             <footer className="mt-auto border-t border-paper-200 dark:border-paper-800 px-4 md:px-8 py-6 text-xs text-paper-500 dark:text-paper-400">
               <div className="max-w-7xl mx-auto flex flex-col sm:flex-row gap-2 sm:items-center justify-between">

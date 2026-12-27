@@ -2,6 +2,8 @@
 // document a card. The page (components/wants) writes what is wanted; the daily check
 // (lib/server/wants.ts) writes what it costs and says when a price is met. Both price a card here.
 
+import type { Shelf } from "@/lib/storeStock";
+
 /** A printing as Scryfall's search gives it */
 export interface WantPrint {
   id: string; name: string; oracle_id?: string; set: string; set_name: string; set_type?: string; collector_number: string; rarity: string; released_at: string;
@@ -38,6 +40,8 @@ export interface Want {
   low?: { usd: number; on: string };
   /** Day the target was met and said so. Goes again once the price is clearly above it. */
   hit?: string;
+  /** What the watched store has of it (lib/server/storeWatch.ts) */
+  shop?: Shelf;
 }
 
 export const MAX_WANTS = 400;

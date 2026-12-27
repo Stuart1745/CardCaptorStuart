@@ -43,7 +43,7 @@ export function WantDialog({ was, onSave, onRemove, onGot, onClose }: {
     if (wish === null) return setError("Type your price as a number, like 4.50, or leave it empty.");
     if (!q) return setError("Type a quantity.");
     const same = was && was.o === card.o && was.only?.id === only?.id && was.f === f;
-    let w: Want = { id: was?.id ?? crypto.randomUUID(), a: was?.a ?? todayDate(), ...card, q, only, f, target: wish, ...(same ? { on: was.on, now: was.now, low: was.low, hit: was.target === wish ? was.hit : undefined } : {}) };
+    let w: Want = { id: was?.id ?? crypto.randomUUID(), a: was?.a ?? todayDate(), ...card, q, only, f, target: wish, ...(same ? { on: was.on, now: was.now, low: was.low, shop: was.shop, hit: was.target === wish ? was.hit : undefined } : {}) };
     // Already at the price: seen here, so there is no alert about it
     if (known) w = priced(w, known, utcDay()).want;
     else if (atTarget(w)) w.hit = utcDay();

@@ -236,6 +236,59 @@ try {
     ok("the service worker is served, and not kept", sw.status === 200 && /javascript/.test(sw.headers.get("content-type") ?? "") && /max-age=0/.test(sw.headers.get("cache-control") ?? ""), String(sw.headers.get("cache-control")));
   }
 
+  // --- The store watch ---
+  {
+    const { hostOf, onShelf, readTitle, shelved, stockAlert } = await import("../src/lib/storeStock");
+    const { checkStock, readAnswer } = await import("../src/lib/server/storeWatch");
+    const { directory, keyFrom, signed } = await import("../src/lib/server/webBot");
+    const { generateKeyPairSync, createPublicKey, verify } = await import("node:crypto");
+    const { getDoc } = await import("../src/lib/server/firestore");
+    type L = Parameters<typeof onShelf>[1][number]; type W = import("../src/lib/wants").Want;
+    const item = (title: string, ...v: [string, number, boolean?][]): L => ({ title, handle: "h", url: `https://shop.example.com/products/h?x=1`, variants: v.map(([t, usd, available = true]) => ({ title: t, price: { amount: Math.round(usd * 100), currency: "USD" }, availability: { available } })) });
+    ok("reads a listing's title", JSON.stringify(readTitle("Azusa, Lost but Seeking (Foil Etched) [CMM - 554]")) === JSON.stringify({ name: "Azusa, Lost but Seeking", set: "CMM", number: "554", notes: "Foil Etched" }) && readTitle("Forest (0296) [TLA - 296]")?.name === "Forest" && readTitle("Ragnarok (100)") === null);
+    const shelf = [item("Sol Ring [CMM - 396]", ["Near Mint", 2, false], ["Lightly Played", 1.5]), item("Sol Ring (Surge Foil) [40K - 0249]", ["Near Mint", 1]), item("Sol Ring (Oversized) [XYZ - 1]", ["Near Mint", 0.1]), item("Sol Ring [CMM - 396]", ["Near Mint Foil", 1.2], ["Near Mint Japanese", 0.2]), item("Sol Ringer [CMM - 397]", ["Near Mint", 0.3]), item("Sol Ring playmat", ["Default Title", 0.5]), item("Sol Ring [LIST - 12]", ["Near Mint Non-Foil", 3])];
+    const find = (more: Partial<W>) => onShelf({ n: "Sol Ring", ...more }, shelf, "shop.example.com"), only = (s: string, cn: string) => ({ only: { id: "", s, sn: "", cn } });
+    ok("finds the cheapest that can be played and is in stock", find({})?.usd === 1 && find({})?.n === 4 && find({})?.u === "https://shop.example.com/products/h", JSON.stringify(find({})));
+    ok("in the finish wanted", find({ f: "normal" })?.t === "CMM #396, Lightly Played" && find({ f: "foil", ...only("cmm", "396") })?.usd === 1.2 && find({ f: "foil", ...only("plst", "CMD-12") }) === null);
+    ok("or the printing wanted, however the store writes its number", find(only("40k", "249"))?.usd === 1 && find(only("plst", "CMD-12"))?.usd === 3 && find(only("c21", "263")) === null);
+    ok("both faces' names, accents and apostrophes", !!onShelf({ n: "Fire // Ice" }, [item("Fire // Ice [MH2 - 290]", ["Near Mint", 1])], "a.b") && !!onShelf({ n: "Brazen Borrower // Petty Theft" }, [item("Brazen Borrower [ELD - 39]", ["Near Mint", 1])], "a.b") && !!onShelf({ n: "Lim-D\u00fbl's Vault" }, [item("Lim-Dul\u2019s Vault [ALL - 107]", ["Near Mint", 1])], "a.b"));
+    ok("a link never leaves the store", onShelf({ n: "X" }, [{ ...item("X [A - 1]", ["", 1]), url: "javascript:alert(1)" }], "a.com")?.u === "https://a.com/products/h" && onShelf({ n: "X" }, [{ ...item("X [A - 1]", ["", 1]), url: "https://evil.com/p" }], "a.com")?.u === "https://a.com/products/h");
+    const run = (target: number | undefined, when: "any" | "price", days: (number | null)[]) => { let w: Pick<W, "target" | "shop"> = { target }; const said: number[] = []; days.forEach((usd, i) => { const r = shelved(w, usd === null ? null : { usd, t: "", u: "", n: 1 }, `2026-01-${String(i + 1).padStart(2, "0")}T12:00:00Z`, when); w = { target, shop: r.shop }; if (r.news) said.push(i + 1); }); return said.join(); };
+    ok("says so when it comes in, not while it stays, and not when it is gone for a moment", run(undefined, "any", [null, 5, null, 5, null, null, 6]) === "2,7", run(undefined, "any", [null, 5, null, 5, null, null, 6]));
+    ok("and when it drops to the wanted price", run(4, "any", [5, 5, 4, 4, 4.1, 4, 5, 3]) === "1,3,8" && run(4, "price", [5, 5, 4, null, null, null, 9, 3]) === "3,8", `${run(4, "any", [5, 5, 4, 4, 4.1, 4, 5, 3])} / ${run(4, "price", [5, 5, 4, null, null, null, 9, 3])}`);
+    ok("words for one and for many cards", stockAlert("Shop", [{ n: "Sol Ring", usd: 1, t: "CMM #1", target: 2 }]).body === "$1.00 (CMM #1). Your price is $2.00." && stockAlert("Shop", [1, 2, 3, 4].map(i => ({ n: `C${i}`, usd: i, t: "" }))).body === "C1 $1.00, C2 $2.00, C3 $3.00, and 1 more");
+    ok("only a site's address is one", hostOf(" https://www.Shop.com/collections/all?x ") === "www.shop.com" && ["localhost", "127.0.0.1", "a.internal", "shop.com:8080", "u@shop.com", "[::1]", "metadata.google.internal", ""].every(a => hostOf(a) === null), ["localhost", "127.0.0.1", "a.internal", "shop.com:8080", "u@shop.com", "[::1]", ""].map(hostOf).join());
+
+    const key = keyFrom(generateKeyPairSync("ed25519").privateKey.export({ format: "pem", type: "pkcs8" }) as string), h = signed("Shop.com", key, 1000), jwk = directory(key).keys[0];
+    const params = h["Signature-Input"].slice(5), url = h["Signature-Agent"].slice(5), base = `"@authority": shop.com\n"signature-agent";key="sig1": ${url}\n"@signature-params": ${params}`;
+    ok("a signed request can be checked against the published key", verify(null, Buffer.from(base), createPublicKey({ key: { kty: "OKP", crv: "Ed25519", x: jwk.x }, format: "jwk" }), Buffer.from(h.Signature.slice(6, -1), "base64")) && params.includes(`keyid="${jwk.kid}"`) && params.includes("created=1000;expires=1300"));
+    ok("and the private half isn't published", !("d" in jwk) && directory(null).keys.length === 0);
+    ok("reads the search's answer either way, and a refusal as one", readAnswer({ result: { structuredContent: { products: shelf } } }).length === 7 && readAnswer({ result: { content: [{ text: JSON.stringify({ products: [] }) }] } }).length === 0 && [{ error: { message: "no" } }, { result: { isError: true } }, { result: {} }].every(b => { try { readAnswer(b); return false; } catch { return true; } }));
+
+    const u = "stock1", asked: string[] = [], sent: { title: string; body: string }[] = [];
+    let time = Date.parse("2026-02-01T15:00:00Z"), stock: Record<string, L[]> = {}, no: string | null = null;
+    const ask = async (domain: string, name: string) => { if (name === no) throw new Error("429"); asked.push(`${domain} ${name}`); time += 1000; return stock[name] ?? []; };
+    const check = (more = {}) => checkStock(u, { ask, send: async (_, n) => { sent.push(n); return { sent: 1, gone: 0, failed: 0 }; }, now: () => new Date(time), ...more });
+    const putWant = (id: string, n: string) => put(`users/${u}/wants/${id}`, { n: { stringValue: n }, o: { stringValue: uuid(1) }, q: { integerValue: "1" }, a: { stringValue: "2026-01-01" }, img: { stringValue: uuid(1) } });
+    const read = async (id: string) => (await getDoc<W>(`users/${u}/wants/${id}`))?.data;
+    putWant("a", "Alpha"); putWant("b", "Beta"); putWant("c", "Gamma");
+    ok("no store, nothing asked", await check() === "off" && !asked.length);
+    put(`users/${u}/settings/shop`, { name: { stringValue: "Shop" }, domain: { stringValue: "shop.example.com" }, when: { stringValue: "any" } });
+    stock = { Beta: [item("Beta [AAA - 1]", ["Near Mint", 2])] };
+    ok("looks for each card, saves it, and tells once", JSON.stringify(await check()) === JSON.stringify({ looked: 3, left: 0, inStock: 1 }) && sent.length === 1 && sent[0].title === "Shop has Beta" && (await read("b"))?.shop?.usd === 2 && (await read("a"))?.shop?.usd === undefined && !!(await read("a"))?.shop?.at, JSON.stringify(sent));
+    ok("not again too soon", await check() === "early" && asked.length === 3);
+    time += 4 * 3_600_000; no = "Beta";
+    ok("stops at the first refusal, keeping what it learned", await check().then(() => false, () => true) && asked.length === 4 && sent.length === 1);
+    time += 4 * 3_600_000; no = null; asked.length = 0;
+    const part = await check({ seconds: 2 }) as { looked: number; left: number };
+    ok("and goes on from there, as far as time allows", asked.join() === "shop.example.com Beta,shop.example.com Gamma,shop.example.com Alpha".split(",").slice(0, asked.length).join() && part.left === 3 - part.looked && part.looked >= 1 && part.looked < 3 && sent.length === 1, asked.join());
+    time += 4 * 3_600_000; docs.delete(`users/${u}/wants/c`); await check({ ask: async (d: string, n: string) => { docs.delete(`users/${u}/wants/a`); return ask(d, n); } });
+    ok("a card taken off meanwhile stays off", !(await read("a")) && !!(await read("b"))?.shop);
+    const [strangers, listed, profile] = await Promise.all([fetch(`${SITE}/api/alerts/stock`, { method: "POST", headers: { authorization: "Bearer x" } }), fetch(`${SITE}/.well-known/http-message-signatures-directory`), fetch(`${SITE}/ucp-agent.json`)]);
+    ok("strangers can't ask for a look", strangers.status === 403);
+    ok("the public key and what the site can do are published", listed.status === 200 && listed.headers.get("content-type") === "application/http-message-signatures-directory+json" && Array.isArray((await listed.json()).keys) && Object.keys((await profile.json()).ucp.capabilities).every(c => c.startsWith("dev.ucp.shopping.catalog.")));
+  }
+
   // --- The game log ---
   {
     const { byDeck, byPlayer, newestFirst, podsOf, problemWith, tidy } = await import("../src/lib/games");

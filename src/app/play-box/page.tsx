@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useLayoutEffect, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Package, Plus, TrendingUp, X, DollarSign, Image as ImageIcon } from "lucide-react";
 import { useAuth } from "@/components/AuthProvider";
 import { isAdminUser } from "@/lib/admin";
 import { db } from "@/lib/firebase";
+import { LAST_BOXES } from "@/lib/offline";
 import { collection, getDocs, addDoc, doc, setDoc, writeBatch } from "firebase/firestore";
 import type { MarketPrice } from "@/app/api/market-price/route";
 import type { BoxEv } from "@/lib/boxEv";
@@ -111,21 +112,32 @@ const money = (n: number) => `$${n.toFixed(2)}`;
 /** "≈" when a per-pack price was rounded to the cent for display. */
 const approx = (n: number) => (Math.abs(n * 100 - Math.round(n * 100)) > 1e-6 ? "≈" : "=");
 
+/** What the page showed last time in this browser: shown at once, then brought up to date in place */
+interface LastSeen { boxes: PlayBox[]; releases: Record<string, string>; prices: Record<string, MarketPrice | null>; evs: Record<string, BoxEv | null>; costs: Record<string, number>; signedIn: boolean; admin: boolean }
+const readLast = (): LastSeen | null => { try { return JSON.parse(localStorage.getItem(LAST_BOXES) ?? "null"); } catch { return null; } };
+/** Before the browser paints; on the server there is nothing to do */
+const useBeforePaint = typeof window === "undefined" ? useEffect : useLayoutEffect;
+
 export default function PlayBoxPage() {
-  const { user } = useAuth();
-  const isAdmin = isAdminUser(user);
+  const { user, loading: signingIn } = useAuth();
+  const [last, setLast] = useState<LastSeen | null>(null);
+  useBeforePaint(() => { setLast(readLast()); }, []);
+  // Until sign-in is back, whoever was here last
+  const signedIn = !!user || (signingIn && !!last?.signedIn), isAdmin = isAdminUser(user) || (signingIn && !!last?.admin), owner = isAdminUser(user);
   // What was paid for each box: the owner's only (its own collection, owner-only in the rules)
-  const [costs, setCosts] = useState<Record<string, number>>({});
+  const [newCosts, setCosts] = useState<Record<string, number> | null>(null), costs = newCosts ?? last?.costs ?? {};
   useEffect(() => {
-    if (!isAdmin || !db) return;
+    if (!owner || !db) return;
     let cancelled = false;
     getDocs(collection(db, BOX_COSTS))
       .then(s => { if (!cancelled) setCosts(Object.fromEntries(s.docs.map(d => [d.id, Number((d.data() as BoxCost).cost) || 0]))); })
       .catch(() => { /* prices just don't show */ });
     return () => { cancelled = true; };
-  }, [isAdmin]);
+  }, [owner]);
   const router = useRouter();
-  const [playBoxes, setPlayBoxes] = useState<PlayBox[]>(DEFAULT_BOXES);
+  // Null until they are loaded
+  const [stored, setPlayBoxes] = useState<PlayBox[] | null>(null);
+  const playBoxes = useMemo(() => stored ?? last?.boxes ?? [], [stored, last]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   // Live TCGplayer market price per box id (null = no price found; falls back to a hand-entered one)
   const [livePrices, setLivePrices] = useState<Record<string, MarketPrice | null>>({});
@@ -166,15 +178,15 @@ export default function PlayBoxPage() {
     return () => { cancelled = true; };
   }, [user, playBoxes, evs]);
   // Release date of each box's set, so the newest sets come first
-  const [releases, setReleases] = useState<Record<string, string>>({});
+  const [newReleases, setReleases] = useState<Record<string, string> | null>(null), releases = useMemo(() => newReleases ?? last?.releases ?? {}, [newReleases, last]);
   const setCodes = [...new Set(playBoxes.map(firstCode).filter(Boolean))].sort().join(',');
   useEffect(() => {
     if (!setCodes) return;
     let cancelled = false;
     fetch(`/api/sets?codes=${encodeURIComponent(setCodes)}`)
       .then(res => (res.ok ? res.json() : null))
-      .then(data => { if (!cancelled && data?.releases) setReleases(data.releases); })
-      .catch(() => { /* keep the stored order */ });
+      .then(data => { if (!cancelled) setReleases(was => data?.releases ?? was ?? {}); })
+      .catch(() => { if (!cancelled) setReleases(was => was ?? {}); /* keep the stored order */ });
     return () => { cancelled = true; };
   }, [setCodes]);
   // Newest release first; boxes from the same release by name; boxes with no known date last
@@ -182,6 +194,13 @@ export default function PlayBoxPage() {
     const ra = releases[firstCode(a)] ?? '', rb = releases[firstCode(b)] ?? '';
     return rb.localeCompare(ra) || a.name.trim().localeCompare(b.name.trim());
   }), [playBoxes, releases]);
+  // Shown once their order is known, so that nothing moves
+  const settled = playBoxes.length > 0 && (!!newReleases || !!last);
+  useEffect(() => {
+    if (!stored || !newReleases || signingIn) return;
+    const seen: LastSeen = { boxes: stored, releases: newReleases, prices: { ...last?.prices, ...livePrices }, evs: { ...last?.evs, ...evs }, costs: owner ? newCosts ?? last?.costs ?? {} : {}, signedIn: !!user, admin: owner };
+    try { localStorage.setItem(LAST_BOXES, JSON.stringify(seen)); } catch { /* full or private: it just opens slower */ }
+  }, [stored, newReleases, livePrices, evs, newCosts, user, owner, signingIn, last]);
   const [newBox, setNewBox] = useState({ name: "", setCode: "", cost: "", marketPrice: "", type: "Play Booster Box", total: 30, imageUrl: "" });
   // Live set list from Scryfall (via /api/sets) — new sets show up here automatically.
   const [knownSets, setKnownSets] = useState<{ code: string; name: string; releasedAt: string; upcoming: boolean }[]>([]);
@@ -207,7 +226,7 @@ export default function PlayBoxPage() {
 
   useEffect(() => {
     const loadBoxes = async () => {
-      if (!db) return;
+      if (!db) return setPlayBoxes(DEFAULT_BOXES);
       try {
         const snap = await getDocs(collection(db, 'playBoxes'));
         if (snap.empty) {
@@ -216,7 +235,7 @@ export default function PlayBoxPage() {
             batch.set(doc(db, 'playBoxes', box.id), box);
           }
           await batch.commit();
-          // DEFAULT_BOXES already set as initial state — no update needed
+          setPlayBoxes(DEFAULT_BOXES);
         } else {
           const firestoreBoxes = snap.docs.map(d => ({ id: d.id, ...d.data() } as PlayBox));
           setPlayBoxes(firestoreBoxes);
@@ -231,7 +250,7 @@ export default function PlayBoxPage() {
           }
         }
       } catch {
-        // Keep DEFAULT_BOXES already shown as initial state
+        setPlayBoxes(was => was ?? readLast()?.boxes ?? DEFAULT_BOXES);
       }
     };
     loadBoxes();
@@ -252,11 +271,11 @@ export default function PlayBoxPage() {
       const cost = parseFloat(newBox.cost);
       if (cost > 0) {
         await setDoc(doc(db, BOX_COSTS, docRef.id), { cost } satisfies BoxCost);
-        setCosts(prev => ({ ...prev, [docRef.id]: cost }));
+        setCosts(prev => ({ ...(prev ?? last?.costs), [docRef.id]: cost }));
       }
-      setPlayBoxes(prev => [...prev, { ...boxData, id: docRef.id }]);
+      setPlayBoxes(prev => [...(prev ?? playBoxes), { ...boxData, id: docRef.id }]);
     } else {
-      setPlayBoxes(prev => [...prev, { ...boxData, id: Date.now().toString() }]);
+      setPlayBoxes(prev => [...(prev ?? playBoxes), { ...boxData, id: Date.now().toString() }]);
     }
 
     setIsModalOpen(false);
@@ -442,7 +461,9 @@ export default function PlayBoxPage() {
         )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
-            {sortedBoxes.map(box => {
+            {!settled && Array.from({ length: 6 }, (_, i) => <div key={i} aria-hidden className="h-[19rem] rounded-xl border border-paper-200 dark:border-paper-800 bg-white dark:bg-paper-900 animate-pulse motion-reduce:animate-none" />)}
+            {!settled && <p role="status" className="sr-only">Loading the boxes…</p>}
+            {settled && sortedBoxes.map(box => {
               const theme = typeTheme(box.type);
               const percentage = Math.round((box.remaining / box.total) * 100);
               // Two prices per box: what was paid (cost) and the current market price (marketPrice).
@@ -454,17 +475,21 @@ export default function PlayBoxPage() {
               const cost = isAdmin ? costs[box.id] : undefined;
               const paidPack = perPack(cost);
               // Market: today's TCGplayer price when found, else the price entered by hand
-              const live = livePrices[box.id];
+              const live = livePrices[box.id] ?? last?.prices[box.id];
               const marketText = live ? live.marketPrice.toFixed(2) : box.marketPrice;
               const marketPack = perPack(marketText);
               const cols = COST_COLUMNS;
               const reusable = isReusableBox(box.type);
-              const ev = user && !reusable ? evs[box.id] : null;
+              const ev = signedIn && !reusable ? evs[box.id] ?? last?.evs[box.id] : null;
+              // Prices still on their way keep their place
+              const noPrice = !reusable && !!box.setCode && live === undefined && !marketText, noEv = !reusable && !!box.setCode && ev === undefined;
               const priceRows = reusable ? [] : [
                 cost && paidPack !== null && { key: "paid", label: "Paid", pack: paidPack, box: money(cost) },
+                noPrice && { key: "market", label: "Market", pack: null, box: "" },
                 marketPack !== null && { key: "market", label: "Market", pack: marketPack, box: money(parseFloat(marketText!)) },
+                noEv && { key: "EV", label: "EV", pack: null, box: "" },
                 ev && { key: "EV", label: "EV", pack: ev.perPack, box: money(ev.perPack * box.total) },
-              ].filter(Boolean) as { key: string; label: string; pack: number; box: string }[];
+              ].filter(Boolean) as { key: string; label: string; pack: number | null; box: string }[], known = priceRows.filter((r): r is typeof r & { pack: number } => r.pack !== null);
 
               return (
               <Link href={`/play-box/${box.id}`} key={box.id} className="bg-white dark:bg-paper-900 border border-paper-200 dark:border-paper-800 rounded-xl overflow-hidden shadow-sm hover:shadow-md hover:border-paper-300 dark:hover:border-paper-700 transition-[box-shadow,border-color] duration-150 flex flex-col group relative">
@@ -502,7 +527,7 @@ export default function PlayBoxPage() {
                         </p>
                       </div>
                     </div>
-                    {cost || marketText || ev ? (
+                    {cost || marketText || ev || noPrice || noEv ? (
                       // Price stickers: paid (admin only) and current market
                       <div className="shrink-0 flex flex-col items-end gap-1.5">
                         {!!cost && (
@@ -515,6 +540,8 @@ export default function PlayBoxPage() {
                             {money(parseFloat(marketText))} market
                           </span>
                         )}
+                        {noPrice && <span aria-hidden className="sticker text-xs px-2 py-0.5 rounded-md bg-paper-100 dark:bg-paper-800 text-transparent">$000.00 market</span>}
+                        {noEv && <span aria-hidden className="sticker text-xs px-2 py-0.5 rounded-md bg-paper-100 dark:bg-paper-800 text-transparent">$000.00 EV</span>}
                         {ev && (
                           <span title="Expected value: what the cards in the box are worth on average at today's prices (cards worth $1 or more)" className="sticker text-xs font-bold tabular-nums bg-mint text-emerald-950 px-2 py-0.5 rounded-md">
                             {money(ev.perPack * box.total)} EV
@@ -556,7 +583,7 @@ export default function PlayBoxPage() {
                           </tr>
                         </thead>
                         <tbody>
-                          {priceRows.map(r => (
+                          {known.map(r => (
                             <tr key={r.key}>
                               <th scope="row" className="font-semibold text-paper-900 dark:text-paper-100 pr-2">{r.label}</th>
                               <td className="pr-2">{r.box} ÷ {box.total}</td>
@@ -575,7 +602,7 @@ export default function PlayBoxPage() {
                           <dt className="text-paper-500 dark:text-paper-400">{col.label}</dt>
                           {priceRows.map(r => (
                             <dd key={r.key} className="mt-0.5 tabular-nums">
-                              <span className="font-bold text-paper-900 dark:text-paper-100">{money(r.pack * col.packs)}</span>{" "}
+                              <span className="font-bold text-paper-900 dark:text-paper-100">{r.pack === null ? "…" : money(r.pack * col.packs)}</span>{" "}
                               <span className="text-paper-500 dark:text-paper-400">{r.key}</span>
                             </dd>
                           ))}

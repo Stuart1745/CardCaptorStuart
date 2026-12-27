@@ -3,9 +3,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowLeft, ListPlus, Loader2, Plus } from "lucide-react";
+import { ArrowLeft, ExternalLink, ListPlus, Loader2, Plus } from "lucide-react";
 import { formatPrice } from "@/lib/cardPrices";
 import { countOf, isList } from "@/lib/collection";
+import type { Shop } from "@/lib/storeStock";
 import { MAX_WANTS, atTarget, byCloseness, priced, printsOf, utcDay, type Want, type WantPrint } from "@/lib/wants";
 import { neutralBtn, primaryBtn, quietBtn } from "../formStyles";
 import { AddCardDialog } from "../collection/CardDialogs";
@@ -16,6 +17,7 @@ import { longDate } from "../collection/ValueChart";
 import { useCollection, type CollectionApi } from "../collection/useCollection";
 import { AlertsPanel } from "./AlertsPanel";
 import { FromListDialog } from "./FromListDialog";
+import { ShopPanel } from "./ShopPanel";
 import { WantDialog, finishName, search } from "./WantDialog";
 import type { WantsApi } from "./useWantsApi";
 
@@ -26,6 +28,7 @@ type Open = { kind: "add" } | { kind: "list" } | { kind: "edit"; want: Want } | 
 export function WantsView({ api, cards }: { api: WantsApi; cards: CollectionApi }) {
   const store = useCollection(cards), { binders, change } = store, from = useSearchParams().get("list");
   const [wants, setWants] = useState<Want[] | null>(null), [error, setError] = useState<string | null>(null), [open, setOpen] = useState<Open | null>(null);
+  const [shop, setShop] = useState<Shop | null>();
   const [said, setSaid] = useState<{ text: string; back?: Want } | null>(null), [problem, setProblem] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -47,6 +50,12 @@ export function WantsView({ api, cards }: { api: WantsApi; cards: CollectionApi 
     })();
     return () => { gone = true; };
   }, [load]);
+  useEffect(() => {
+    let gone = false;
+    // Without it the list still works, so a failure isn't worth a message
+    api.shop.load().then(s => { if (!gone) setShop(s); }, () => {});
+    return () => { gone = true; };
+  }, [api]);
   // Opened from a list in the collection: straight to adding it
   const lists = binders?.filter(isList) ?? [], fromList = from && lists.some(l => l.id === from) ? from : null;
   const [asked, setAsked] = useState(false);
@@ -59,8 +68,13 @@ export function WantsView({ api, cards }: { api: WantsApi; cards: CollectionApi 
     return m;
   }, [binders]);
   const sorted = useMemo(() => [...(wants ?? [])].sort(byCloseness), [wants]);
-  const cost = (l: Want[]) => l.reduce((n, w) => n + (w.now?.usd ?? 0) * w.q, 0), there = sorted.filter(atTarget), rest = sorted.filter(w => !atTarget(w));
+  const cost = (l: Want[]) => l.reduce((n, w) => n + (w.now?.usd ?? 0) * w.q, 0), [seen] = useState(() => Date.now());
+  /** In stock at the store that is watched, as of the last three days */
+  const shelved = (w: Want) => !!shop && w.shop?.usd !== undefined && seen - Date.parse(w.shop.at) < 3 * 86_400_000;
+  const inShop = sorted.filter(shelved), there = sorted.filter(w => atTarget(w) && !shelved(w)), rest = sorted.filter(w => !atTarget(w) && !shelved(w)), met = sorted.filter(atTarget).length;
   const checked = sorted.reduce((d, w) => (w.on && w.on > d ? w.on : d), "");
+
+  const lookedAt = sorted.reduce((d, w) => (w.shop && w.shop.at > d ? w.shop.at : d), "");
 
   const put = (l: Want[]) => setWants(now => [...(now ?? []).filter(w => !l.some(x => x.id === w.id)), ...l]);
   const save = async (l: Want[], text: string): Promise<string | null> => {
@@ -99,6 +113,11 @@ export function WantsView({ api, cards }: { api: WantsApi; cards: CollectionApi 
             <span className={`block text-xs ${soft}`}>{w.target === undefined ? "No alert" : `Your price ${formatPrice(w.target)}`}</span>
           </span>
         </button>
+        {shelved(w) && (
+          <a href={w.shop!.u} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 -mt-1 pl-[4.5rem] sm:pl-[4.75rem] pr-3 pb-2.5 pt-1 text-sm font-medium text-sakura-700 dark:text-sakura-300 hover:underline underline-offset-2">
+            <span className="min-w-0"><span className="tabular-nums">{formatPrice(w.shop!.usd!)}</span> at {shop!.name} <span className={`font-normal ${soft}`}>({w.shop!.t})</span></span> <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden />
+          </a>
+        )}
       </li>
     );
   };
@@ -122,6 +141,7 @@ export function WantsView({ api, cards }: { api: WantsApi; cards: CollectionApi 
         )}
       </div>
       <AlertsPanel api={api.devices} />
+      {shop !== undefined && wants && <ShopPanel api={api.shop} shop={shop} onShop={setShop} inStock={inShop.length} checked={shop ? lookedAt : ""} onChecked={async () => { const l = await load(); if (l) setWants(l); }} />}
       {error && <div className="space-y-3"><Problem>{error}</Problem><button type="button" onClick={() => void load().then(l => l && setWants(l))} className={neutralBtn}>Try again</button></div>}
       {!wants && !error && <p role="status" className={`flex items-center gap-2 ${soft}`}><Loader2 className="w-4 h-4 animate-spin" aria-hidden /> Loading your want list…</p>}
       {problem && <div className="mb-5"><Problem>{problem}</Problem></div>}
@@ -129,9 +149,10 @@ export function WantsView({ api, cards }: { api: WantsApi; cards: CollectionApi 
       {wants?.length === 0 && <p className="max-w-prose">Nothing here yet. Add a card you want and the price you&apos;d pay for it. Its price is checked every morning, and you get an alert when it&apos;s low enough.</p>}
       {wants && wants.length > 0 && (
         <>
-          <p className="mb-5 tabular-nums">{plural(countOf(wants), "card")} for {whole(cost(wants))} at today&apos;s cheapest prices{there.length > 0 && `, ${there.length} at your price`}.</p>
+          <p className="mb-5 tabular-nums">{plural(countOf(wants), "card")} for {whole(cost(wants))} at today&apos;s cheapest prices{met > 0 && `, ${met} at your price`}.</p>
+          {shop && section(`In stock at ${shop.name}`, inShop)}
           {section("At your price", there)}
-          {section(there.length ? "Still waiting" : "Waiting", rest)}
+          {section(there.length || inShop.length ? "Still waiting" : "Waiting", rest)}
           <p className={`text-xs max-w-prose ${soft}`}>
             Prices are TCGplayer&apos;s market price from Scryfall{checked && `, last checked ${longDate(checked)}`}: what copies have been selling for, so a listing can be a little more or less. &ldquo;Any printing&rdquo; leaves out cards that can&apos;t be played, like World Championship decks, and other languages.
           </p>

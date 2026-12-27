@@ -60,6 +60,10 @@ export async function keepPages(): Promise<void> {
 }
 
 /** Signing out: take the collection off this device. */
+/** What the Play Box page showed last, so that it opens settled (app/play-box/page.tsx) */
+export const LAST_BOXES = "ccs-play-box-v1";
+
 export async function forgetOffline(): Promise<void> {
+  try { localStorage.removeItem(LAST_BOXES); } catch { /* private mode */ }
   await Promise.allSettled([run("kept", "readwrite", s => { s.clear(); }), run("waiting", "readwrite", s => { s.clear(); })]);
 }
