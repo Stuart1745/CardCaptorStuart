@@ -8,6 +8,7 @@ import type { PastTrade } from "@/lib/trade";
 import type { GridDoc, IndexDoc } from "@/lib/priceHistory";
 import { OfflineError, type Keeper, type Waiting } from "@/lib/offline";
 import type { AppChangesApi } from "./AppChanges";
+import type { BackupsApi } from "./Backups";
 import type { ShareApi } from "./ShareTrades";
 
 export interface CollectionChange { changed: CollectionBinder[]; deleted: string[] }
@@ -26,6 +27,8 @@ export interface CollectionApi {
   history?: { load(): Promise<{ index: IndexDoc; grids: GridDoc[] } | null>; start(): Promise<void> };
   /** What connected AI apps changed */
   appChanges?: AppChangesApi;
+  /** Copies of the collection from earlier days */
+  backups?: BackupsApi;
   /** The trade binder anyone with its link can see */
   share?: ShareApi;
   /** Trades that were recorded, newest first */

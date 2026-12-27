@@ -13,6 +13,7 @@ import type { GridDoc, IndexDoc } from "@/lib/priceHistory";
 import { CollectionError, type CollectionBinder } from "@/lib/collection";
 import { OfflineError, keepPages, keeperFor } from "@/lib/offline";
 import type { AppChange } from "./AppChanges";
+import type { Backup, BinderDiff } from "@/lib/backups";
 import type { TradeShare } from "@/lib/tradeBinder";
 import type { CollectionApi, CollectionChange } from "./useCollection";
 
@@ -55,6 +56,12 @@ export function collectionApi(user: User): CollectionApi {
     appChanges: {
       load: async () => (await call<{ changes: AppChange[] }>(undefined, "/api/collection/changes")).changes,
       undo: id => call({ undo: id }, "/api/collection/changes"),
+    },
+    backups: {
+      load: async () => (await call<{ backups: Backup[] }>(undefined, "/api/collection/backups")).backups,
+      now: () => call<{ made: boolean; backups: Backup[] }>({}, "/api/collection/backups"),
+      compare: async id => (await call<{ diffs: BinderDiff[] }>(undefined, `/api/collection/backups?id=${encodeURIComponent(id)}`)).diffs,
+      putBack: (id, binder) => call({ back: id, ...(binder === undefined ? {} : { binder }) }, "/api/collection/backups"),
     },
     share: {
       load: async () => (await call<{ share: TradeShare | null }>(undefined, "/api/collection/share")).share,

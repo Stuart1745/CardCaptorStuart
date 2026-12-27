@@ -70,6 +70,7 @@ users/{uid}/receiptQueue/{id} — receipt inbox items (status: Draft/Approved/Re
 users/{uid}/cards/{id}        — items approved in the receipt inbox (unused by the collection)
 users/{uid}/collection/{id}   — one document per binder or deck; cards as a JSON string (see Card collection)
 users/{uid}/collectionHistory/{id} — what AI apps changed in the collection, to undo it (see MCP Server)
+users/{uid}/backups/{id}      — copies of the whole collection, in parts/{n} (see Backups)
 tradeBinders/{id} — the shared trade binder: uid, title, note, prices, binder IDs (server only)
 users/{uid}/prices/{id}       — past prices of the owner's cards, packed (see Value over time)
 users/{uid}/openings/{id}     — packs that were opened and the cards in them (see Box results)
@@ -154,6 +155,10 @@ For the owner, the Collection and Trade pages work offline, and changes made the
 - `public/sw.js` keeps the HTML and files of `PAGES` (`/collection`, `/collection/trade`, `/life`) when a page asks it to (`keepPages`, production builds only). Pages are asked for from the site first; the kept ones are for no answer, or none in six seconds. Any other page says it needs a connection. Files under `/_next/static` never change under the same name, so kept ones are used right away.
 - Don't turn on Next's `experimental.useOffline`: it holds navigation until the connection is back, so the kept pages would never open.
 - Scanning, the want list, sets, value, decks and events still need a connection. Prices are the last ones this browser heard.
+
+### Backups
+
+Every morning, before prices are recorded, the whole collection is copied to `users/{uid}/backups/{id}` if anything changed (`src/lib/server/backups.ts`; gzipped JSON, split into `parts/`). Collection > Backups lists them, shows what is different now, and puts one binder or everything back; how it was before that is backed up first. Kept: two weeks of days, two months of weeks, two years of months (`toKeep` in `src/lib/backups.ts`). They live in the same database as the collection, so they help against mistakes, not against losing the database: Export makes a copy to keep elsewhere.
 
 ### Want list and price alerts
 

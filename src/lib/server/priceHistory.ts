@@ -4,6 +4,7 @@
 
 import { DAILY, daysBetween, halfOf, ownedCards, packGrid, packKeys, packPrice, priceKey, unpackGrid, unpackKeys, type GridDoc, type IndexDoc, type Totals } from "@/lib/priceHistory";
 import { countOf, paidOf } from "@/lib/collection";
+import { backUp } from "./backups";
 import { readCollection } from "./collection";
 import { ConflictError, commit, getDoc, listDocs, type Write } from "./firestore";
 import { checkWants } from "./wants";
@@ -83,8 +84,8 @@ export function recordDue(): Promise<boolean> {
     let any = false;
     const today = new Date().toISOString().slice(0, 10);
     const failed: unknown[] = [];
-    // The want list is looked at even when the history couldn't be added to
-    for (const o of await listDocs("priceOwners")) for (const job of [recordPrices, checkWants]) try { any = await job(o.id, today) || any; } catch (e) { failed.push(e); }
+    // Backups first. The want list is looked at even when the history couldn't be added to
+    for (const o of await listDocs("priceOwners")) for (const job of [(uid: string) => backUp(uid), recordPrices, checkWants]) try { any = await job(o.id, today) || any; } catch (e) { failed.push(e); }
     if (failed.length) throw failed[0];
     return any;
   })().catch(e => { failedAt = Date.now(); throw e; }).finally(() => { running = null; });

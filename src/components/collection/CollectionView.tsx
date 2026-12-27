@@ -12,6 +12,7 @@ import { dangerBtn, inputCls, labelCls, neutralBtn, primaryBtn, quietBtn } from 
 import { FloatingPreview } from "../FloatingPreview";
 import { ManaBoxImporter } from "../ManaBoxImporter";
 import { AppChanges } from "./AppChanges";
+import { Backups } from "./Backups";
 import { AddCardDialog, CardDialog } from "./CardDialogs";
 import { BinderOptions, BinderPicker, BulkDialog, Dialog, MARKS, Problem, aboutCopy, cardImage, downCls, plural, signed, upCls, whole } from "./ui";
 import { PasteList } from "./PasteList";
@@ -409,6 +410,8 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
           </p>
         </>
       )}
+      {/* With an empty collection too: that may be the slip to take back */}
+      {!open && api?.backups && <div className="mt-4"><Backups api={api.backups} onBack={store.reload} /></div>}
 
       {/* Selected cards, and what just happened */}
       {(chosen.length > 0 || notice || saving) && (

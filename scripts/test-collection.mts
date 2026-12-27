@@ -289,6 +289,53 @@ try {
     ok("the public key and what the site can do are published", listed.status === 200 && listed.headers.get("content-type") === "application/http-message-signatures-directory+json" && Array.isArray((await listed.json()).keys) && Object.keys((await profile.json()).ucp.capabilities).every(c => c.startsWith("dev.ucp.shopping.catalog.")));
   }
 
+  // --- Backups ---
+  {
+    const { compare, toKeep } = await import("../src/lib/backups");
+    const { backUp, backups, compareBackup, putBack } = await import("../src/lib/server/backups");
+    const u = "back1", dir = `users/${u}/backups`, on = (d: string, t = "14:37:00") => new Date(`2026-03-${d}T${t}Z`);
+    const own = (ops: CollectionOp[]) => changeCollection(u, { request: `backups-${++made}`, ops }), read = async () => new Map((await readCollection(u)).map(b => [b.id, b]));
+    const shape = async () => JSON.stringify([...(await read()).values()].map(b => [b.id, b.binder, b.kind, b.cards]).sort());
+    ok("nothing to back up in an empty collection", !(await backUp(u, "day", on("01"))) && !(await backups(u)).length);
+    await own([{ op: "create", id: "a", name: "Alpha" }, { op: "create", id: "b", name: "Beta", kind: "deck" }, { op: "create", id: "w", name: "Wants", kind: "list" }, { op: "add", to: "a", cards: [card(1, 3), card(2, 1)] }, { op: "add", to: "b", cards: [card(3, 1, { f: "foil", p: 2 })] }, { op: "add", to: "w", cards: [card(4, 9)] }]);
+    const first = await shape();
+    ok("one a day, counting only owned cards", await backUp(u, "day", on("02")) && !(await backUp(u, "day", on("02", "20:37:00"))) && (await backups(u))[0].cards === 5 && (await backups(u))[0].id === "2026-03-02");
+    ok("and only when something changed", !(await backUp(u, "day", on("03"))) && !(await backUp(u, "asked", on("03"))));
+    const was = (await read()).get("a")!;
+    await own([{ op: "remove", picks: [{ from: "a", key: rowKey(was.cards[0]), q: 2 }] }, { op: "add", to: "a", cards: [card(7, 1)] }, { op: "delete", id: "b", moveTo: null }, { op: "create", id: "n", name: "New" }, { op: "add", to: "n", cards: [card(8, 2)] }]);
+    const second = await shape();
+    const d = await compareBackup(u, "2026-03-02"), of = (id: string) => { const x = d.find(x => x.id === id); return x && `${x.then}/${x.now}/${x.back}/${x.away}`; };
+    ok("says what is different, binder by binder", of("a") === "4/3/2/1" && of("b") === "1/null/1/0" && of("n") === "null/2/0/2" && !of("w") && d.length === 3, JSON.stringify(d));
+    await putBack(u, "2026-03-02", "b", on("04"));
+    ok("one binder can be put back, leaving the others", (await read()).get("b")?.cards[0].f === "foil" && (await read()).has("n") && (await read()).get("a")!.cards.length === 3);
+    await putBack(u, "2026-03-02", undefined, on("04", "15:00:00"));
+    ok("or all of it, exactly", await shape() === first);
+    const list = await backups(u), before = list.filter(b => b.why === "before");
+    ok("what was there is backed up first, so going back can be taken back", before.length === 2 && list[0].id === "2026-03-04-150000");
+    await putBack(u, "2026-03-04-143700", undefined, on("05"));
+    ok("all the way", await shape() === second);
+    ok("nothing to put back, nothing done", await putBack(u, "2026-03-04-143700", undefined, on("05")).then(() => "", e => (e as Error).message) === "Nothing is different from that backup." && await putBack(u, "../../x").then(() => "", e => (e as Error).message) === "That backup isn't kept anymore.");
+    await own([{ op: "rename", id: "n", name: "Beta" }]);
+    ok("two binders never get the same name", /called "Beta"/.test(await putBack(u, "2026-03-02", "b", on("06")).then(() => "", e => (e as Error).message)));
+    const part = docs.get(`${dir}/2026-03-02/parts/0`)!; docs.delete(`${dir}/2026-03-02/parts/0`);
+    const now = await shape();
+    ok("a damaged one is refused, and nothing is changed", /damaged/.test(await putBack(u, "2026-03-02", undefined, on("06")).then(() => "", e => (e as Error).message)) && await shape() === now);
+    put(`${dir}/2026-03-02/parts/0`, part.fields);
+    // Random text, which gzip can't shrink
+    const noise = () => Buffer.from(crypto.getRandomValues(new Uint8Array(110))).toString("base64");
+    for (let k = 1; k <= 4; k++) await own([{ op: "create", id: `big${k}`, name: `Big ${k}` }, { op: "add", to: `big${k}`, cards: Array.from({ length: 2000 }, (_, i) => card(k * 10_000 + i, 1, { n: noise(), id: crypto.randomUUID() })) }]);
+    const big = await shape(); await backUp(u, "day", on("07")); await own([{ op: "delete", id: "big1", moveTo: null }]);
+    await putBack(u, "2026-03-07", undefined, on("08"));
+    ok("a big collection takes several parts", docs.has(`${dir}/2026-03-07/parts/1`) && await shape() === big, String([...docs.keys()].filter(k => k.startsWith(`${dir}/2026-03-07/`)).length));
+    await own([{ op: "delete", id: "big2", moveTo: null }]); await backUp(u, "day", new Date("2026-07-01T14:37:00Z"));
+    ok("old ones go, with their parts", (await backups(u)).map(b => b.id).join() === "2026-07-01,2026-03-08-143700" && [...docs.keys()].filter(k => k.startsWith(`${dir}/`)).every(k => /2026-07-01|2026-03-08/.test(k)), (await backups(u)).map(b => b.id).join());
+    const days = Array.from({ length: 800 }, (_, i) => new Date(Date.parse("2026-12-27") - i * 86_400_000).toISOString().slice(0, 10)), kept = [...toKeep(days, "2026-12-27")].sort().reverse();
+    ok("two weeks of days, two months of weeks, two years of months", days.slice(0, 14).every(x => kept.includes(x)) && kept.length >= 14 + 6 + 21 && kept.length <= 14 + 8 + 25 && kept.at(-1)! < "2025-01-31" && toKeep(["2020-01-01"], "2026-12-27").size === 1, `${kept.length} ${kept.at(-1)}`);
+    ok("a renamed binder is a difference", compare([{ id: "a", binder: "A", kind: "binder", cards: [] }], [{ id: "a", binder: "B", kind: "binder", cards: [] }])[0].renamed === "B");
+    const asked = await Promise.all([fetch(`${SITE}/api/collection/backups`), fetch(`${SITE}/api/collection/backups?id=2026-03-08`), fetch(`${SITE}/api/collection/backups`, { method: "POST", body: "{}" })]);
+    ok("strangers can't see or restore backups", asked.every(r => r.status === 403));
+  }
+
   // --- The game log ---
   {
     const { byDeck, byPlayer, newestFirst, podsOf, problemWith, tidy } = await import("../src/lib/games");
