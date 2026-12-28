@@ -137,7 +137,8 @@ try {
   // Changing a deck: one swap leaves every other card exactly as it was
   const before = JSON.stringify(deck("fin-ffx")!.cards.arrayValue!.values.filter(v => v.mapValue.fields.name.stringValue !== "Farewell"));
   await expect("edit: swap", "edit_deck_cards", { deck: "fin-ffx", cut: [{ name: "farewell" }], add: [{ name: "austere command" }] }, ["cut 1 farewell", "added 1 Austere Command"]);
-  ok("edit: other cards untouched", !has("fin-ffx", "Farewell") && has("fin-ffx", "Austere Command") && JSON.stringify(deck("fin-ffx")!.cards.arrayValue!.values.filter(v => v.mapValue.fields.name.stringValue !== "Austere Command")) === before);
+  const rest = deck("fin-ffx")!.cards.arrayValue!.values.filter(v => v.mapValue.fields.name.stringValue !== "Austere Command");
+  ok("edit: other cards untouched", !has("fin-ffx", "Farewell") && has("fin-ffx", "Austere Command") && JSON.stringify(rest) === before, `${rest.length} of ${JSON.parse(before).length}: ${rest.filter(v => !before.includes(JSON.stringify(v))).map(v => JSON.stringify(v.mapValue.fields)).join().slice(0, 800) || "order"}`);
   const list = deck("fin-ffx")!.decklistText.stringValue!;
   ok("edit: text matches", list.includes("1 Austere Command") && !/farewell/i.test(list));
   await expect("edit: not in deck", "edit_deck_cards", { deck: "fin-ffx", cut: [{ name: "Black Lotus" }] }, ["isn't in the deck", "Nothing was saved"], true);

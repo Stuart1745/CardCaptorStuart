@@ -19,12 +19,14 @@ class Refused extends Error {}
 const PAUSE = 1100, PAGE = 50, SAVE_EVERY = 15;
 
 /** Everything in stock that the store's search finds for a card's name */
-const askStore = (key: SigningKey): Ask => async (domain, name) => {
+export const askStore = (key: SigningKey): Ask => async (domain, name) => {
   await new Promise(r => setTimeout(r, PAUSE));
-  const res = await fetch(`https://${domain}/api/ucp/mcp`, {
+  const url = `https://${domain}/api/ucp/mcp`;
+  const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "search_catalog", arguments: { meta: { "ucp-agent": { profile: PROFILE } }, catalog: { query: name, filters: { available: true }, pagination: { limit: PAGE }, context: { address_country: "US", currency: "USD" } } } } });
+  const res = await fetch(url, {
     method: "POST", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(20_000),
-    headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "User-Agent": "CardcaptorStuart/1.0 (+https://ccs.stuartrampy.me)", ...signed(domain, key) },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "search_catalog", arguments: { meta: { "ucp-agent": { profile: PROFILE } }, catalog: { query: name, filters: { available: true }, pagination: { limit: PAGE }, context: { address_country: "US", currency: "USD" } } } } }),
+    headers: { Accept: "application/json, text/event-stream", "User-Agent": "CardcaptorStuart/1.0 (+https://ccs.stuartrampy.me)", ...signed(url, body, key) },
+    body,
   });
   if (!res.ok) throw new Refused(`The store answered ${res.status}`);
   return readAnswer(await res.json());

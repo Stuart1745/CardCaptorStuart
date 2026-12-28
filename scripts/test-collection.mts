@@ -241,7 +241,7 @@ try {
     const { hostOf, onShelf, readTitle, shelved, stockAlert } = await import("../src/lib/storeStock");
     const { checkStock, readAnswer } = await import("../src/lib/server/storeWatch");
     const { directory, keyFrom, signed } = await import("../src/lib/server/webBot");
-    const { generateKeyPairSync, createPublicKey, verify } = await import("node:crypto");
+    const { createHash, generateKeyPairSync, createPublicKey, verify } = await import("node:crypto");
     const { getDoc } = await import("../src/lib/server/firestore");
     type L = Parameters<typeof onShelf>[1][number]; type W = import("../src/lib/wants").Want;
     const item = (title: string, ...v: [string, number, boolean?][]): L => ({ title, handle: "h", url: `https://shop.example.com/products/h?x=1`, variants: v.map(([t, usd, available = true]) => ({ title: t, price: { amount: Math.round(usd * 100), currency: "USD" }, availability: { available } })) });
@@ -259,9 +259,13 @@ try {
     ok("words for one and for many cards", stockAlert("Shop", [{ n: "Sol Ring", usd: 1, t: "CMM #1", target: 2 }]).body === "$1.00 (CMM #1). Your price is $2.00." && stockAlert("Shop", [1, 2, 3, 4].map(i => ({ n: `C${i}`, usd: i, t: "" }))).body === "C1 $1.00, C2 $2.00, C3 $3.00, and 1 more");
     ok("only a site's address is one", hostOf(" https://www.Shop.com/collections/all?x ") === "www.shop.com" && ["localhost", "127.0.0.1", "a.internal", "shop.com:8080", "u@shop.com", "[::1]", "metadata.google.internal", ""].every(a => hostOf(a) === null), ["localhost", "127.0.0.1", "a.internal", "shop.com:8080", "u@shop.com", "[::1]", ""].map(hostOf).join());
 
-    const key = keyFrom(generateKeyPairSync("ed25519").privateKey.export({ format: "pem", type: "pkcs8" }) as string), h = signed("Shop.com", key, 1000), jwk = directory(key).keys[0];
-    const params = h["Signature-Input"].slice(5), url = h["Signature-Agent"].slice(5), base = `"@authority": shop.com\n"signature-agent";key="sig1": ${url}\n"@signature-params": ${params}`;
-    ok("a signed request can be checked against the published key", verify(null, Buffer.from(base), createPublicKey({ key: { kty: "OKP", crv: "Ed25519", x: jwk.x }, format: "jwk" }), Buffer.from(h.Signature.slice(6, -1), "base64")) && params.includes(`keyid="${jwk.kid}"`) && params.includes("created=1000;expires=1300"));
+    // Checked the way a store does it: from the headers and body that arrive, and the key in the profile
+    const key = keyFrom(generateKeyPairSync("ed25519").privateKey.export({ format: "pem", type: "pkcs8" }) as string), body = '{"q":"Lim-D\u00fbl"}', h = signed("https://Shop.com/api/ucp/mcp", body, key, 1000), jwk = directory(key).keys[0];
+    const params = h["Signature-Input"].slice(5), names = [...params.slice(1, params.indexOf(")")).matchAll(/"([^"]+)"(;key="sig1")?/g)];
+    const came = (sentBody: string): Record<string, string> => ({ "@method": "POST", "@authority": "shop.com", "@path": "/api/ucp/mcp", "signature-agent": h["Signature-Agent"].slice(5), "ucp-agent": h["UCP-Agent"], "content-digest": `sha-256=:${createHash("sha256").update(sentBody).digest("base64")}:`, "content-type": h["Content-Type"] });
+    const holds = (sentBody: string) => verify(null, Buffer.from([...names.map(([, n, k]) => `"${n}"${k ?? ""}: ${came(sentBody)[n]}`), `"@signature-params": ${params}`].join("\n")), createPublicKey({ key: { kty: "OKP", crv: "Ed25519", x: jwk.x }, format: "jwk" }), Buffer.from(h.Signature.slice(6, -1), "base64"));
+    ok("a signed request can be checked against the published key", holds(body) && params.includes(`keyid="${jwk.kid}"`) && params.includes("created=1000;expires=1300") && h["Content-Digest"] === came(body)["content-digest"]);
+    ok("it covers all that a store's search asks for", names.map(m => m[1]).sort().join() === Object.keys(came(body)).sort().join() && h["UCP-Agent"].includes("/ucp-agent.json") && !holds(body + " "));
     ok("and the private half isn't published", !("d" in jwk) && directory(null).keys.length === 0);
     ok("reads the search's answer either way, and a refusal as one", readAnswer({ result: { structuredContent: { products: shelf } } }).length === 7 && readAnswer({ result: { content: [{ text: JSON.stringify({ products: [] }) }] } }).length === 0 && [{ error: { message: "no" } }, { result: { isError: true } }, { result: {} }].every(b => { try { readAnswer(b); return false; } catch { return true; } }));
 
@@ -285,8 +289,9 @@ try {
     time += 4 * 3_600_000; docs.delete(`users/${u}/wants/c`); await check({ ask: async (d: string, n: string) => { docs.delete(`users/${u}/wants/a`); return ask(d, n); } });
     ok("a card taken off meanwhile stays off", !(await read("a")) && !!(await read("b"))?.shop);
     const [strangers, listed, profile] = await Promise.all([fetch(`${SITE}/api/alerts/stock`, { method: "POST", headers: { authorization: "Bearer x" } }), fetch(`${SITE}/.well-known/http-message-signatures-directory`), fetch(`${SITE}/ucp-agent.json`)]);
+    const told = await profile.json();
     ok("strangers can't ask for a look", strangers.status === 403);
-    ok("the public key and what the site can do are published", listed.status === 200 && listed.headers.get("content-type") === "application/http-message-signatures-directory+json" && Array.isArray((await listed.json()).keys) && Object.keys((await profile.json()).ucp.capabilities).every(c => c.startsWith("dev.ucp.shopping.catalog.")));
+    ok("the public key and what the site can do are published", listed.status === 200 && listed.headers.get("content-type") === "application/http-message-signatures-directory+json" && Array.isArray((await listed.json()).keys) && Array.isArray(told.keys) && Object.keys(told.ucp.capabilities).every(c => c.startsWith("dev.ucp.shopping.catalog.")));
   }
 
   // --- Backups ---

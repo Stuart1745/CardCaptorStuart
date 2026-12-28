@@ -18,6 +18,8 @@ let tick = Date.now();
 const ROOT = "projects/cardcaptorstuart/databases/(default)/documents/";
 export const put = (path: string, fields: Record<string, unknown>) => docs.set(path, { name: ROOT + path, fields, updateTime: new Date(tick++).toISOString() });
 const db = createServer(async (req, res) => {
+  // As text, so that a letter cut in two between chunks isn't garbled
+  req.setEncoding("utf8");
   let raw = "";
   for await (const c of req) raw += c;
   const url = new URL(req.url!, "http://x"), body = raw ? JSON.parse(raw) : null;

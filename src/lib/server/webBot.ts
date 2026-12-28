@@ -1,9 +1,12 @@
 // Says who is asking when the site looks something up on another site: Web Bot Auth, a signature on each
 // request (RFC 9421) that anyone can check against the public key this site publishes at DIRECTORY.
 // Shopify's stores ask this of every program: https://shopify.dev/docs/api/usage/web-bot-auth
+// Their product search (UCP) asks more of the same signature, or it counts as missing: it must cover the
+// whole request, body included, and name our profile, which must list the key:
+// https://ucp.dev/latest/specification/signatures/#wba-interop
 //
 // The private key lives in Google Secret Manager. It is read when first needed and stays in memory.
-import { createHash, createPrivateKey, createPublicKey, sign, type KeyObject } from "node:crypto";
+import { createHash, createPrivateKey, createPublicKey, randomBytes, sign, type KeyObject } from "node:crypto";
 import { PROJECT, accessToken } from "./firestore";
 
 const SECRET = "site-request-signing-key", SITE = "https://ccs.stuartrampy.me";
@@ -29,12 +32,20 @@ export async function signingKey(): Promise<SigningKey | null> {
   return (kept = keyFrom(Buffer.from(payload.data, "base64").toString("utf8")));
 }
 
-/** What is published at DIRECTORY: the public half only */
+/** What is published at DIRECTORY and in the profile: the public half only */
 export const directory = (k: SigningKey | null) => ({ keys: k ? [{ kty: "OKP", crv: "Ed25519", alg: "EdDSA", use: "sig", kid: k.id, x: k.x }] : [] });
 
-/** Headers that sign a request to a host, good for five minutes */
-export function signed(host: string, k: SigningKey, now = Math.floor(Date.now() / 1000)): Record<string, string> {
-  const params = `("@authority" "signature-agent";key="sig1");created=${now};expires=${now + 300};keyid="${k.id}";alg="ed25519";tag="web-bot-auth"`;
-  const base = `"@authority": ${host.toLowerCase()}\n"signature-agent";key="sig1": "${DIRECTORY}"\n"@signature-params": ${params}`;
-  return { "Signature-Agent": `sig1="${DIRECTORY}"`, "Signature-Input": `sig1=${params}`, Signature: `sig1=:${sign(null, Buffer.from(base), k.key).toString("base64")}:` };
+/** Headers that sign a POST of `body` (JSON, sent exactly as given) to a store's product search, good for five minutes */
+export function signed(url: string, body: string, k: SigningKey, now = Math.floor(Date.now() / 1000)): Record<string, string> {
+  const { host, pathname } = new URL(url), type = "application/json", agent = `profile="${PROFILE}"`, digest = `sha-256=:${createHash("sha256").update(body).digest("base64")}:`;
+  const covered = [
+    ['"@method"', "POST"], ['"@authority"', host], ['"@path"', pathname], ['"signature-agent";key="sig1"', `"${DIRECTORY}"`],
+    ['"ucp-agent"', agent], ['"content-digest"', digest], ['"content-type"', type],
+  ];
+  const params = `(${covered.map(([name]) => name).join(" ")});created=${now};expires=${now + 300};nonce="${randomBytes(64).toString("base64url")}";keyid="${k.id}";tag="web-bot-auth"`;
+  const base = [...covered, ['"@signature-params"', params]].map(([name, value]) => `${name}: ${value}`).join("\n");
+  return {
+    "Content-Type": type, "Content-Digest": digest, "UCP-Agent": agent, "Signature-Agent": `sig1="${DIRECTORY}"`,
+    "Signature-Input": `sig1=${params}`, Signature: `sig1=:${sign(null, Buffer.from(base), k.key).toString("base64")}:`,
+  };
 }
