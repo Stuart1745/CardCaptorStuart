@@ -291,7 +291,7 @@ try {
     const [strangers, listed, profile] = await Promise.all([fetch(`${SITE}/api/alerts/stock`, { method: "POST", headers: { authorization: "Bearer x" } }), fetch(`${SITE}/.well-known/http-message-signatures-directory`), fetch(`${SITE}/ucp-agent.json`)]);
     const told = await profile.json();
     ok("strangers can't ask for a look", strangers.status === 403);
-    ok("the public key and what the site can do are published", listed.status === 200 && listed.headers.get("content-type") === "application/http-message-signatures-directory+json" && Array.isArray((await listed.json()).keys) && Array.isArray(told.keys) && Object.keys(told.ucp.capabilities).every(c => c.startsWith("dev.ucp.shopping.catalog.")));
+    ok("the public key and what the site can do are published", listed.status === 200 && listed.headers.get("content-type") === "application/http-message-signatures-directory+json" && Array.isArray((await listed.json()).keys) && Array.isArray(told.keys) && JSON.stringify(told.keys) === JSON.stringify(told.signing_keys) && Object.keys(told.ucp.capabilities).every(c => c.startsWith("dev.ucp.shopping.catalog.")));
   }
 
   // --- Backups ---
