@@ -8,6 +8,8 @@ const ucp = {
   version,
   services: { "dev.ucp.shopping": [{ version, spec: `${spec}/specification/overview`, transport: "mcp", schema: `${spec}/services/shopping/mcp.openrpc.json` }] },
   capabilities: { "dev.ucp.shopping.catalog.search": [{ version }], "dev.ucp.shopping.catalog.lookup": [{ version }] },
+  // Empty, but a profile without it is refused as malformed
+  payment_handlers: {},
 };
 export async function GET() {
   const k = await signingKey().catch(() => null), { keys } = directory(k);
