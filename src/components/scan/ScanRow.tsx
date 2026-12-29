@@ -36,12 +36,12 @@ export function ScanRow({ scan: s, price, have, photo, place, onDetails, onFix, 
           <p className="shrink-0 tabular-nums font-semibold">{price !== null ? formatPrice(price * s.q) : ""}</p>
         </div>
         <button type="button" onClick={onFix} className={`py-1 text-left text-sm underline underline-offset-2 decoration-dotted ${s.unsure ? "font-semibold text-amber-800 dark:text-amber-300" : "text-paper-600 dark:text-paper-300"}`}>
-          {s.card.setName} #{s.card.number}{s.unsure ? ": check the printing" : ""}
+          {s.card.setName} #{s.card.number}{s.doubt ? ": hard to read, check the card" : s.unsure ? ": check the printing" : ""}
         </button>
         {have && <p className="text-sm text-paper-600 dark:text-paper-300">{have}</p>}
         {aboutCopy(s) && <p className="text-sm font-medium">{aboutCopy(s)}</p>}
         {place && <p className="text-sm text-paper-600 dark:text-paper-300 tabular-nums">Card {place} from the top</p>}
-        {s.unsure && place && <button type="button" onClick={onSure} className={`${neutralBtn} mt-1.5`}>This printing is right</button>}
+        {s.unsure && place && <button type="button" onClick={onSure} className={`${neutralBtn} mt-1.5`}>{s.doubt ? "This card is right" : "This printing is right"}</button>}
         {s.again && (
           <div className="mt-1.5">
             <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">Read twice in a row. Do you have two?</p>

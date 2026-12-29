@@ -28,6 +28,20 @@ try {
   old("rares", "Rares", "binder", [card(1, 4, { p: 2 }), card(2, 1, { f: "foil" }), card(2, 1, { f: "foil" })]);
   old("sephiroth", "Sephiroth", "deck", [card(3, 1)]);
 
+  // --- Scan groups: what cards cost together, shared out over them ---
+  {
+    const { addedDays, costOps, shareCost } = await import("../src/lib/scan/groups"), { applyOps } = await import("../src/lib/collection");
+    const sum = (q: number[], each: number[]) => Math.round(q.reduce((n, x, i) => n + x * each[i], 0) * 100) / 100;
+    ok("a group's cost is shared by worth", JSON.stringify(shareCost([{ q: 1, value: 30 }, { q: 2, value: 5 }], 20)) === "[15,2.5]");
+    const many = Array.from({ length: 87 }, (_, i) => ({ q: 1 + (i % 9 === 0 ? 1 : 0), value: i % 7 ? 0.03 + i / 10 : null })), each = shareCost(many, 41);
+    ok("and adds up to it, to the cent", sum(many.map(c => c.q), each) === 41 && each.every(p => p >= 0), String(sum(many.map(c => c.q), each)));
+    ok("a price filled in by hand stays, and the rest share what is left", JSON.stringify(shareCost([{ q: 1, value: 30, paid: 12 }, { q: 1, value: 1 }, { q: 1, value: 3 }], 20)) === "[12,2,6]" && JSON.stringify(shareCost([{ q: 1, value: 1, paid: 50 }, { q: 1, value: 1 }], 20)) === "[50,0]");
+    ok("without any prices it is shared evenly, and free is free", JSON.stringify(shareCost([{ q: 1, value: null }, { q: 1, value: null }], 5)) === "[2.5,2.5]" && shareCost([{ q: 3, value: 9 }], 0)[0] === 0);
+    const card = (n: string, a: string, p: number, q = 1): CollectionCard => ({ n, s: "hob", sn: "The Hobbit", cn: n, r: "C", q, id: `00000000-0000-4000-8000-00000000000${n}`, a, p }), was = [{ id: "u", binder: "Unsorted", kind: "binder", rev: 1, cards: [card("1", "2026-12-28", 3), card("2", "2026-12-28", 1, 2), card("3", "2026-12-01", 7)] }, { id: "w", binder: "Wanted", kind: "list", rev: 1, cards: [card("4", "2026-12-28", 1)] }] as CollectionBinder[];
+    const days = addedDays(was), after = applyOps(was, costOps(days[0], 10, c => (c.n === "1" ? 6 : 2))).get("u")!.cards;
+    ok("cards already added can be given a cost, a day at a time", days.length === 2 && days[0].count === 3 && days[0].sets[0] === "The Hobbit" && after.find(c => c.n === "1")!.p === 6 && after.find(c => c.n === "2")!.p === 2 && after.find(c => c.n === "3")!.p === 7, JSON.stringify(after.map(c => [c.n, c.p])));
+  }
+
   // --- What other stores pay ---
   {
     const { NO_RATES, priceBy, storeOffer } = await import("../src/lib/storePrices");

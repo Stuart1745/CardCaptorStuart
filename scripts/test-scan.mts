@@ -4,9 +4,10 @@
 import { readFileSync } from "node:fs";
 import sharp from "sharp";
 import { colorShift } from "../src/lib/scan/foil";
+import { foilFrom, readMark } from "../src/lib/scan/foil-mark";
 import { idOf, readIndex, type IndexInfo } from "../src/lib/scan/index-file";
 import { Landing } from "../src/lib/scan/landing";
-import { Corners, Matcher, cardShape, recognize } from "../src/lib/scan/matcher";
+import { Corners, Matcher, cardShape, recognize, trust } from "../src/lib/scan/matcher";
 import { PRINT_H, PRINT_W, comparePrintings, findDifferences, toGray } from "../src/lib/scan/printings";
 import { inPicks, pickNames, releases } from "../src/lib/scan/sets";
 import { straighten, type Quad } from "../src/lib/scan/vision";
@@ -111,4 +112,22 @@ const looks = (foil: boolean) => Array.from({ length: 8 }, (_, k) => flat.map((v
 const plain = colorShift(looks(false)), shiny = colorShift(looks(true));
 ok("tells moving colors from moving light", plain !== null && shiny !== null && shiny > plain * 4, `${plain?.toFixed(4)} and ${shiny?.toFixed(4)}`);
 ok("too few looks is no answer", colorShift(looks(true).slice(0, 3)) === null);
+
+// The mark on the card: foil-only printings have a star before "EN", others a dot. Laid on a table, tilted and blurred, seven looks: what a card gets at one a second
+{
+  const byName = (set: string, number: string) => info.number.findIndex((n, i) => n === number && info.sets[info.set[i]][0] === set);
+  const cards: [string, string, boolean][] = [["m15", "59", false], ["akh", "59", false], ["neo", "1", false], ["blb", "1", false], ["fin", "59", false], ["trk", "59", false], ["dom", "280", true], ["neo", "506", true], ["mkm", "386", true], ["dsk", "386", true], ["fin", "519", true], ["trk", "327", true]];
+  const read = await Promise.all(cards.map(async ([set, number, foil], i) => {
+    await new Promise(d => setTimeout(d, i * 80));
+    const jpg = await picture(byName(set, number)), marks = [];
+    for (let k = 0; k < 7; k++) { const p = await photo(jpg), s = recognize(p, m, corners), mark = s && readMark(p, s.quad); if (mark) marks.push(mark); }
+    return { name: `${set} ${number}`, foil, said: foilFrom(marks) };
+  }));
+  ok("reads foil or not off the card", read.every(r => r.said === null || r.said === r.foil) && read.filter(r => r.said !== null).length >= 10, read.filter(r => r.said !== r.foil).map(r => `${r.name}: ${r.said}`).join(", ") || "all 12");
+  ok("no mark, no answer", readMark({ width: W, height: H, data: new Uint8Array(W * H * 4).fill(90) }, [60, 100, 660, 100, 660, 940, 60, 940]) === null && foilFrom([]) === null);
+  ok("one look, or looks that disagree, are no answer", foilFrom([{ letters: 0.95, star: 0.2 }]) === null && foilFrom([{ letters: 0.95, star: 0.2 }], true) === true && foilFrom([{ letters: 0.95, star: 0.1 }, { letters: 0.95, star: -0.08 }]) === null);
+  ok("blurred looks don't count", foilFrom([{ letters: 0.7, star: 0.2 }, { letters: 0.73, star: 0.2 }]) === null);
+}
+ok("believes a clear match, and one far ahead of the rest", trust(0.8, 0.2) === "clear" && trust(0.8, null) === "clear" && trust(0.57, 0.26) === "likely");
+ok("but not a close call, a poor one, or a lead that isn't known", trust(0.8, 0.05) === null && trust(0.62, 0.1) === null && trust(0.62, 0.18) === "doubtful" && trust(0.49, 0.3) === null && trust(0.6, null) === null);
 process.exit(failed ? 1 : 0);

@@ -123,6 +123,13 @@ if of("scan start") or cards:
             print(f"  nearest {e['near']} {e['score']} / next {e['nextScore']}; then " + (f"{nxt['name']} after {(nxt['t'] - e['t']) / 1000 + e['secs']:.1f} s" if nxt else "nothing") + f"  [{e['key']}]")
 
     title("Scanner: foil")
+    marks = {e["key"]: e for e in of("scan mark")}
+    if marks:
+        judged = [(marks[k]["foil"], bool(v.get("f"))) for k, v in known.items() if k in marks and v["by"] in ("mark", "tap")]
+        print(f"Read off the card: {len(marks)} of {len(cards)}, {sum(e['foil'] for e in marks.values())} foils, after {mid([e['ms'] for e in marks.values()]):.0f} ms. Saved as read: {pct(sum(a == b for a, b in judged), len(judged))}")
+        for k, v in known.items():
+            if k in marks and marks[k]["foil"] != bool(v.get("f")): print(f"  {v['name']}: read {'foil' if marks[k]['foil'] else 'normal'}, saved {v.get('f') or 'normal'} by {v['by']}, looks {marks[k]['marks']}")
+        print("The rest is the guess from moving colors, for cards without a readable mark:")
     shift = {e["key"]: e["shift"] for e in of("scan foil")}
     line = float(re.search(r"FOIL_LINE = ([\d.]+)", (REPO / "src/lib/scan/foil.ts").read_text(encoding="utf8"))[1])
     # Only cards that come both ways say anything about the guess

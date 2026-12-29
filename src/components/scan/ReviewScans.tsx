@@ -10,7 +10,7 @@ import { ScanRow, type ScanRowProps } from "./ScanRow";
 import type { Scanned } from "./ScanView";
 
 /** Go through everything that was scanned, each card beside its photo, before any of it is saved. */
-export function ReviewScans({ tray, photos, row, binders, to, onTo, worth, error, undo, onAdd, onChangeAll, onBack, onSave, saveLabel }: {
+export function ReviewScans({ tray, photos, row, binders, to, onTo, worth, error, undo, onAdd, onChangeAll, onBack, onSave, saveLabel, fields }: {
   tray: Scanned[]; photos: Record<string, string>; row: (s: Scanned) => ScanRowProps;
   binders: CollectionBinder[] | null; to: string; onTo: (id: string) => void; worth: number; error: string | null;
   undo: { text: string; onUndo: () => void } | null; onAdd: () => void;
@@ -18,6 +18,8 @@ export function ReviewScans({ tray, photos, row, binders, to, onTo, worth, error
   onChangeAll: (keys: string[]) => void; onBack: () => void; onSave: () => void;
   /** Instead of saving to a binder */
   saveLabel?: string;
+  /** What they cost together */
+  fields?: React.ReactNode;
 }) {
   const [only, setOnly] = useState(false);
   useEffect(() => { window.scrollTo(0, 0); }, []);
@@ -47,6 +49,7 @@ export function ReviewScans({ tray, photos, row, binders, to, onTo, worth, error
       <ul className="mt-2 divide-y divide-paper-200 dark:divide-paper-800">
         {shown.map(({ s, place }) => <ScanRow key={s.key} {...row(s)} photo={photos[s.key] ?? null} place={place} />)}
       </ul>
+      {tray.length > 0 && fields && <div className="pt-4 border-t border-paper-200 dark:border-paper-800">{fields}</div>}
       {tray.length > 0 && (
         <div className="sticky bottom-0 -mx-4 md:mx-0 mt-4 px-4 pt-3 border-t border-paper-200 dark:border-paper-800 bg-paper-50 dark:bg-paper-950" style={{ paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 12px)" }}>
           {error && <div className="mb-2"><Problem>{error}</Problem></div>}

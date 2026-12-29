@@ -154,6 +154,19 @@ export function cardShape(frame: Pixels, corners: Corners): Quad | null {
 /** None of 89 photos without a card reached this; 23 of 24 cards did, even badly blurred */
 const AGREE = 0.4;
 
+/**
+ * Whether a match can be believed. "clear": it looks like that card, and like no other. "likely": glare or
+ * foil spoils the likeness, but no other card comes near; right when it is seen a few times in a row.
+ * "doubtful": it leads, but a card that isn't in the index could look like this. `lead` is how far it is ahead of any other card, or null when that isn't known.
+ * Measured on 92 photos of real cards: with the right card left out of the index, the best wrong one never
+ * led by more than 0.18 at any score over 0.5; the right ones that used to be missed led by 0.21 to 0.36.
+ */
+export function trust(score: number, lead: number | null): "clear" | "likely" | "doubtful" | null {
+  if (score > 0.74 && (lead === null || lead > 0.1)) return "clear";
+  if (lead === null || score < 0.5) return null;
+  return score > 0.55 && lead > 0.22 ? "likely" : lead > 0.13 ? "doubtful" : null;
+}
+
 /** A match this good needs no more looking */
 const CLEAR = 0.82;
 

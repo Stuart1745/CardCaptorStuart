@@ -12,9 +12,12 @@ import { PrintingPicker } from "../collection/PrintingPicker";
 import { BulkDialog, CopyFields, Dialog, Languages, NEW_COPY, Problem, cardImage, copyOf, detailsOf, plural, readPaid, todayDate, type CopyDetails } from "../collection/ui";
 import { useCollection, type CollectionApi } from "../collection/useCollection";
 import type { Got } from "@/lib/trade";
+import { NO_GROUP, shareCost, type GroupInfo, type SavedGroup } from "@/lib/scan/groups";
 import { GUIDE } from "@/lib/scan/matcher";
 import { pickNames, releases, type Release } from "@/lib/scan/sets";
+import type { GroupsApi } from "./groupsApi";
 import { ReviewScans } from "./ReviewScans";
+import { DayCost, GroupFields, SavedGroups } from "./ScanGroups";
 import { ScanRow } from "./ScanRow";
 import { SetFilter } from "./SetFilter";
 import { play, wakeSounds } from "./sounds";
@@ -23,8 +26,10 @@ import type { Finish, FromWorker, ScanCard, ToWorker } from "./worker";
 /** One scanned card waiting to be saved */
 export interface Scanned {
   key: string; card: ScanCard; options: ScanCard[]; q: number; f: "foil" | "etched" | undefined;
-  /** Where the finish came from, so the page can say when it's only a guess */
-  by: "only" | "set" | "guess" | "tap"; unsure: boolean;
+  /** Where the finish came from, so the page can say when it's only a guess. "mark": read off the card. */
+  by: "only" | "set" | "guess" | "mark" | "tap"; unsure: boolean;
+  /** Hard to read: it may be another card */
+  doubt?: boolean;
   /** Read twice in a row: two copies, or the same one again? */
   again?: boolean;
   /** Condition, language and marks as in the collection. Without a price paid, it is saved with today's. */
@@ -33,7 +38,7 @@ export interface Scanned {
 /** Pictures kept from a scan, to measure and tune the scanner: small ones as it was held, or one photo (JPEG). The rest is in the usage log, under the same key. */
 export type ScanPictures = { looks: Uint8Array[] } | { photo: Uint8Array };
 
-const TRAY = "ccs-scan-tray", SETTINGS = "ccs-scan-settings";
+const TRAY = "ccs-scan-tray", GROUP = "ccs-scan-group", SETTINGS = "ccs-scan-settings";
 const recall = <T,>(key: string, or: T): T => { try { return { ...or, ...JSON.parse(localStorage.getItem(key) ?? "{}") }; } catch { return or; } };
 const remember = (key: string, v: unknown) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* private mode */ } };
 
@@ -46,6 +51,11 @@ function finishOf(card: ScanCard, mode: Finish): Pick<Scanned, "f" | "by"> {
   if (!foil) return { f: undefined, by: "only" };
   return mode === "auto" ? { f: undefined, by: "guess" } : { f: mode === "foil" ? foil : undefined, by: "set" };
 }
+
+const foilOf = (card: ScanCard) => (card.finishes.includes("foil") ? "foil" as const : "etched" as const);
+/** What the mark on the card says, when the printing comes that way */
+const marked = (card: ScanCard, foil: boolean | undefined): Partial<Scanned> =>
+  foil === undefined || !card.finishes.includes("nonfoil") || card.finishes.length < 2 ? {} : { f: foil ? foilOf(card) : undefined, by: "mark" };
 
 /** Everything about one scanned copy */
 function ScanDetails({ scan, onSave, onClose }: { scan: Scanned; onSave: (d: Partial<Scanned>) => void; onClose: () => void }) {
@@ -79,7 +89,7 @@ export interface ScanInto {
   done: (cards: Got[]) => void;
 }
 
-export function ScanView({ api, keep, into }: { api: CollectionApi | null; keep?: (key: string, pictures: ScanPictures) => void; into?: ScanInto }) {
+export function ScanView({ api, keep, into, groups }: { api: CollectionApi | null; keep?: (key: string, pictures: ScanPictures) => void; into?: ScanInto; groups?: GroupsApi | null }) {
   const pile = into ? `${TRAY}-${into.pile}` : TRAY, limit = useRef(into?.set);
   const { binders, change, notice, saving, waiting } = useCollection(api);
   const video = useRef<HTMLVideoElement>(null), worker = useRef<Worker | null>(null), camera = useRef<MediaStreamTrack | null>(null);
@@ -92,18 +102,22 @@ export function ScanView({ api, keep, into }: { api: CollectionApi | null; keep?
   const [tray, setTray] = useState<Scanned[]>([]);
   const [settings, setSettings] = useState<{ sets: string[]; finish: Finish; to: string; sound: boolean; condition: string; language: string; priceSounds: boolean; skipCheap: boolean }>({ sets: [], finish: "auto", to: "", sound: true, condition: "near_mint", language: "en", priceSounds: false, skipCheap: false });
   const [rows, setRows] = useState<PriceRows>({});
-  const [dialog, setDialog] = useState<"sets" | "add" | "settings" | { bulk: string[] } | { fix: string } | { details: string } | null>(null);
+  const [dialog, setDialog] = useState<"sets" | "add" | "settings" | "groups" | "cost" | { bulk: string[] } | { fix: string } | { details: string } | null>(null);
   const [reviewing, setReviewing] = useState(false);
   /** What the camera saw of each card, as image links */
   const [photos, setPhotos] = useState<Record<string, string>>({});
-  const [undo, setUndo] = useState<{ text: string; tray: Scanned[] } | null>(null);
+  const [undo, setUndo] = useState<{ text: string; tray: Scanned[]; group: GroupInfo } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** What the scans being worked on are called and cost, and the groups that were put away */
+  const [group, setGroup] = useState<GroupInfo>(NO_GROUP), [putAway, setPutAway] = useState<SavedGroup<Scanned>[]>([]), [moving, setMoving] = useState(false), [costing, setCosting] = useState(false), [said, setSaid] = useState<string | null>(null);
   const session = useRef("");
+  /** What the foil mark said, by card */
+  const marks = useRef(new Map<string, boolean>()), guessed = useRef(new Set<string>());
   const finish = useRef<Finish>("auto"), sound = useRef(true), priceSounds = useRef(false), copy = useRef<Pick<Scanned, "c" | "l">>({});
   /** Cards whose price hasn't been heard yet */
   const unheard = useRef(new Set<string>());
-  const newest = useRef<{ key: string; name: string } | null>(null), twice = useRef(new Set<string>()), sent = useRef<Scanned[]>([]), added = useRef(0);
-  const keeper = useRef(keep);
+  const newest = useRef<{ key: string; name: string } | null>(null), twice = useRef(new Set<string>()), sent = useRef<{ tray: Scanned[]; group: GroupInfo } | null>(null), added = useRef(0);
+  const keeper = useRef(keep), own = !into;
   useEffect(() => { keeper.current = keep; }, [keep]);
 
   /* eslint-disable react-hooks/set-state-in-effect -- read from this browser's storage */
@@ -111,9 +125,12 @@ export function ScanView({ api, keep, into }: { api: CollectionApi | null; keep?
     session.current = crypto.randomUUID().slice(0, 8);
     setSettings(s => recall(SETTINGS, s));
     setTray(recall<{ list: Scanned[] }>(pile, { list: [] }).list);
-  }, [pile]);
+    if (own) setGroup(recall(GROUP, NO_GROUP));
+  }, [pile, own]);
   /* eslint-enable react-hooks/set-state-in-effect */
   const update = useCallback((fn: (t: Scanned[]) => Scanned[]) => setTray(t => { const n = fn(t); remember(pile, { list: n }); return n; }), [pile]);
+  const nameGroup = useCallback((g: Partial<GroupInfo>) => setGroup(now => { const n = { ...now, ...g }; remember(GROUP, n); return n; }), []);
+  useEffect(() => { void groups?.load().then(setPutAway).catch(() => {}); }, [groups]);
   // A box's own limit is for that box only, so it isn't remembered
   const set = (s: Partial<typeof settings>) => setSettings(v => { const n = { ...v, ...s }; remember(SETTINGS, limit.current ? { ...n, sets: recall(SETTINGS, { sets: [] as string[] }).sets } : n); return n; });
 
@@ -144,22 +161,26 @@ export function ScanView({ api, keep, into }: { api: CollectionApi | null; keep?
       const key = `${session.current}-${m.key}`;
       if (m.type === "card") {
         const again = newest.current?.name === m.card.name;
-        if (again) twice.current.add(key);
+        if (again || m.doubt) twice.current.add(key);
         newest.current = { key, name: m.card.name };
         unheard.current.add(m.card.id);
-        track("scan card", { key, id: m.card.id, name: m.card.name, set: m.card.set, number: m.card.number, score: r3(m.score), next: m.next, nextScore: r3(m.nextScore), ms: Math.round(m.ms), gap: Math.round(m.gap), options: m.options.length, again, landed: m.landed });
-        update(t => [{ key, card: m.card, options: m.options, q: 1, again, ...copy.current, unsure: !m.settled || foilTwin(m.card, m.options, finish.current), ...finishOf(m.card, finish.current) }, ...t]);
+        track("scan card", { key, id: m.card.id, name: m.card.name, set: m.card.set, number: m.card.number, score: r3(m.score), next: m.next, nextScore: r3(m.nextScore), ms: Math.round(m.ms), gap: Math.round(m.gap), options: m.options.length, again, landed: m.landed, doubt: m.doubt });
+        update(t => [{ key, card: m.card, options: m.options, q: 1, again, ...copy.current, doubt: m.doubt, unsure: m.doubt || !m.settled || foilTwin(m.card, m.options, finish.current), ...finishOf(m.card, finish.current) }, ...t]);
       } else if (m.type === "done") {
         // The next card can go down. Buzzing would shake the phone, so only when the sound is off.
         track("scan done", { key, ms: Math.round(m.ms) });
-        if (sound.current) play(twice.current.has(key) ? "again" : "done"); else navigator.vibrate?.(40);
+        if (sound.current) play(twice.current.has(key) ? "again" : marks.current.get(key) ? "foil" : "done"); else navigator.vibrate?.(40);
       } else if (m.type === "printing") {
         track("scan printing", { key, id: m.card.id, chance: r3(m.chance), looks: m.looks, ms: Math.round(m.ms) });
-        update(t => t.map(s => (s.key !== key || s.by === "tap" ? s : { ...s, card: m.card, options: m.options, unsure: m.chance < 0.9 || foilTwin(m.card, m.options, finish.current), ...(m.card.id === s.card.id ? {} : finishOf(m.card, finish.current)) })));
+        update(t => t.map(s => (s.key !== key || s.by === "tap" ? s : { ...s, card: m.card, options: m.options, unsure: s.doubt || m.chance < 0.9 || (!marks.current.has(key) && foilTwin(m.card, m.options, finish.current)), ...(m.card.id === s.card.id ? {} : { ...finishOf(m.card, finish.current), ...(finish.current === "auto" ? marked(m.card, marks.current.get(key)) : {}) }) })));
+      } else if (m.type === "mark") {
+        track("scan mark", { key, foil: m.foil, sure: m.sure, ms: Math.round(m.ms), marks: m.marks.map(k => [r3(k.letters), r3(k.star)]) });
+        if (m.sure) marks.current.set(key, m.foil); else guessed.current.add(key);
+        update(t => t.map(s => (s.key === key && s.by === "guess" ? { ...s, ...marked(s.card, m.foil), ...(m.sure ? {} : { by: "guess" }) } : s)));
       } else {
         track("scan foil", { key, shift: m.shift === null ? null : Math.round(m.shift * 1e5) / 1e5, looks: m.looks.length });
         keeper.current?.(`${key}-looks`, { looks: m.looks });
-        if (m.shift !== null) update(t => t.map(s => (s.key === key && s.by === "guess" ? { ...s, f: m.shift! > FOIL_LINE ? (s.card.finishes.includes("foil") ? "foil" : "etched") : undefined } : s)));
+        if (m.shift !== null && !guessed.current.has(key)) update(t => t.map(s => (s.key === key && s.by === "guess" ? { ...s, f: m.shift! > FOIL_LINE ? (s.card.finishes.includes("foil") ? "foil" : "etched") : undefined } : s)));
       }
     }
   }, [update]);
@@ -255,19 +276,24 @@ export function ScanView({ api, keep, into }: { api: CollectionApi | null; keep?
 
   const remove = (x: Scanned) => {
     track("scan remove", { key: x.key, id: x.card.id, name: x.card.name, again: x.again });
-    setUndo({ text: `Removed ${x.card.name}`, tray });
+    setUndo({ text: `Removed ${x.card.name}`, tray, group });
+    // The last one gone: what is scanned next is another group
+    if (tray.length === 1) nameGroup({ ...NO_GROUP, id: undefined });
     if (newest.current?.key === x.key) newest.current = null;
     update(t => t.filter(y => y.key !== x.key));
   };
   const sameOrTwo = (x: Scanned, two: boolean) => { track("scan again", { key: x.key, two }); if (two) edit(x.key, { again: false }); else remove(x); };
   const more = (x: Scanned, by: number) => { track("scan count", { key: x.key, q: x.q + by }); edit(x.key, { q: Math.max(1, x.q + by) }); };
-  const flip = (x: Scanned) => edit(x.key, { f: x.f ? undefined : x.card.finishes.includes("foil") ? "foil" : "etched", by: "tap" });
-  const row = (x: Scanned) => ({ scan: x, price: priceOf(x), have: have(x.card.name), onDetails: () => setDialog({ details: x.key }), onFix: () => setDialog({ fix: x.key }), onMore: (n: number) => more(x, n), onFinish: () => flip(x), onRemove: () => remove(x), onSure: () => { track("scan sure", { key: x.key }); edit(x.key, { unsure: false }); }, onAgain: (two: boolean) => sameOrTwo(x, two) });
+  const flip = (x: Scanned) => edit(x.key, { f: x.f ? undefined : foilOf(x.card), by: "tap" });
+  const row = (x: Scanned) => ({ scan: x, price: priceOf(x), have: have(x.card.name), onDetails: () => setDialog({ details: x.key }), onFix: () => setDialog({ fix: x.key }), onMore: (n: number) => more(x, n), onFinish: () => flip(x), onRemove: () => remove(x), onSure: () => { track("scan sure", { key: x.key }); edit(x.key, { unsure: false, doubt: false }); }, onAgain: (two: boolean) => sameOrTwo(x, two) });
 
   const save = () => {
     if ((!binders && !into) || !tray.length) return;
-    // Paid: what it goes for today, so gains count from the day it came in
-    const cards = tray.map((s): CollectionCard => ({ id: s.card.id, n: s.card.name, s: s.card.set, sn: s.card.setName, cn: s.card.number, r: s.card.rarity, q: s.q, a: todayDate(), f: s.f, c: s.c, l: s.l, p: s.p ?? (s.proxy || (to && isList(to)) ? undefined : priceOf(s) ?? undefined), misprint: s.misprint, altered: s.altered, signed: s.signed, proxy: s.proxy }));
+    const cost = into ? undefined : readPaid(group.cost), wanted = !!to && isList(to);
+    if (cost === null) return setError("Type the cost as a number, like 41 or 41.50, or leave it empty.");
+    // Paid: its share of what the group cost, or what it goes for today, so gains count from the day it came in
+    const shares = cost === undefined ? null : shareCost(tray.map(s => ({ q: s.q, value: s.proxy ? 0 : priceOf(s), paid: s.proxy ? 0 : s.p })), cost);
+    const cards = tray.map((s, i): CollectionCard => ({ id: s.card.id, n: s.card.name, s: s.card.set, sn: s.card.setName, cn: s.card.number, r: s.card.rarity, q: s.q, a: todayDate(), f: s.f, c: s.c, l: s.l, p: s.p ?? (s.proxy || wanted ? undefined : shares ? shares[i] : priceOf(s) ?? undefined), misprint: s.misprint, altered: s.altered, signed: s.signed, proxy: s.proxy }));
     if (into) {
       track(`scan ${into.pile}`, { cards: cards.length });
       update(() => []);
@@ -278,21 +304,73 @@ export function ScanView({ api, keep, into }: { api: CollectionApi | null; keep?
     const ops: CollectionOp[] = [...(to ? [] : [{ op: "create" as const, id, name: "Scanned" }]), { op: "add", to: id, cards }];
     const e = change(ops, `Added ${plural(count, "card")} to ${to?.binder ?? "Scanned"}`);
     if (e) return setError(e);
-    track("scan save", { cards: tray.map(s => ({ key: s.key, id: s.card.id, name: s.card.name, f: s.f, by: s.by, q: s.q, unsure: s.unsure, again: s.again })) });
-    sent.current = tray;
-    newest.current = null;
-    setError(null); setUndo(null); setReviewing(false);
-    update(() => []);
+    track("scan save", { group: !!group.id, cost: cost !== undefined, cards: tray.map(s => ({ key: s.key, id: s.card.id, name: s.card.name, f: s.f, by: s.by, q: s.q, unsure: s.unsure, again: s.again })) });
+    sent.current = { tray, group };
+    // In the collection now. If that is refused, the scans come back here.
+    if (group.id) { const { id } = group; setPutAway(l => l.filter(g => g.id !== id)); void groups?.remove(id).catch(() => {}); }
+    clear();
   };
+  const clear = () => { newest.current = null; setError(null); setUndo(null); setReviewing(false); setSaid(null); setCosting(false); update(() => []); nameGroup({ ...NO_GROUP, id: undefined }); };
+
+  // --- Groups ---
+  const suggested = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const s of tray) n.set(s.card.setName, (n.get(s.card.setName) ?? 0) + s.q);
+    return `${[...n].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "Scans"}, ${new Date().toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
+  }, [tray]);
+  /** Put the scans away. False when that didn't work: then they are still here. */
+  const putDown = async (): Promise<boolean> => {
+    if (!groups || !tray.length) return true;
+    const g: SavedGroup<Scanned> = { id: group.id ?? crypto.randomUUID(), name: group.name.trim() || suggested, cost: group.cost.trim(), at: new Date().toISOString(), count, tray };
+    nameGroup({ id: g.id });
+    // Without a connection the save never answers
+    try { await Promise.race([groups.save(g), new Promise((_, no) => setTimeout(() => no(new Error("slow")), 12_000))]); }
+    catch { setError("This group couldn't be saved for later. The scans are still here; check your connection and try again."); return false; }
+    track("scan group", { did: "saved", cards: g.count, cost: !!g.cost });
+    setPutAway(l => [g, ...l.filter(x => x.id !== g.id)]);
+    clear();
+    setSaid(`Saved "${g.name}" for later`);
+    return true;
+  };
+  const later = async () => { setMoving(true); setSaid(null); await putDown(); setMoving(false); };
+  /** Carry on with a group. Scans that are here now are put away first. */
+  const resume = async (g: SavedGroup<Scanned>) => {
+    setMoving(true); setSaid(null);
+    if (await putDown()) {
+      track("scan group", { did: "resumed", cards: g.count });
+      update(() => g.tray); nameGroup({ id: g.id, name: g.name, cost: g.cost });
+      setSaid(`Carrying on with "${g.name}"${tray.length ? ". The scans that were here are saved for later" : ""}`);
+      setDialog(null);
+    }
+    setMoving(false);
+  };
+  const drop = (g: SavedGroup<Scanned>) => { track("scan group", { did: "deleted", cards: g.count }); setPutAway(l => l.filter(x => x.id !== g.id)); void groups?.remove(g.id).catch(() => setError("That group couldn't be deleted. Check your connection and try again.")); };
+  // Photos of scans from an earlier visit
+  useEffect(() => {
+    if (!reviewing || !groups) return;
+    let live = true;
+    const missing = tray.map(s => s.key).filter(k => !photos[k] && !/-m\d+$/.test(k));
+    const next = async () => {
+      for (let k = missing.shift(); live && k; k = missing.shift()) {
+        const key = k, jpg = await groups.photo(key).catch(() => null);
+        if (live && jpg) setPhotos(p => (p[key] ? p : { ...p, [key]: URL.createObjectURL(new Blob([jpg as BlobPart], { type: "image/jpeg" })) }));
+      }
+    };
+    void Promise.all([next(), next(), next(), next()]);
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each time the review is opened
+  }, [reviewing, groups]);
   // A save that was refused, or never got through: the scans come back. Otherwise their photos can go.
   useEffect(() => {
-    if (!notice || saving || waiting || notice.late || !sent.current.length) return;
-    const back = sent.current;
-    sent.current = [];
-    if (notice.bad) update(t => [...t, ...back]);
+    if (!notice || saving || waiting || notice.late || !sent.current) return;
+    const { tray: back, group: was } = sent.current;
+    sent.current = null;
+    if (notice.bad) { update(t => [...t, ...back]); setGroup(g => { const n = g.name || g.cost || g.id ? g : { ...was, id: undefined }; remember(GROUP, n); return n; }); }
     else setPhotos(p => { const n = { ...p }; for (const { key } of back) if (n[key]) { URL.revokeObjectURL(n[key]); delete n[key]; } return n; });
   }, [notice, saving, waiting, update]);
 
+  const others = putAway.filter(g => !tray.length || g.id !== group.id);
+  const fields = (id: string, put: boolean) => !into && <GroupFields id={id} group={group} onChange={nameGroup} worth={worth} suggested={suggested} onLater={put && groups ? () => void later() : undefined} busy={moving} />;
   const picked = pickNames(settings.sets, index?.releases ?? []);
   const q = seen.quad, guide = Math.min(size.w, size.h * 0.6) * GUIDE;
 
@@ -300,8 +378,8 @@ export function ScanView({ api, keep, into }: { api: CollectionApi | null; keep?
     <div className="max-w-5xl mx-auto">
       {reviewing && (
         <ReviewScans tray={tray} photos={photos} row={row} binders={binders} to={to?.id ?? ""} onTo={id => set({ to: id })} worth={worth} error={error}
-          undo={undo && { text: undo.text, onUndo: () => { update(() => undo.tray); setUndo(null); } }}
-          onAdd={() => setDialog("add")} onChangeAll={keys => setDialog({ bulk: keys })} onBack={() => { setReviewing(false); setUndo(null); }} onSave={save} saveLabel={into && `Add ${plural(count, "card")} to ${into.label}`} />
+          undo={undo && { text: undo.text, onUndo: () => { update(() => undo.tray); nameGroup(undo.group); setUndo(null); } }}
+          onAdd={() => setDialog("add")} onChangeAll={keys => setDialog({ bulk: keys })} onBack={() => { setReviewing(false); setUndo(null); }} onSave={save} fields={fields("review", false)} saveLabel={into && `Add ${plural(count, "card")} to ${into.label}`} />
       )}
       {/* The camera stays on underneath while reviewing, but nothing is read */}
       <div className={reviewing ? "hidden" : "grid lg:grid-cols-[minmax(0,26rem)_1fr] gap-5 items-start"} onPointerDown={() => send({ type: "touched" })}>
@@ -330,7 +408,7 @@ export function ScanView({ api, keep, into }: { api: CollectionApi | null; keep?
           {state.step === "on" && index && (
             <div className="absolute inset-x-0 bottom-0 flex items-center gap-3 pl-4 pr-3 py-3 bg-paper-950/80">
               {tray[0] ? <>
-                <p className="flex-1 min-w-0"><span className="block font-medium truncate">{tray[0].card.name}</span><span className="block text-sm text-paper-200 truncate">{tray[0].again ? "Read twice in a row" : plural(tray[0].q, "copy", "copies")}</span></p>
+                <p className="flex-1 min-w-0"><span className="block font-medium truncate">{tray[0].card.name}</span><span className="block text-sm text-paper-200 truncate">{tray[0].doubt ? "Hard to read, check it in the review" : tray[0].again ? "Read twice in a row" : `${plural(tray[0].q, "copy", "copies")}${tray[0].f ? `, ${tray[0].f}` : ""}`}</span></p>
                 <button type="button" aria-label={`One more ${tray[0].card.name}`} onClick={() => more(tray[0], 1)} className={`${primaryBtn} shrink-0 min-h-14 min-w-20 text-lg font-semibold`}>+1</button>
               </> : <p className="flex-1 text-center font-medium">{seen.name ?? "Looking for a card"}</p>}
             </div>
@@ -348,6 +426,7 @@ export function ScanView({ api, keep, into }: { api: CollectionApi | null; keep?
                 className={`px-3 py-1.5 text-sm font-medium rounded-md ${settings.finish === v ? "bg-white dark:bg-paper-900 shadow-sm" : "text-paper-600 dark:text-paper-300"}`}>{label}</button>
             ))}
           </div>
+          {!into && tray.length > 0 && others.length > 0 && <button type="button" onClick={() => setDialog("groups")} className={neutralBtn}>Saved for later ({others.length})</button>}
         </div>
       </div>
 
@@ -357,10 +436,14 @@ export function ScanView({ api, keep, into }: { api: CollectionApi | null; keep?
           {worth > 0 && <p className="font-semibold tabular-nums">{formatPrice(worth)}</p>}
         </div>
         {into && tray.length > 0 && <button type="button" onClick={save} className={`${primaryBtn} w-full sm:w-auto sm:mr-2 mb-2 min-h-12`}>Add {plural(count, "card")} to {into.label}</button>}
+        {said && !tray.length === said.startsWith("Saved") && <p role="status" className="mb-3 text-sm font-medium text-emerald-700 dark:text-emerald-400">{said}.</p>}
         {tray.length > 0 && <button type="button" onClick={() => { track("scan review", { cards: count, check: tray.filter(t => t.unsure || t.again).length }); setReviewing(true); }} className={`${into ? neutralBtn : primaryBtn} w-full sm:w-auto mb-4 min-h-12`}>Review {plural(count, "card")}</button>}
+        {tray.length > 0 && fields("scan", true)}
         {error && <Problem>{error}</Problem>}
         {waiting > 0 && <p role="status" className="mb-3 text-sm font-medium">No connection. What you added is kept on this device and saved when you&apos;re back online.</p>}
-        {(saving || notice) && <p role="status" className={`mb-3 text-sm font-medium ${notice?.bad ? "text-red-700 dark:text-red-300" : "text-emerald-700 dark:text-emerald-400"}`}>{saving ? "Saving…" : <>{notice!.text}. <Link href="/collection" className="underline underline-offset-2">See your binders</Link></>}</p>}
+        {(saving || notice) && <p role="status" className={`mb-3 text-sm font-medium ${notice?.bad ? "text-red-700 dark:text-red-300" : "text-emerald-700 dark:text-emerald-400"}`}>{saving ? "Saving…" : <>{notice!.text}. <Link href="/collection" className="underline underline-offset-2">See your binders</Link>{notice!.undo && costing && <> <button type="button" onClick={() => { setCosting(false); change(notice!.undo!, "Undone", false); }} className="underline underline-offset-2">Undo</button></>}</>}</p>}
+        {!into && !tray.length && others.length > 0 && <section className="mb-4"><h3 className="font-semibold">Saved for later</h3><SavedGroups groups={others} busy={moving} onResume={g => void resume(g)} onDelete={drop} /></section>}
+        {!into && !tray.length && !!binders?.some(b => b.cards.length) && <button type="button" onClick={() => setDialog("cost")} className={`${neutralBtn} min-h-11`}>Set what earlier cards cost</button>}
         <ul className="divide-y divide-paper-200 dark:divide-paper-800">
           {tray.map(s => <ScanRow key={s.key} {...row(s)} />)}
         </ul>
@@ -375,7 +458,7 @@ export function ScanView({ api, keep, into }: { api: CollectionApi | null; keep?
           {fixing.options.length > 1 && (
             <ul className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
               {fixing.options.map(o => (
-                <li key={o.id}><button type="button" aria-pressed={o.id === fixing.card.id} onClick={() => { track("scan fix", { key: fixing.key, from: fixing.card.id, to: o.id, name: o.name, was: fixing.card.name, how: "options", place: fixing.options.indexOf(o) }); edit(fixing.key, { card: o, unsure: false, ...(o.id === fixing.card.id ? {} : finishOf(o, settings.finish)), by: "tap" }); setDialog(null); }} className={`w-full p-2 rounded-xl text-left ${o.id === fixing.card.id ? "bg-sakura-100 dark:bg-sakura-950" : "hover:bg-paper-100 dark:hover:bg-paper-800"}`}>
+                <li key={o.id}><button type="button" aria-pressed={o.id === fixing.card.id} onClick={() => { track("scan fix", { key: fixing.key, from: fixing.card.id, to: o.id, name: o.name, was: fixing.card.name, how: "options", place: fixing.options.indexOf(o) }); edit(fixing.key, { card: o, unsure: false, doubt: false, ...(o.id === fixing.card.id ? {} : finishOf(o, settings.finish)), by: "tap" }); setDialog(null); }} className={`w-full p-2 rounded-xl text-left ${o.id === fixing.card.id ? "bg-sakura-100 dark:bg-sakura-950" : "hover:bg-paper-100 dark:hover:bg-paper-800"}`}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={cardImage(o.id, "normal")} alt="" className="w-full aspect-[488/680] rounded-[5%/3.5%] bg-paper-200 dark:bg-paper-800" />
                   <span className="mt-2 block text-sm font-medium leading-snug">{o.setName}</span><span className="block text-xs text-paper-600 dark:text-paper-300">{o.set.toUpperCase()} #{o.number}</span>
@@ -386,11 +469,13 @@ export function ScanView({ api, keep, into }: { api: CollectionApi | null; keep?
           <PrintingPicker start={fixing.card.name.split(" // ")[0]} onPick={p => {
             const card: ScanCard = { row: -1, id: p.id, name: p.n, set: p.s, setName: p.sn, number: p.cn, rarity: p.r, finishes: p.finishes };
             track("scan fix", { key: fixing.key, from: fixing.card.id, to: card.id, name: card.name, was: fixing.card.name, how: "search" });
-            edit(fixing.key, { card, options: [card], unsure: false, ...finishOf(card, settings.finish), by: "tap" });
+            edit(fixing.key, { card, options: [card], unsure: false, doubt: false, ...finishOf(card, settings.finish), by: "tap" });
             setDialog(null);
           }} />
         </Dialog>
       )}
+      {dialog === "groups" && <Dialog title="Saved for later" onClose={() => setDialog(null)}><p className="text-sm text-paper-600 dark:text-paper-300">Your current scans are saved for later when you carry on with another group.</p>{error && <Problem>{error}</Problem>}<SavedGroups groups={others} busy={moving} onResume={g => void resume(g)} onDelete={drop} /></Dialog>}
+      {dialog === "cost" && binders && <DayCost binders={binders} onClose={() => setDialog(null)} onSave={(ops, done) => { track("scan cost", { ops: ops.length }); setCosting(true); return change(ops, done); }} />}
       {dialog === "settings" && (
         <Dialog title="Scanning settings" onClose={() => setDialog(null)} footer={<div className="flex justify-end"><button type="button" onClick={() => setDialog(null)} className={primaryBtn}>Done</button></div>}>
           <div className="space-y-4">

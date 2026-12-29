@@ -1,11 +1,12 @@
-// Foil or not, from several looks at one card. Foil throws colors that change as the card or phone
+// Foil or not, from several looks at one card: only for cards whose foil mark can't be read (foil-mark.ts
+// is far surer; on the first 87 real cards this one was no better than chance). Foil throws colors that change as the card or phone
 // tilts; plain glare only washes a spot toward white. So: line the looks up, and measure how far
 // each spot's color moves sideways, not toward gray.
 
 import { THUMB_H, THUMB_W } from "./vision";
 
 /** Colors moving more than this look like foil. Set from the owner's own scans (scripts/usage-report.py). */
-export const FOIL_LINE = 0.02;
+export const FOIL_LINE = 0.03;
 
 /** How much colors shift between looks (straightened thumbnails), or null with too few of them. */
 export function colorShift(looks: Uint8Array[]): number | null {
