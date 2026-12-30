@@ -1,9 +1,9 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { FolderPlus, X } from "lucide-react";
-import { CONDITIONS, CONDITION_LABEL, LANGUAGES, type CardChange, type CollectionBinder, type CollectionCard } from "@/lib/collection";
-import { inputCls, labelCls, neutralBtn, primaryBtn } from "../formStyles";
+import { X } from "lucide-react";
+import { CONDITIONS, CONDITION_LABEL, LANGUAGES, type CardChange, type CollectionCard } from "@/lib/collection";
+import { inputCls, labelCls, primaryBtn } from "../formStyles";
 
 export type Finish = "foil" | "etched" | undefined;
 export const cardImage = (id: string, size: "small" | "normal" | "large") => `https://cards.scryfall.io/${size}/front/${id[0]}/${id[1]}/${id}.jpg`;
@@ -22,7 +22,7 @@ export function Dialog({ title, onClose, wide, children, footer }: {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { const d = ref.current; if (d && !d.open) d.showModal(); }, []);
   return (
-    <dialog ref={ref} aria-label={title} onCancel={e => { e.preventDefault(); onClose(); }} onClick={e => { if (e.target === ref.current) onClose(); }}
+    <dialog ref={ref} aria-label={title} onCancel={e => { if (e.target !== ref.current) return; /* a dialog opened from this one */ e.preventDefault(); onClose(); }} onClick={e => { if (e.target === ref.current) onClose(); }}
       className={`m-auto p-0 w-[calc(100vw-1rem)] ${wide ? "max-w-3xl" : "max-w-lg"} max-h-[92dvh] rounded-2xl shadow-xl bg-white dark:bg-paper-900 text-paper-900 dark:text-paper-100 backdrop:bg-paper-950/60`}>
       <div className="flex flex-col max-h-[92dvh]">
         <div className="flex items-center justify-between gap-3 pl-5 pr-3 py-3 border-b border-paper-100 dark:border-paper-800">
@@ -39,18 +39,6 @@ export function Dialog({ title, onClose, wide, children, footer }: {
 export const Problem = ({ children }: { children: React.ReactNode }) => (
   <p role="alert" className="text-sm text-red-700 dark:text-red-300">{children}</p>
 );
-
-/** Binders, then decks, as options of a select */
-export function BinderOptions({ binders }: { binders: CollectionBinder[] }) {
-  const decks = binders.filter(b => b.kind === "deck"), lists = binders.filter(b => b.kind === "list");
-  return (
-    <>
-      <optgroup label="Binders">{binders.filter(b => b.kind !== "deck" && b.kind !== "list").map(b => <option key={b.id} value={b.id}>{b.binder}</option>)}</optgroup>
-      {decks.length > 0 && <optgroup label="Decks">{decks.map(b => <option key={b.id} value={b.id}>{b.binder}</option>)}</optgroup>}
-      {lists.length > 0 && <optgroup label="Lists (not owned)">{lists.map(b => <option key={b.id} value={b.id}>{b.binder}</option>)}</optgroup>}
-    </>
-  );
-}
 
 export const Languages = ({ also }: { also?: string }) => <>{Object.entries({ ...LANGUAGES, ...(also && !(also in LANGUAGES) ? { [also]: also } : {}) }).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</>;
 
@@ -85,36 +73,6 @@ export function BulkDialog({ title, onSave, onClose }: { title: string; onSave: 
       </div>
       {error && <div className="mt-4"><Problem>{error}</Problem></div>}
     </Dialog>
-  );
-}
-
-/** Pick where cards go, or name a new binder for them. */
-export function BinderPicker({ binders, onPick, onNew }: {
-  binders: CollectionBinder[]; onPick: (id: string) => void; onNew: (name: string) => string | null;
-}) {
-  const [name, setName] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  return (
-    <div className="space-y-4">
-      <form className="space-y-2" onSubmit={e => { e.preventDefault(); setError(onNew(name)); }}>
-        <label className={labelCls} htmlFor="new-binder-name">New binder</label>
-        <div className="flex gap-2">
-          <input id="new-binder-name" value={name} onChange={e => setName(e.target.value)} maxLength={80} placeholder="Trade binder" className={inputCls} />
-          <button type="submit" disabled={!name.trim()} className={`${neutralBtn} shrink-0`}><FolderPlus className="w-4 h-4" aria-hidden /> Create</button>
-        </div>
-        {error && <Problem>{error}</Problem>}
-      </form>
-      <ul className="divide-y divide-paper-100 dark:divide-paper-800">
-        {binders.map(b => (
-          <li key={b.id}>
-            <button type="button" onClick={() => onPick(b.id)} className="w-full flex items-baseline justify-between gap-3 px-2 py-3 rounded-lg text-left hover:bg-paper-100 dark:hover:bg-paper-800">
-              <span className="font-medium min-w-0 truncate">{b.binder}</span>
-              <span className="shrink-0 text-sm tabular-nums text-paper-500 dark:text-paper-400">{b.kind === "deck" ? "Deck, " : b.kind === "list" ? "List, " : ""}{plural(b.cards.reduce((n, c) => n + c.q, 0), "card")}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </div>
   );
 }
 

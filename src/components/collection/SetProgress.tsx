@@ -6,10 +6,11 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ListPlus, Loader2 } from "lucide-react";
 import { isList, newBinderId, type CollectionCard } from "@/lib/collection";
 import { formatPrice, scryfallGet } from "@/lib/cardPrices";
-import { inputCls, labelCls, primaryBtn, quietBtn } from "../formStyles";
+import { inputCls, primaryBtn, quietBtn } from "../formStyles";
 import { priceOfPrinting, toPrinting, type Printing, type ScryPrint } from "./PrintingPicker";
 import { StoreNotice } from "./StoreNotice";
-import { BinderOptions, Problem, cardImage, plural, todayDate } from "./ui";
+import { BinderField } from "./BinderPicker";
+import { Problem, cardImage, plural, todayDate } from "./ui";
 import { useCollection, type CollectionApi } from "./useCollection";
 
 interface ScrySet { code: string; name: string; card_count: number; digital: boolean; released_at: string }
@@ -121,7 +122,7 @@ export function SetProgress({ api }: { api: CollectionApi | null }) {
           </div>
           {missing.length > 0 && (
             <div className="flex flex-wrap items-end gap-3 mb-5">
-              <div className="min-w-56"><label className={labelCls} htmlFor="set-to">Add the missing cards to</label><select id="set-to" value={to} onChange={e => setTo(e.target.value)} className={inputCls}><option value="">A list: {listName}</option><BinderOptions binders={binders} /></select></div>
+              <BinderField label="Add the missing cards to" className="w-72 max-w-full" binders={binders} value={to} onPick={setTo} extra={[{ value: "", label: `A list: ${listName}` }]} />
               <button type="button" onClick={add} className={primaryBtn}><ListPlus className="w-4 h-4" aria-hidden /> Add {missing.length}</button>
             </div>
           )}

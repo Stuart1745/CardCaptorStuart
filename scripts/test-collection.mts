@@ -42,6 +42,42 @@ try {
     ok("cards already added can be given a cost, a day at a time", days.length === 2 && days[0].count === 3 && days[0].sets[0] === "The Hobbit" && after.find(c => c.n === "1")!.p === 6 && after.find(c => c.n === "2")!.p === 2 && after.find(c => c.n === "3")!.p === 7, JSON.stringify(after.map(c => [c.n, c.p])));
   }
 
+  // --- Putting cards away: the binder each set goes in ---
+  {
+    const { family, fileOrder, homes, isPile, mainSet, maybeTrade, newHomeName, pilesOf, putAwayOps, rowsOf, START_RULES } = await import("../src/lib/putAway");
+    const sets = { hob: { n: "The Hobbit" }, thob: { n: "The Hobbit Tokens", p: "hob" }, fra: { n: "Reality Fracture" }, frc: { n: "Reality Fracture Commander", p: "fra" }, tfrc: { n: "Reality Fracture Commander Tokens", p: "frc" }, spg: { n: "Special Guests" }, dmr: { n: "Dominaria Remastered" }, dsk: { n: "Duskmourn: House of Horror" }, new: { n: "Brand New Set" }, anew: { n: "Brand New Set Art Series", p: "new" }, aaa: { n: "A", p: "bbb" }, bbb: { n: "B", p: "aaa" } };
+    let k = 0;
+    const c = (s: string, q: number, more: Partial<CollectionCard> = {}): CollectionCard => ({ ...card(500 + ++k, q), s, sn: (sets as Record<string, { n: string }>)[s]?.n ?? s, ...more });
+    const b = (id: string, binder: string, cards: CollectionCard[], kind = "binder"): CollectionBinder => ({ id, binder, kind, cards, rev: 1 });
+    const waiting = [c("hob", 2, { n: "Smaug" }), c("thob", 1), c("frc", 3, { n: "Sol Ring" }), c("anew", 1), c("new", 1), c("dmr", 1), c("dsk", 1, { n: "Overlord" })];
+    const list = [b("unsorted", ".unsorted", waiting), b("tolkien", "Tolkien", [c("hob", 9, { n: "Smaug" }), c("spg", 1)]), b("rf", "Reality fracture!", []), b("duskmourn", "Duskmourn House of Horror", [c("war", 5)]), b("random", "Random Cards", [c("msh", 3), c("dmr", 4), c("war", 4)]),
+      b("trade", "Trade binder", [c("new", 50)]), b("deck", "Deck", [c("new", 60), c("frc", 1, { n: "Sol Ring" })], "deck"), b("wants", "Wants", [c("new", 70, { n: "Overlord" })], "list")];
+    const at = homes(list, sets, START_RULES, ["unsorted"]);
+    ok("a set goes to the binder that is mostly it", at("hob") === "tolkien" && mainSet(list[1]) === "hob");
+    ok("or to the one with its name, even an empty one", at("fra") === "rf" && at("dsk") === "duskmourn");
+    ok("tokens and commander cards go with their set", at("thob") === "tolkien" && at("frc") === "rf" && at("tfrc") === "rf");
+    ok("a set in a mixed binder stays there, but a stray or two say nothing", at("dmr") === "random" && at("spg") === undefined);
+    ok("decks, lists and the trade binder are never a set's home", at("new") === undefined && at("nope", "Unheard of") === undefined);
+    ok("sets that name each other don't hang it", family("aaa", sets).join() === "aaa,bbb" && at("aaa") === undefined);
+    const mine = homes(list, sets, { ...START_RULES, homes: { frc: "deck", hob: "gone", dmr: "wants" } }, ["unsorted"]);
+    ok("the owner's choice comes first, unless that binder is gone or only a list", mine("frc") === "deck" && mine("tfrc") === "deck" && mine("fra") === "rf" && mine("hob") === "tolkien" && mine("dmr") === "random");
+    ok("piles are told by name", isPile({ binder: ".unsorted", kind: "binder" }) && isPile({ binder: "Scanned", kind: "binder" }) && !isPile({ binder: "Unsorted", kind: "deck" }) && !isPile({ binder: "The Hobbit", kind: "binder" }));
+
+    const rows = rowsOf(list[0]), worth = (x: CollectionCard) => (x.n === "Smaug" ? 34 : x.n === "Sol Ring" ? 1.5 : x.n === "Overlord" ? 9 : null);
+    ok("only spare copies worth enough might be traded; wanted cards aren't owned", JSON.stringify(maybeTrade(rows, list, START_RULES, worth).map(m => [m.row.n, m.q])) === '[["Smaug",2]]');
+    ok("how many to keep and how dear can be set", JSON.stringify(maybeTrade(rows, list, { ...START_RULES, keep: 2, over: 1 }, worth).map(m => [m.row.n, m.q])) === '[["Smaug",2],["Sol Ring",2]]' && maybeTrade(rows, list, { ...START_RULES, keep: 11 }, worth).length === 0);
+
+    const to = (x: CollectionCard) => { const id = at(x.s, x.sn); return id ? { id, name: list.find(y => y.id === id)!.binder } : { name: newHomeName(x.s, x.sn, sets) }; };
+    const piles = pilesOf(rows, to, { [rows[0].key]: 1 }, { id: "trade", name: "Trade binder" });
+    ok("each card is in one pile, split when a copy is traded", countOf(piles.flatMap(p => p.cards)) === countOf(waiting) && piles[0].trade && piles[0].cards[0].q === 1 && piles.find(p => p.to.id === "tolkien")!.cards.find(x => x.n === "Smaug")!.q === 1, JSON.stringify(piles.map(p => [p.to.name, countOf(p.cards)])));
+    ok("a set and its art cards share one new binder", piles.filter(p => !p.to.id).map(p => `${p.to.name} ${countOf(p.cards)}`).join() === "Brand New Set 2");
+    const after = applyOps(list, putAwayOps(piles, list)), owned = (l: Iterable<CollectionBinder>) => countOf([...l].filter(x => x.kind !== "list").flatMap(x => x.cards));
+    ok("putting everything away empties the pile and loses nothing", after.get("unsorted")!.cards.length === 0 && owned(after.values()) === owned(list) && after.get("brand-new-set")!.cards.length === 2 && countOf(after.get("trade")!.cards) === 51);
+    const byNumber = [c("hob", 1, { cn: "10" }), c("hob", 1, { cn: "9" }), c("hob", 1, { cn: "9a" })].sort(fileOrder("number", () => "")).map(x => x.cn).join(), byColor = [c("hob", 1, { cn: "1", n: "x" }), c("hob", 1, { cn: "2", n: "y" }), c("hob", 1, { cn: "3", n: "z" })];
+    const colors = new Map([[byColor[0].id, "WU"], [byColor[1].id, "G"], [byColor[2].id, "W"]]);
+    ok("filed by number as people count, or by color", byNumber === "9,9a,10" && byColor.sort(fileOrder("color", id => colors.get(id))).map(x => x.n).join("") === "zyx", byNumber);
+  }
+
   // --- What other stores pay ---
   {
     const { NO_RATES, priceBy, storeOffer } = await import("../src/lib/storePrices");

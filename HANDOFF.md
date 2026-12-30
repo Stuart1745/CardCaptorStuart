@@ -139,6 +139,16 @@ Play nights friends sign up for: `/events` (the list) and `/events/{id}` (one ev
 - **Other prices** (`src/lib/storePrices.ts`): what Card Kingdom sells for and pays, and what a local store pays in cash or credit. Card Kingdom's list is one 70 MB file, so the server reads it in pieces and keeps the numbers for 12 hours (`src/lib/server/cardKingdom.ts`, `/api/card-kingdom`, owner only). The store's offers are worked out from the rates the owner fills in (`StoreRatesDialog.tsx`, saved at `users/{uid}/settings/store`). Its buylist site refuses automated lookups: never script it.
 - Test: `npm run build && npm run test:collection`.
 
+### Putting cards away
+
+`/collection/put-away` (`PutAway.tsx`, rules in `src/lib/putAway.ts`): the cards of one binder, by default the first called "unsorted", as piles for the binders they go in.
+
+- **A set's binder** is read from the binders (`homes`): the one the owner chose, else one with the set's name or at least half made of it, then the same for the set it was made for (tokens, commander cards and bonus sheets go with their set), else the one that holds most of it. On 2026-12-29 that agreed with where 99% of 21,600 filed cards were. No binder: a new one is offered. Decks, lists and the trade binder are never a set's home.
+- **Choices** are in `users/{uid}/settings/putaway`: other homes by set, and what counts as worth trading. Kept in the browser as well, for when there is no connection.
+- **Trading is only suggested**: more copies than are kept (1), each worth enough ($2). Nothing goes in the trade binder without a tap.
+- **Picking a binder** anywhere on the site is `BinderPicker.tsx` (`BinderField` in forms): search, likely binders for those cards, ones used lately, and set symbols. Sets' names, families and symbols come from Scryfall once a day (`useSets`).
+- Test: in `test:collection`.
+
 ### Value over time
 
 `/collection/value` (`ValueView.tsx`, `ValueChart.tsx`): what the collection or one binder was worth, what was paid, and which cards moved. The sums are in `src/lib/priceHistory.ts`, which also says how prices are stored.
@@ -149,11 +159,11 @@ Play nights friends sign up for: `/events` (the list) and `/events/{id}` (one ev
 
 ### Without a connection
 
-For the owner, the Collection and Trade pages work offline, and changes made there are saved later.
+For the owner, the Collection, Put away and Trade pages work offline, and changes made there are saved later.
 
 - `src/lib/offline.ts` keeps the last loaded collection and unsent changes in IndexedDB (`ccs-offline`), by account. Signing out clears it, after a warning if changes are waiting.
 - `useCollection.ts` shows that copy until the site answers. A change that can't be sent stays in the queue (`waiting`) and goes out, oldest first, after the collection has been loaded again: never from the kept copy, or an undo could put back old cards. The request ID stops a change being made twice. Changes made offline stand alone, so one that is refused is named and the rest still go.
-- `public/sw.js` keeps the HTML and files of `PAGES` (`/collection`, `/collection/trade`, `/life`) when a page asks it to (`keepPages`, production builds only). Pages are asked for from the site first; the kept ones are for no answer, or none in six seconds. Any other page says it needs a connection. Files under `/_next/static` never change under the same name, so kept ones are used right away.
+- `public/sw.js` keeps the HTML and files of `PAGES` (`/collection`, `/collection/put-away`, `/collection/trade`, `/life`) when a page asks it to (`keepPages`, production builds only). Pages are asked for from the site first; the kept ones are for no answer, or none in six seconds. Any other page says it needs a connection. Files under `/_next/static` never change under the same name, so kept ones are used right away.
 - Don't turn on Next's `experimental.useOffline`: it holds navigation until the connection is back, so the kept pages would never open.
 - Scanning, the want list, sets, value, decks and events still need a connection. Prices are the last ones this browser heard.
 

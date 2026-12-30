@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Flashlight, Loader2, Settings2, Volume2, VolumeX } from "lucide-react";
+import { isPile } from "@/lib/putAway";
 import { CONDITIONS, CONDITION_LABEL, countOf, isList, newBinderId, type CardChange, type CollectionCard, type CollectionOp } from "@/lib/collection";
 import { cardPrice, formatPrice, pricePrintings, printingPrice, type PriceRows } from "@/lib/cardPrices";
 import { FOIL_LINE } from "@/lib/scan/foil";
@@ -377,7 +378,7 @@ export function ScanView({ api, keep, into, groups }: { api: CollectionApi | nul
   return (
     <div className="max-w-5xl mx-auto">
       {reviewing && (
-        <ReviewScans tray={tray} photos={photos} row={row} binders={binders} to={to?.id ?? ""} onTo={id => set({ to: id })} worth={worth} error={error}
+        <ReviewScans tray={tray} photos={photos} row={row} binders={binders} to={to?.id ?? ""} onTo={id => set({ to: id })} onNew={name => { const id = newBinderId(name, (binders ?? []).map(b => b.id)), e = change([{ op: "create", id, name }], `Made ${name.trim()}`); if (!e) set({ to: id }); return e; }} worth={worth} error={error}
           undo={undo && { text: undo.text, onUndo: () => { update(() => undo.tray); nameGroup(undo.group); setUndo(null); } }}
           onAdd={() => setDialog("add")} onChangeAll={keys => setDialog({ bulk: keys })} onBack={() => { setReviewing(false); setUndo(null); }} onSave={save} fields={fields("review", false)} saveLabel={into && `Add ${plural(count, "card")} to ${into.label}`} />
       )}
@@ -441,7 +442,7 @@ export function ScanView({ api, keep, into, groups }: { api: CollectionApi | nul
         {tray.length > 0 && fields("scan", true)}
         {error && <Problem>{error}</Problem>}
         {waiting > 0 && <p role="status" className="mb-3 text-sm font-medium">No connection. What you added is kept on this device and saved when you&apos;re back online.</p>}
-        {(saving || notice) && <p role="status" className={`mb-3 text-sm font-medium ${notice?.bad ? "text-red-700 dark:text-red-300" : "text-emerald-700 dark:text-emerald-400"}`}>{saving ? "Saving…" : <>{notice!.text}. <Link href="/collection" className="underline underline-offset-2">See your binders</Link>{notice!.undo && costing && <> <button type="button" onClick={() => { setCosting(false); change(notice!.undo!, "Undone", false); }} className="underline underline-offset-2">Undo</button></>}</>}</p>}
+        {(saving || notice) && <p role="status" className={`mb-3 text-sm font-medium ${notice?.bad ? "text-red-700 dark:text-red-300" : "text-emerald-700 dark:text-emerald-400"}`}>{saving ? "Saving…" : <>{notice!.text}. {to && isPile(to) && to.cards.length > 0 ? <Link href={`/collection/put-away?from=${encodeURIComponent(to.id)}`} className="underline underline-offset-2">Put them away</Link> : <Link href="/collection" className="underline underline-offset-2">See your binders</Link>}{notice!.undo && costing && <> <button type="button" onClick={() => { setCosting(false); change(notice!.undo!, "Undone", false); }} className="underline underline-offset-2">Undo</button></>}</>}</p>}
         {!into && !tray.length && others.length > 0 && <section className="mb-4"><h3 className="font-semibold">Saved for later</h3><SavedGroups groups={others} busy={moving} onResume={g => void resume(g)} onDelete={drop} /></section>}
         {!into && !tray.length && !!binders?.some(b => b.cards.length) && <button type="button" onClick={() => setDialog("cost")} className={`${neutralBtn} min-h-11`}>Set what earlier cards cost</button>}
         <ul className="divide-y divide-paper-200 dark:divide-paper-800">

@@ -16,7 +16,8 @@ import { ExtraDialog } from "./ExtraDialog";
 import { PrintingPicker } from "./PrintingPicker";
 import { ShareTrades } from "./ShareTrades";
 import { OfflineNote, StoreNotice } from "./StoreNotice";
-import { BinderOptions, Dialog, Problem, aboutCopy, cardImage, plural, todayDate } from "./ui";
+import { BinderField } from "./BinderPicker";
+import { Dialog, Problem, aboutCopy, cardImage, plural, todayDate } from "./ui";
 import { useStorePrices } from "./useStorePrices";
 import { useCollection, type CollectionApi } from "./useCollection";
 
@@ -203,7 +204,7 @@ export function TradeView({ api }: { api: CollectionApi | null }) {
           <p className="text-sm text-paper-600 dark:text-paper-300">{([trade.by, trade.their ?? trade.by].some(b => b !== "cash" && b !== "credit")) && "Condition isn't taken into account."}{unpriced > 0 && ` ${plural(unpriced, "card has", "cards have")} no price.`}</p>
           {Math.abs(diff) >= 0.005 && <button type="button" onClick={() => update({ extras: evenUp(trade.extras, out, back, crypto.randomUUID()) })} className={`${neutralBtn} mt-3`}>Even it up with cash</button>}
           <div className="flex flex-wrap items-end gap-3 mt-4">
-            {trade.get.length > 0 && binders.length > 0 && <div className="min-w-56"><label className={labelCls} htmlFor="trade-to">Put the new cards in</label><select id="trade-to" value={to?.id ?? ""} onChange={e => update({ to: e.target.value })} className={inputCls}><BinderOptions binders={binders.filter(b => !isList(b))} /></select></div>}
+            {trade.get.length > 0 && binders.length > 0 && <BinderField label="Put the new cards in" className="w-72 max-w-full" binders={binders.filter(b => !isList(b))} cards={trade.get} value={to?.id} onPick={id => update({ to: id })} />}
             <button type="button" onClick={record} className={primaryBtn}>Record the trade</button>
             <button type="button" onClick={() => update({ give: [], get: [], extras: [] })} className={quietBtn}>Clear</button>
           </div>

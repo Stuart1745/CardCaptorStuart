@@ -9,10 +9,11 @@ import { formatPrice, pricePrintings, type PriceRows } from "@/lib/cardPrices";
 import { countOf, isList, type CollectionCard } from "@/lib/collection";
 import { addGot, type Got } from "@/lib/trade";
 import { track } from "@/lib/usage";
-import { inputCls, labelCls, neutralBtn, primaryBtn, quietBtn } from "../formStyles";
+import { neutralBtn, primaryBtn, quietBtn } from "../formStyles";
 import { PrintingPicker } from "../collection/PrintingPicker";
 import { StoreNotice } from "../collection/StoreNotice";
-import { BinderOptions, Dialog, Problem, cardImage, downCls, plural, signed, todayDate, upCls, whole } from "../collection/ui";
+import { BinderField } from "../collection/BinderPicker";
+import { Dialog, Problem, cardImage, downCls, plural, signed, todayDate, upCls, whole } from "../collection/ui";
 import { longDate } from "../collection/ValueChart";
 import { useCollection, type CollectionApi } from "../collection/useCollection";
 import { DaysDialog, EditOpening, OpeningInputs, readOpening, type OpeningFields } from "./OpeningDialogs";
@@ -166,10 +167,7 @@ export function BoxResults({ api, cards, box, about, openings, priceNow, pricing
           {tooMany(count, packs, ev?.cardsPerPack) && <p className="text-sm font-medium text-amber-800 dark:text-amber-300">{plural(packs, "pack")} hold about {Math.round(ev!.cardsPerPack * packs)} cards, and you have {count}. Check the number of packs.</p>}
           {!draft.days && (
             <div className="space-y-3">
-              <div className="max-w-sm"><label className={labelCls} htmlFor="open-to">Put the cards in</label>
-                <select id="open-to" value={to} onChange={e => update({ to: e.target.value })} disabled={!binders} className={inputCls}>
-                  {binders ? <><option value={NOWHERE}>Nowhere, only in the results</option><BinderOptions binders={binders.filter(b => !isList(b))} /></> : <option value="">Loading…</option>}
-                </select></div>
+              <BinderField label="Put the cards in" className="max-w-sm" binders={binders?.filter(b => !isList(b)) ?? []} value={to} disabled={!binders} placeholder="Loading…" onPick={id => update({ to: id })} extra={binders ? [{ value: NOWHERE, label: "Nowhere, only in the results" }] : []} />
               {box.remaining > 0 && <label className="flex items-start gap-3 cursor-pointer"><input type="checkbox" className="w-5 h-5 mt-0.5 shrink-0" checked={draft.take} onChange={e => update({ take: e.target.checked })} />
                 <span>Take {packs ? `${Math.min(packs, box.remaining)} off` : "them off"} the box&apos;s packs left{packs > 0 && draft.take && <span className="tabular-nums"> ({box.remaining} becomes {left})</span>}<span className={`block text-sm ${soft}`}>Turn this off if you already tapped Open Pack.</span></span></label>}
             </div>

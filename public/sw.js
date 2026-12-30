@@ -4,7 +4,7 @@
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
 
-const PAGES = ["/collection", "/collection/trade", "/life"], CACHE = "ccs-pages-1", ANY = { ignoreSearch: true, ignoreVary: true };
+const PAGES = ["/collection", "/collection/put-away", "/collection/trade", "/life"], CACHE = "ccs-pages-1", ANY = { ignoreSearch: true, ignoreVary: true };
 /** The files a page is made of. The names of those under /_next/static change whenever they do. */
 const filesOf = html => html.match(/\/(?:_next\/static|brand|icons)\/[^"'\\\s)<>&]+/g) ?? [];
 
@@ -27,7 +27,7 @@ self.addEventListener("message", e => { if (e.data === "keep pages") e.waitUntil
 
 const OFFLINE = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>No connection · Cardcaptor Stuart</title>
 <style>body{font:1rem/1.6 system-ui,sans-serif;max-width:32rem;margin:15vh auto;padding:0 1.5rem;background:#fff8fb;color:#3a1428}a{color:#a3195b;display:block;padding:.6rem 0;font-weight:600}@media(prefers-color-scheme:dark){body{background:#2d111f;color:#fdeef5}a{color:#ff9cc8}}</style>
-<h1>No connection</h1><p>This page needs one. These work without it:</p><a href="/collection">Your collection</a><a href="/collection/trade">Trade</a><a href="/life">Life counter</a><p><a href="">Try this page again</a></p></html>`;
+<h1>No connection</h1><p>This page needs one. These work without it:</p><a href="/collection">Your collection</a><a href="/collection/put-away">Put away</a><a href="/collection/trade">Trade</a><a href="/life">Life counter</a><p><a href="">Try this page again</a></p></html>`;
 
 async function page(request, path) {
   const kept = PAGES.includes(path) ? await caches.match(path, ANY) : undefined;

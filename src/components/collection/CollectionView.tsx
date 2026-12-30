@@ -4,8 +4,9 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Papa from "papaparse";
-import { ArrowLeft, ArrowLeftRight, BellPlus, ChartLine, Copy, Download, FolderInput, FolderPlus, Heart, Layers, Lightbulb, Loader2, Pencil, Plus, ScanLine, Search, SlidersHorizontal, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, BellPlus, ChartLine, ChevronRight, Copy, Download, FolderInput, FolderPlus, Heart, Inbox, Layers, Lightbulb, Loader2, Pencil, Plus, ScanLine, Search, SlidersHorizontal, Trash2, Upload } from "lucide-react";
 import { CONDITIONS, CONDITION_LABEL, LANGUAGES, countOf, isList, newBinderId, paidOf, rowKey, toLines, toManaBoxRows, type CardPick, type CollectionBinder, type CollectionCard } from "@/lib/collection";
+import { isPile } from "@/lib/putAway";
 import { CARD_TYPES, formatPrice, knownPrintings, pricePrintings, scryfallGet, type PriceRows } from "@/lib/cardPrices";
 import type { PriceKind } from "@/lib/storePrices";
 import { dangerBtn, inputCls, labelCls, neutralBtn, primaryBtn, quietBtn } from "../formStyles";
@@ -14,7 +15,8 @@ import { ManaBoxImporter } from "../ManaBoxImporter";
 import { AppChanges } from "./AppChanges";
 import { Backups } from "./Backups";
 import { AddCardDialog, CardDialog } from "./CardDialogs";
-import { BinderOptions, BinderPicker, BulkDialog, Dialog, MARKS, Problem, aboutCopy, cardImage, downCls, plural, signed, upCls, whole } from "./ui";
+import { BinderField, BinderPicker } from "./BinderPicker";
+import { BulkDialog, Dialog, MARKS, Problem, aboutCopy, cardImage, downCls, plural, signed, upCls, whole } from "./ui";
 import { PasteList } from "./PasteList";
 import { OfflineNote, StoreNotice } from "./StoreNotice";
 import { StoreRatesDialog } from "./StoreRatesDialog";
@@ -181,6 +183,8 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
   const empty = binders.length === 0;
   const groups = [["Binders", binders.filter(b => b.kind !== "deck" && !isList(b))], ["Decks", binders.filter(b => b.kind === "deck")], ["Lists", binders.filter(isList)]] as const;
   const wanted = !!current && isList(current);
+  /** Cards waiting to be put away: in this binder, or in any when the binders are shown */
+  const sorting = (current ? [current] : open ? [] : binders).find(b => isPile(b) && b.cards.length > 0);
   const have = wanted ? new Set(binders.filter(b => !isList(b)).flatMap(b => b.cards.map(c => c.n))) : null;
   const storeName = stores.rates?.name || "Your store";
   const otherPrices: { kind: PriceKind; label: string; ready: boolean }[] = [
@@ -287,6 +291,14 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
               Scryfall stopped answering before every card was priced, so some prices are old or missing.{" "}
               <button type="button" onClick={() => { setIncomplete(false); setRetry(n => n + 1); }} className="font-semibold underline underline-offset-2">Finish pricing</button>
             </p>
+          )}
+
+          {sorting && (
+            <Link href={`${path}/put-away?from=${encodeURIComponent(sorting.id)}`} className="flex items-center gap-3 mb-5 px-4 py-3 rounded-2xl border border-sakura-300 dark:border-sakura-700 bg-sakura-50 dark:bg-sakura-950 hover:border-sakura-600 dark:hover:border-sakura-400 transition-colors">
+              <Inbox className="w-7 h-7 shrink-0 text-sakura-700 dark:text-sakura-300" strokeWidth={1.75} aria-hidden />
+              <span className="flex-1 min-w-0"><span className="block font-semibold">Put away {plural(countOf(sorting.cards), "card")}</span><span className="block text-sm text-paper-700 dark:text-paper-200">See which binder each one in {sorting.binder} goes in</span></span>
+              <ChevronRight className="w-5 h-5 shrink-0" aria-hidden />
+            </Link>
           )}
 
           <div className="flex flex-wrap items-center gap-2 mb-3">
@@ -441,7 +453,7 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
       }} />}
       {dialog === "move" && (
         <Dialog title={`Move ${plural(countOf(chosen), "card")} to`} onClose={() => setDialog(null)}>
-          <BinderPicker binders={binders.filter(b => b.id !== current?.id)} onPick={id => move(id, binders.find(b => b.id === id)!.binder, false)} onNew={name => move(newBinderId(name, binders.map(b => b.id)), name.trim(), true)} />
+          <BinderPicker cards={chosen} binders={binders.filter(b => b.id !== current?.id)} onPick={id => move(id, binders.find(b => b.id === id)!.binder, false)} onNew={name => move(newBinderId(name, binders.map(b => b.id)), name.trim(), true)} />
         </Dialog>
       )}
       {(dialog === "new" || dialog === "rename") && (
@@ -471,14 +483,8 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
         <Dialog title={`Delete ${current.binder}?`} onClose={() => setDialog(null)}>
           <div className="space-y-4">
             {current.cards.length > 0 && (
-              <div>
-                <label className={labelCls} htmlFor="delete-to">Its {plural(countOf(current.cards), "card")}</label>
-                <select id="delete-to" value={deleteTo} onChange={e => setDeleteTo(e.target.value)} className={inputCls}>
-                  <option value="">Choose what happens to them</option>
-                  <option value="*">Remove them from the collection too</option>
-                  <BinderOptions binders={binders.filter(b => b.id !== current.id)} />
-                </select>
-              </div>
+              <BinderField label={`Its ${plural(countOf(current.cards), "card")}`} title="Where do its cards go?" placeholder="Choose what happens to them" binders={binders.filter(b => b.id !== current.id)} cards={current.cards} value={deleteTo} onPick={setDeleteTo}
+                extra={[{ value: "*", label: "Remove them from the collection too" }]} />
             )}
             {error && <Problem>{error}</Problem>}
             <button type="button" disabled={current.cards.length > 0 && !deleteTo} className={primaryBtn} onClick={() => {

@@ -5,9 +5,10 @@ import React, { useState } from "react";
 import { BookOpen, Trash2 } from "lucide-react";
 import { isList, newBinderId, rowKey, type CollectionBinder, type CollectionCard, type CollectionOp } from "@/lib/collection";
 import { formatPrice } from "@/lib/cardPrices";
-import { dangerBtn, inputCls, labelCls, neutralBtn, primaryBtn } from "../formStyles";
+import { dangerBtn, inputCls, neutralBtn, primaryBtn } from "../formStyles";
 import { PrintingPicker, priceOfPrinting, type Printing } from "./PrintingPicker";
-import { BinderOptions, CopyFields, Dialog, NEW_COPY, Problem, cardImage, copyOf, detailsOf, plural, readPaid, todayDate, type CopyDetails } from "./ui";
+import { BinderField } from "./BinderPicker";
+import { CopyFields, Dialog, NEW_COPY, Problem, cardImage, copyOf, detailsOf, plural, readPaid, todayDate, type CopyDetails } from "./ui";
 import type { CollectionStore } from "./useCollection";
 
 const BAD_PRICE = "Type the price as a number, like 4.50, or leave it empty.";
@@ -72,13 +73,9 @@ export function CardDialog({ card, binder, binders, price, others: prices, chang
         <CopyFields value={details} onChange={setDetails} finishes={printing?.finishes} />
         {error && <Problem>{error}</Problem>}
         <div className="pt-5 border-t border-paper-100 dark:border-paper-800">
-          <label className={labelCls} htmlFor="move-to">Move from {binder.binder}</label>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-end gap-2">
+            <BinderField label={`Move from ${binder.binder} to`} title={`Move ${card.n} to`} className="basis-full" binders={others} cards={[card]} value={moveTo} onPick={setMoveTo} />
             {card.q > 1 && <input type="number" inputMode="numeric" min={1} max={card.q} aria-label="How many to move" value={moveQty || ""} onChange={e => setMoveQty(Math.max(0, Math.min(card.q, Math.floor(Number(e.target.value)) || 0)))} className={`${inputCls} !w-20`} />}
-            <select id="move-to" value={moveTo} onChange={e => setMoveTo(e.target.value)} className={`${inputCls} !w-auto flex-1 min-w-40`}>
-              <option value="">Choose a binder</option>
-              <BinderOptions binders={others} />
-            </select>
             <button type="button" disabled={!moveTo || !moveQty} className={neutralBtn}
               onClick={() => run([{ op: "move", picks: [pick(moveQty)], to: moveTo }], `Moved ${moveQty > 1 ? `${moveQty} ` : ""}${card.n} to ${others.find(b => b.id === moveTo)?.binder}`)}>
               Move{card.q > 1 ? ` ${moveQty || ""} of ${card.q}` : ""}
@@ -142,12 +139,7 @@ export function AddCardDialog({ binders, binderId, change, onClose, start, onAdd
         </div>
         <CopyFields value={details} onChange={setDetails} finishes={printing.finishes} paidHint="Today's price" />
         <div>
-          <label className={labelCls} htmlFor="add-to">Binder</label>
-          <select id="add-to" value={to} onChange={e => setTo(e.target.value)} className={inputCls}>
-            <BinderOptions binders={binders} />
-            <option value="">New binder…</option>
-          </select>
-          {!to && <input aria-label="New binder name" value={name} onChange={e => setName(e.target.value)} maxLength={80} placeholder="New binder name" className={`${inputCls} mt-2`} />}
+          <BinderField label="Binder" binders={binders} cards={[{ s: printing.s, sn: printing.sn, q: 1 }]} value={to} extra={name ? [{ value: "", label: `New binder: ${name}` }] : []} onPick={setTo} onNew={n => { setName(n); setTo(""); return null; }} />
         </div>
         {error && <Problem>{error}</Problem>}
       </div>

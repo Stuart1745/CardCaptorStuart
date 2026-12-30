@@ -7,7 +7,8 @@ import { collectionCall } from "@/lib/cardPrices";
 import { parseDecklist } from "@/lib/decks";
 import { inputCls, labelCls, primaryBtn } from "../formStyles";
 import { priceOfPrinting, toPrinting, type ScryPrint } from "./PrintingPicker";
-import { BinderOptions, Problem, plural, todayDate } from "./ui";
+import { BinderField } from "./BinderPicker";
+import { Problem, plural, todayDate } from "./ui";
 import type { CollectionStore } from "./useCollection";
 
 /** Add cards from a pasted list: "2 Sol Ring (C21) 263 *F*", or just names. */
@@ -50,10 +51,7 @@ export function PasteList({ binders, change, onDone }: { binders: CollectionBind
         <p className="mt-1 text-sm text-paper-600 dark:text-paper-300">Add *F* to a line for foil. Without a set, Scryfall picks the printing.</p>
       </div>
       <div className="flex flex-wrap items-end gap-3">
-        <div className="flex-1 min-w-44">
-          <label className={labelCls} htmlFor="paste-to">Add to</label>
-          <select id="paste-to" value={to} onChange={e => setTo(e.target.value)} className={inputCls}><option value="">New binder: Pasted list</option><BinderOptions binders={binders} /></select>
-        </div>
+        <BinderField label="Add to" className="flex-1 min-w-44" binders={binders} value={to} onPick={setTo} extra={[{ value: "", label: "New binder: Pasted list" }]} />
         <button type="button" disabled={busy || !text.trim()} onClick={() => void add()} className={primaryBtn}>{busy && <Loader2 className="w-4 h-4 animate-spin" aria-hidden />} Add these</button>
       </div>
       {error && <Problem>{error}</Problem>}
