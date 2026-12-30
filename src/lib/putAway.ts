@@ -17,7 +17,10 @@ export interface PutAwayRules {
   keep: number; over: number;
   /** The trade binder's ID */
   trade?: string;
+  staples?: StapleRules;
 }
+/** Commander staples (lib/staples.ts) */
+export interface StapleRules { /** How many of the list count as staples */ top: number; /** Oracle IDs of the ones the owner doesn't want */ hide: string[]; /** Their binder's ID */ binder?: string }
 export const START_RULES: PutAwayRules = { homes: {}, keep: 1, over: 2 };
 
 const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
@@ -26,6 +29,9 @@ export const isPile = (b: Pick<CollectionBinder, "binder" | "kind">) => b.kind =
 const named = (b: Pick<CollectionBinder, "binder">) => /\btrad(e|es|ing)\b/i.test(b.binder);
 export const tradeBinder = (binders: CollectionBinder[], rules: PutAwayRules) =>
   binders.find(b => b.id === rules.trade && !isList(b)) ?? binders.find(b => b.kind === "binder" && named(b));
+
+export const stapleBinder = (binders: CollectionBinder[], r: Pick<StapleRules, "binder"> | undefined) =>
+  binders.find(b => b.id === r?.binder && b.kind === "binder") ?? binders.find(b => b.kind === "binder" && /\bstaples?\b/i.test(b.binder));
 
 /** A set, the one it was made for, and so on up */
 export function family(set: string, sets: SetFacts): string[] {
@@ -51,8 +57,8 @@ export function mainSet(b: Pick<CollectionBinder, "cards">): string | undefined 
  * their set), else the one that already holds most of its cards. Undefined when no binder is right.
  */
 export function homes(binders: CollectionBinder[], sets: SetFacts, rules: PutAwayRules, from: string[] = []): (set: string, setName?: string) => string | undefined {
-  const trade = tradeBinder(binders, rules)?.id;
-  const shelf = binders.filter(b => b.kind === "binder" && b.id !== trade && !isPile(b) && !from.includes(b.id)).map(b => ({ b, name: plain(b.binder), n: counts(b), main: mainSet(b) }));
+  const trade = tradeBinder(binders, rules)?.id, staples = stapleBinder(binders, rules.staples)?.id;
+  const shelf = binders.filter(b => b.kind === "binder" && b.id !== trade && b.id !== staples && !isPile(b) && !from.includes(b.id)).map(b => ({ b, name: plain(b.binder), n: counts(b), main: mainSet(b) }));
   const chosen = (s: string) => { const id = rules.homes[s]; return id && !from.includes(id) && binders.some(b => b.id === id && !isList(b)) ? id : undefined; };
   const of = (s: string, name?: string) => {
     const full = sets[s]?.n ?? name;
@@ -92,36 +98,37 @@ export function maybeTrade(rows: PileRow[], binders: CollectionBinder[], rules: 
 
 /** Where cards go: a binder that is there (`id`), or one still to be made */
 export interface Dest { id?: string; name: string; kind?: string }
-export interface Pile { key: string; to: Dest; cards: (PileRow & { all: number })[]; trade: boolean }
+export interface Pile { key: string; to: Dest; cards: PileRow[]; /** Cards picked out for trade or for the staples binder, or the ones that go with their set */ why: "trade" | "staples" | "set" }
 export const destKey = (d: Dest) => d.id ?? `new:${plain(d.name)}`;
 
-/** The cards by where they go, biggest pile first; the ones for trade before any. `trade`: copies of a row to trade. */
-export function pilesOf(rows: PileRow[], to: (c: PileRow) => Dest, trade: Record<string, number>, tradeTo: Dest): Pile[] {
+/** Copies of some rows, by row, that go somewhere else than with their set */
+export interface Picked { why: "trade" | "staples"; to: Dest; q: Record<string, number> }
+/** The cards by where they go: what was picked out first, then the biggest pile */
+export function pilesOf(rows: PileRow[], to: (c: PileRow) => Dest, picked: Picked[]): Pile[] {
   const piles = new Map<string, Pile>();
-  const put = (d: Dest, row: PileRow, q: number, forTrade: boolean) => {
+  const put = (d: Dest, row: PileRow, q: number, why: Pile["why"]) => {
     if (q <= 0) return;
-    const key = destKey(d), p = piles.get(key) ?? { key, to: d, cards: [], trade: false };
-    const same = p.cards.find(c => c.key === row.key);
-    if (same) same.q += q; else p.cards.push({ ...row, q, all: row.q });
-    p.trade ||= forTrade;
+    // A pile of its own even when the owner sends a whole set to the same binder
+    const key = `${why}/${destKey(d)}`, p = piles.get(key) ?? { key, to: d, cards: [], why };
+    p.cards.push({ ...row, q });
     piles.set(key, p);
   };
   for (const row of rows) {
-    const t = Math.min(row.q, trade[row.key] ?? 0);
-    put(tradeTo, row, t, true);
-    put(to(row), row, row.q - t, false);
+    let left = row.q;
+    for (const p of picked) { const q = Math.min(left, p.q[row.key] ?? 0); put(p.to, row, q, p.why); left -= q; }
+    put(to(row), row, left, "set");
   }
-  const size = (p: Pile) => p.cards.reduce((n, c) => n + c.q, 0);
-  return [...piles.values()].sort((a, b) => Number(b.trade) - Number(a.trade) || size(b) - size(a) || a.to.name.localeCompare(b.to.name));
+  const rank = { trade: 0, staples: 1, set: 2 }, size = (p: Pile) => p.cards.reduce((n, c) => n + c.q, 0);
+  return [...piles.values()].sort((a, b) => rank[a.why] - rank[b.why] || size(b) - size(a) || a.to.name.localeCompare(b.to.name));
 }
 
 /** The changes that put piles away, making binders that aren't there yet */
 export function putAwayOps(piles: Pile[], binders: CollectionBinder[]): CollectionOp[] {
-  const ids = binders.map(b => b.id);
+  const ids = binders.map(b => b.id), made = new Map<string, string>();
   return piles.flatMap((p): CollectionOp[] => {
-    const id = p.to.id ?? newBinderId(p.to.name, ids);
-    if (!p.to.id) ids.push(id);
-    return [...(p.to.id ? [] : [{ op: "create" as const, id, name: p.to.name }]), { op: "move", to: id, picks: p.cards.map(c => ({ from: c.from, key: c.rk, q: c.q })) }];
+    const there = p.to.id ?? made.get(destKey(p.to)), id = there ?? newBinderId(p.to.name, ids);
+    if (!there) { ids.push(id); made.set(destKey(p.to), id); }
+    return [...(there ? [] : [{ op: "create" as const, id, name: p.to.name }]), { op: "move", to: id, picks: p.cards.map(c => ({ from: c.from, key: c.rk, q: c.q })) }];
   });
 }
 

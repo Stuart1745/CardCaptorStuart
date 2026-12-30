@@ -4,9 +4,9 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Papa from "papaparse";
-import { ArrowLeft, ArrowLeftRight, BellPlus, ChartLine, ChevronRight, Copy, Download, FolderInput, FolderPlus, Heart, Inbox, Layers, Lightbulb, Loader2, Pencil, Plus, ScanLine, Search, SlidersHorizontal, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, BellPlus, ChartLine, ChevronRight, Copy, Crown, Download, FolderInput, FolderPlus, Heart, Inbox, Layers, Lightbulb, Loader2, Pencil, Plus, ScanLine, Search, SlidersHorizontal, Trash2, Upload } from "lucide-react";
 import { CONDITIONS, CONDITION_LABEL, LANGUAGES, countOf, isList, newBinderId, paidOf, rowKey, toLines, toManaBoxRows, type CardPick, type CollectionBinder, type CollectionCard } from "@/lib/collection";
-import { isPile } from "@/lib/putAway";
+import { isPile, stapleBinder } from "@/lib/putAway";
 import { CARD_TYPES, formatPrice, knownPrintings, pricePrintings, scryfallGet, type PriceRows } from "@/lib/cardPrices";
 import type { PriceKind } from "@/lib/storePrices";
 import { dangerBtn, inputCls, labelCls, neutralBtn, primaryBtn, quietBtn } from "../formStyles";
@@ -224,6 +224,7 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
                 <Link href={`${path}/value`} className={neutralBtn}><ChartLine className="w-4 h-4" aria-hidden /> Value</Link>
                 <Link href={`${path}/sets`} className={neutralBtn}><Layers className="w-4 h-4" aria-hidden /> Sets</Link>
                 <Link href={`${path}/trade`} className={neutralBtn}><ArrowLeftRight className="w-4 h-4" aria-hidden /> Trade</Link>
+                <Link href={`${path}/staples`} className={neutralBtn}><Crown className="w-4 h-4" aria-hidden /> Staples</Link>
                 <Link href="/decks/build" className={neutralBtn}><Lightbulb className="w-4 h-4" aria-hidden /> What can I build?</Link>
               </>}
             </>
@@ -293,6 +294,13 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
             </p>
           )}
 
+          {current && current === stapleBinder(binders, undefined) && (
+            <Link href={`${path}/staples`} className="flex items-center gap-3 mb-5 px-4 py-3 rounded-2xl border border-sakura-300 dark:border-sakura-700 bg-sakura-50 dark:bg-sakura-950 hover:border-sakura-600 dark:hover:border-sakura-400 transition-colors">
+              <Crown className="w-7 h-7 shrink-0 text-sakura-700 dark:text-sakura-300" strokeWidth={1.75} aria-hidden />
+              <span className="flex-1 min-w-0"><span className="block font-semibold">Staples you have and are looking for</span><span className="block text-sm text-paper-700 dark:text-paper-200">The most-played Commander cards, checked against every binder</span></span>
+              <ChevronRight className="w-5 h-5 shrink-0" aria-hidden />
+            </Link>
+          )}
           {sorting && (
             <Link href={`${path}/put-away?from=${encodeURIComponent(sorting.id)}`} className="flex items-center gap-3 mb-5 px-4 py-3 rounded-2xl border border-sakura-300 dark:border-sakura-700 bg-sakura-50 dark:bg-sakura-950 hover:border-sakura-600 dark:hover:border-sakura-400 transition-colors">
               <Inbox className="w-7 h-7 shrink-0 text-sakura-700 dark:text-sakura-300" strokeWidth={1.75} aria-hidden />

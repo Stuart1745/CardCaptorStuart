@@ -68,14 +68,39 @@ try {
     ok("how many to keep and how dear can be set", JSON.stringify(maybeTrade(rows, list, { ...START_RULES, keep: 2, over: 1 }, worth).map(m => [m.row.n, m.q])) === '[["Smaug",2],["Sol Ring",2]]' && maybeTrade(rows, list, { ...START_RULES, keep: 11 }, worth).length === 0);
 
     const to = (x: CollectionCard) => { const id = at(x.s, x.sn); return id ? { id, name: list.find(y => y.id === id)!.binder } : { name: newHomeName(x.s, x.sn, sets) }; };
-    const piles = pilesOf(rows, to, { [rows[0].key]: 1 }, { id: "trade", name: "Trade binder" });
-    ok("each card is in one pile, split when a copy is traded", countOf(piles.flatMap(p => p.cards)) === countOf(waiting) && piles[0].trade && piles[0].cards[0].q === 1 && piles.find(p => p.to.id === "tolkien")!.cards.find(x => x.n === "Smaug")!.q === 1, JSON.stringify(piles.map(p => [p.to.name, countOf(p.cards)])));
+    const piles = pilesOf(rows, to, [{ why: "trade", to: { id: "trade", name: "Trade binder" }, q: { [rows[0].key]: 1 } }]);
+    ok("each card is in one pile, split when a copy is traded", countOf(piles.flatMap(p => p.cards)) === countOf(waiting) && piles[0].why === "trade" && piles[0].cards[0].q === 1 && piles.find(p => p.to.id === "tolkien")!.cards.find(x => x.n === "Smaug")!.q === 1, JSON.stringify(piles.map(p => [p.to.name, countOf(p.cards)])));
     ok("a set and its art cards share one new binder", piles.filter(p => !p.to.id).map(p => `${p.to.name} ${countOf(p.cards)}`).join() === "Brand New Set 2");
     const after = applyOps(list, putAwayOps(piles, list)), owned = (l: Iterable<CollectionBinder>) => countOf([...l].filter(x => x.kind !== "list").flatMap(x => x.cards));
     ok("putting everything away empties the pile and loses nothing", after.get("unsorted")!.cards.length === 0 && owned(after.values()) === owned(list) && after.get("brand-new-set")!.cards.length === 2 && countOf(after.get("trade")!.cards) === 51);
     const byNumber = [c("hob", 1, { cn: "10" }), c("hob", 1, { cn: "9" }), c("hob", 1, { cn: "9a" })].sort(fileOrder("number", () => "")).map(x => x.cn).join(), byColor = [c("hob", 1, { cn: "1", n: "x" }), c("hob", 1, { cn: "2", n: "y" }), c("hob", 1, { cn: "3", n: "z" })];
     const colors = new Map([[byColor[0].id, "WU"], [byColor[1].id, "G"], [byColor[2].id, "W"]]);
     ok("filed by number as people count, or by color", byNumber === "9,9a,10" && byColor.sort(fileOrder("color", id => colors.get(id))).map(x => x.n).join("") === "zyx", byNumber);
+  }
+
+  // --- Commander staples: owned, to gather, and still to get ---
+  {
+    const { STAPLE_GROUPS, STAPLE_BINDER, chosenStaples, gatherOps, readStaples, stapleStates } = await import("../src/lib/staples");
+    const { START_RULES, homes, pilesOf, putAwayOps, rowsOf, stapleBinder } = await import("../src/lib/putAway");
+    const { readFileSync } = await import("node:fs");
+    const real = readStaples(JSON.parse(readFileSync("public/build/staples.json", "utf8"))), named = (n: string) => real.find(s => s.n === n);
+    ok("the staples list is whole", real.length === 500 && new Set(real.map(s => s.o)).size === 500 && real.every(s => /^[0-9a-f-]{36}$/.test(s.o) && /^[0-9a-f-]{36}$/.test(s.id) && /^[WUBRG]*$/.test(s.colors) && STAPLE_GROUPS.includes(s.group)) && real[0].rank === 1);
+    ok("and in groups that make sense", named("Sol Ring")?.group === "Ramp" && named("Farseek")?.group === "Ramp" && named("Command Tower")?.group === "Lands" && named("Swords to Plowshares")?.group === "Removal and counterspells" && named("Demonic Tutor")?.group === "Tutors" && named("Blasphemous Act")?.group === "Board wipes" && !real.some(s => s.n === "Forest"));
+    const all = readStaples({ on: "2026-12-29", cards: ["Ring", "Boots", "Bolt // Flash", "Swamp Thing", "Proxy", "Swap", "Nope"].map((n, i) => `${n}|||R|o${i}|p${i}`) });
+    ok("only so many count, without the ones left out", chosenStaples(all, { top: 3, hide: ["o1"] }).map(s => s.n).join() === "Ring,Bolt // Flash");
+    const b = (id: string, binder: string, cards: CollectionCard[], kind = "binder"): CollectionBinder => ({ id, binder, kind, cards, rev: 1 }), c = (k: number, n: string, q = 1, more: Partial<CollectionCard> = {}) => ({ ...card(700 + k, q), n, ...more });
+    const list = [b("box", "Commander Staples", [c(1, "Ring"), c(9, "Mine")]), b("fdn", "Foundations", [c(2, "Ring", 4), c(3, "Bolt // Flash", 1, { f: "foil" }), c(4, "Bolt // Flash", 2)]), b("unsorted", ".unsorted", [c(5, "Bolt // Flash", 3, { f: "foil" })]), b("deck", "Deck", [c(6, "Boots")], "deck"), b("trade", "Trade", [c(7, "Swap")]), b("want", "Want", [c(8, "Nope")], "list"), b("px", "Proxies", [c(10, "Proxy", 1, { proxy: true })])];
+    const home = stapleBinder(list, undefined), at = (l: CollectionBinder[], h = home) => stapleStates(all, l, START_RULES, h), was = at(list);
+    ok("each staple is in the binder, free to gather, only in a deck or for trade, or missing", home?.id === "box" && was.map(x => x.at).join() === "in,deck,free,none,none,deck,none", was.map(x => x.at).join());
+    ok("a card not filed yet is the one to gather, else a plain copy", was[2].pull!.from === "unsorted" && at(list.filter(x => x.id !== "unsorted"))[2].pull!.key === rowKey(list[1].cards[2]) && was[2].q === 6 && was[0].where[0].binder === "Commander Staples");
+    const fresh = list.filter(x => x.id !== "box"), free = at(fresh, undefined).filter(x => x.pull).map(x => x.pull!), after = applyOps(fresh, gatherOps(free, fresh, undefined));
+    const box = [...after.values()].find(x => x.binder === STAPLE_BINDER)!;
+    ok("gathering makes the binder and moves one of each", box.cards.map(x => `${x.n} ${x.q}`).sort().join() === "Bolt // Flash 1,Ring 1" && countOf([...after.values()].flatMap(x => x.cards)) === countOf(fresh.flatMap(x => x.cards)) && at([...after.values()], box).filter(x => x.at === "free").length === 0);
+    ok("the staples binder is never a set's home", homes([b("s", "Staples", [c(11, "x", 9)])], {}, START_RULES)("fdn") === undefined);
+    const rows = rowsOf(list[2]), piles = pilesOf(rows, () => ({ id: "fdn", name: "Foundations" }), [{ why: "trade", to: { name: "Trade" }, q: { [rows[0].key]: 1 } }, { why: "staples", to: { id: "box", name: "Commander Staples" }, q: { [rows[0].key]: 1 } }]);
+    ok("putting away: one to trade, one to staples, the rest with its set", piles.map(p => `${p.why} ${countOf(p.cards)}`).join() === "trade 1,staples 1,set 1");
+    const two = applyOps(list.filter(x => x.id !== "trade"), putAwayOps([{ key: "a", why: "trade", to: { name: "New one" }, cards: [{ ...rows[0], q: 1 }] }, { key: "b", why: "set", to: { name: "New one" }, cards: [{ ...rows[0], q: 2 }] }], list));
+    ok("two piles for one new binder make it once", countOf([...two.values()].find(x => x.binder === "New one")!.cards) === 3 && !two.get("unsorted")!.cards.length);
   }
 
   // --- What other stores pay ---

@@ -149,6 +149,16 @@ Play nights friends sign up for: `/events` (the list) and `/events/{id}` (one ev
 - **Picking a binder** anywhere on the site is `BinderPicker.tsx` (`BinderField` in forms): search, likely binders for those cards, ones used lately, and set symbols. Sets' names, families and symbols come from Scryfall once a day (`useSets`).
 - Test: in `test:collection`.
 
+### Commander staples
+
+`/collection/staples` (`Staples.tsx`, rules in `src/lib/staples.ts`): the most-played Commander cards, which are owned and where, and which are still to get.
+
+- **The list** is `public/build/staples.json`: 500 cards by EDHREC's rank (from Scryfall), without basic lands, made weekly by `scripts/build_deck_ideas.py`. The owner picks how many count (200) and can leave cards out; both are in `settings/putaway` under `staples`.
+- **To gather** lists one copy of each to move to the staples binder: a binder with "staples" in its name, made on the first move. Cards in decks and the trade binder stay there.
+- **Looking for** adds to the want list, so price alerts work as for any other card.
+- Once there is a staples binder, Put away gives staples it doesn't have a pile of their own. It is never a set's home.
+- Test: in `test:collection`.
+
 ### Value over time
 
 `/collection/value` (`ValueView.tsx`, `ValueChart.tsx`): what the collection or one binder was worth, what was paid, and which cards moved. The sums are in `src/lib/priceHistory.ts`, which also says how prices are stored.

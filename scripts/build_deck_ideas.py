@@ -5,6 +5,8 @@
                 played (0-33)|what it does|creature types. `commanders` has a line for each card that
                 can lead a deck, with what it wants. The rules for "does" and "wants" are KINDS below.
   precons.json  every Commander precon, from MTGJSON.
+  staples.json  the 500 most-played Commander cards (EDHREC's rank, from Scryfall), a line each:
+                name|colors|L for a land|the jobs it does (JOBS, T finds a card, S protects)|Scryfall oracle ID|a printing's ID.
 
 Usage:
   python scripts/build_deck_ideas.py            # new precons only, all cards
@@ -25,6 +27,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from pathlib import Path
 
+STAPLES = 500
 OUT = Path(__file__).resolve().parent.parent / "public" / "build"
 UA = {"User-Agent": "ccs-deck-ideas/1.0", "Accept": "*/*"}
 
@@ -137,6 +140,20 @@ def build_cards(cards: list[dict]) -> dict:
     return {"kinds": {k: v[0] for k, v in KINDS.items()}, "types": subtypes, "cards": rows, "commanders": leaders}
 
 
+def build_staples(cards: list[dict]) -> dict:
+    """The most-played cards, most played first. Basic lands are left out: everyone has them."""
+    # A few jobs more than a draft of a deck counts, and some cards JOBS doesn't know by their wording
+    more = {"R": r"search your library for .{0,80}\b(land|plains|island|swamp|mountain|forest)\b.{0,120}battlefield|enchanted land .{0,60}adds?", "K": r"owner of target permanent|gain control of target",
+            "T": r"search your library for (a|an|up to \w+) (?!.{0,30}\b(land|plains|island|swamp|mountain|forest)\b).{0,60}cards?", "S": r"\b(hexproof|shroud|indestructible|protection from|phases? out)\b"}
+    jobs = {k: re.compile("|".join(r for r in (JOBS.get(k), more.get(k)) if r), re.I) for k in {**JOBS, **more}}
+    legal = {c["name"]: c for c in cards if c.get("legalities", {}).get("commander") == "legal" and c.get("edhrec_rank") and c.get("oracle_id") and "Basic" not in (c.get("type_line") or "")}
+    rows = []
+    for c in sorted(legal.values(), key=lambda c: (c["edhrec_rank"], c["name"]))[:STAPLES]:
+        text = text_of(c)
+        rows.append("|".join([c["name"], "".join(c["color_identity"]), "L" if "Land" in c["type_line"].split(" // ")[0] else "", "".join(k for k, r in jobs.items() if r.search(text)), c["oracle_id"], c["id"]]))
+    return {"on": date.today().isoformat(), "cards": rows}
+
+
 def build_precons(force: bool) -> dict:
     path = OUT / "precons.json"
     old = {} if force or not path.exists() else json.loads(path.read_text(encoding="utf8"))
@@ -179,6 +196,10 @@ def main() -> None:
     data = build_cards(cards)
     print(f"{len(data['cards'])} cards, {len(data['commanders'])} commanders, {len(data['types'])} creature types")
     save("cards.json", data)
+    staples = build_staples(cards)
+    if len(staples["cards"]) < STAPLES:
+        raise SystemExit(f"Only {len(staples['cards'])} ranked cards from Scryfall; keeping the staples that are here")
+    save("staples.json", staples)
 
 
 if __name__ == "__main__":

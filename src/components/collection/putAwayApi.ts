@@ -23,7 +23,8 @@ export function putAwayApi(uid: string): PutAwayApi {
   const at = doc(db!, "users", uid, "settings", "putaway");
   return {
     rules: async () => { const r = { ...START_RULES, ...((await getDoc(at)).data() as PutAwayRules | undefined) }; write(RULES, r); return r; },
-    save: async r => { write(RULES, r); await setDoc(at, r); },
+    // The database refuses undefined, so what isn't there is left out
+    save: async r => { write(RULES, r); await setDoc(at, JSON.parse(JSON.stringify(r))); },
     wanted: async () => (await getDocs(collection(db!, "users", uid, "wants"))).docs.map(d => String(d.data().n ?? "")),
   };
 }

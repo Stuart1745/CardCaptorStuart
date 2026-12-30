@@ -3,14 +3,16 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, ArrowLeftRight, Check, ChevronDown, FolderInput, FolderPlus, Loader2 } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, Check, ChevronDown, Crown, FolderInput, FolderPlus, Loader2 } from "lucide-react";
 import { countOf, isList, newBinderId, type CollectionCard } from "@/lib/collection";
 import { cardPrice, formatPrice, knownPrintings, pricePrintings, type PriceRows } from "@/lib/cardPrices";
-import { FILE_ORDERS, fileOrder, homes, isPile, maybeTrade, newHomeName, pilesOf, putAwayOps, rowsOf, tradeBinder, type Dest, type FileOrder, type Pile, type PileRow, type PutAwayRules } from "@/lib/putAway";
+import { START_STAPLES, chosenStaples, stapleStates } from "@/lib/staples";
+import { FILE_ORDERS, fileOrder, homes, isPile, maybeTrade, newHomeName, pilesOf, putAwayOps, rowsOf, stapleBinder, tradeBinder, type Dest, type FileOrder, type Pile, type PileRow, type PutAwayRules } from "@/lib/putAway";
 import { track } from "@/lib/usage";
 import { inputCls, labelCls, neutralBtn, primaryBtn, quietBtn } from "../formStyles";
 import { BinderField, BinderMark, BinderPicker, SetSymbol } from "./BinderPicker";
 import { knownRules, useSets, type PutAwayApi } from "./putAwayApi";
+import { useStaples } from "./useStaples";
 import { OfflineNote, StoreNotice } from "./StoreNotice";
 import { Dialog, Problem, aboutCopy, cardImage, plural } from "./ui";
 import { useCollection, type CollectionApi } from "./useCollection";
@@ -57,6 +59,11 @@ export function PutAway({ api, own }: { api: CollectionApi; own: PutAwayApi | nu
   const [moving, setMoving] = useState<Moving | null>(null), [always, setAlways] = useState(true);
 
   const tradeTo = useMemo((): Dest => { const b = binders && tradeBinder(binders, rules); return b ? { id: b.id, name: b.binder } : { name: "Trade" }; }, [binders, rules]);
+  // Staples the staples binder doesn't have yet, once there is such a binder
+  const box = useMemo(() => { const b = binders && stapleBinder(binders, rules.staples); return b && b.id !== from?.id ? b : undefined; }, [binders, rules, from]);
+  const { all } = useStaples(!!box), [plain, setPlain] = useState<ReadonlySet<string>>(new Set());
+  const staples = useMemo((): Record<string, number> => (!box || !all || !binders ? {} : Object.fromEntries(stapleStates(chosenStaples(all, rules.staples ?? START_STAPLES), binders, rules, box)
+    .flatMap(x => (x.pull?.from === from?.id && x.pull ? [`${x.pull.from}/${x.pull.key}`] : [])).filter(k => !plain.has(k)).map(k => [k, 1]))), [box, all, binders, rules, from, plain]);
   const piles = useMemo(() => {
     if (!binders || !from || !sets) return [];
     const at = homes(binders, sets, rules, [from.id]), name = (id: string) => binders.find(b => b.id === id && b.id !== from.id)?.binder;
@@ -64,8 +71,8 @@ export function PutAway({ api, own }: { api: CollectionApi; own: PutAwayApi | nu
       const id = [once.rows[c.key], once.sets[c.s], at(c.s, c.sn)].find(x => x && name(x));
       return id ? { id, name: name(id)! } : { name: newHomeName(c.s, c.sn, sets) };
     };
-    return pilesOf(rows, to, trade, tradeTo);
-  }, [binders, from, sets, rules, rows, once, trade, tradeTo]);
+    return pilesOf(rows, to, [{ why: "trade", to: tradeTo, q: trade }, ...(box ? [{ why: "staples" as const, to: { id: box.id, name: box.binder }, q: staples }] : [])]);
+  }, [binders, from, sets, rules, rows, once, trade, tradeTo, box, staples]);
   const maybe = useMemo(() => (binders ? maybeTrade(rows, binders, rules, c => cardPrice(prices, c)) : []), [rows, binders, rules, prices]);
   /** Copies in the binders and decks, not counting the ones being put away */
   const have = useMemo(() => {
@@ -82,7 +89,7 @@ export function PutAway({ api, own }: { api: CollectionApi; own: PutAwayApi | nu
     const n = countOf(list.flatMap(p => p.cards)), e = change(putAwayOps(list, binders), list.length === 1 ? `Put ${plural(n, "card")} in ${list[0].to.name}` : `Put ${plural(n, "card")} in ${list.length} binders`);
     setError(e);
     if (e) return;
-    track("put away", { cards: n, piles: list.length, trade: countOf(list.filter(p => p.trade).flatMap(p => p.cards)), made: list.filter(p => !p.to.id).length });
+    track("put away", { cards: n, piles: list.length, trade: countOf(list.filter(p => p.why === "trade").flatMap(p => p.cards)), staples: countOf(list.filter(p => p.why === "staples").flatMap(p => p.cards)), made: list.filter(p => !p.to.id).length });
   };
   const count = countOf(rows), compare = fileOrder(order, id => prices?.[id]?.[3]);
   const start = (m: Moving) => { setAlways(true); setError(null); setMoving(m); };
@@ -124,7 +131,7 @@ export function PutAway({ api, own }: { api: CollectionApi; own: PutAwayApi | nu
       <h1 className="text-3xl font-brand font-bold mb-5"><span className="washi">Put away</span></h1>
 
       <div className="flex flex-wrap items-end gap-3 mb-6">
-        <BinderField label="Cards from" className="flex-1 min-w-56 max-w-sm" binders={binders.filter(b => !isList(b))} value={from?.id} onPick={id => { setTrade({}); setOnce({ sets: {}, rows: {} }); router.replace(`/collection/put-away?from=${encodeURIComponent(id)}`, { scroll: false }); }} />
+        <BinderField label="Cards from" className="flex-1 min-w-56 max-w-sm" binders={binders.filter(b => !isList(b))} value={from?.id} onPick={id => { setTrade({}); setPlain(new Set()); setOnce({ sets: {}, rows: {} }); router.replace(`/collection/put-away?from=${encodeURIComponent(id)}`, { scroll: false }); }} />
         {count > 0 && <div><label className={labelCls} htmlFor="file-order">In order of</label><select id="file-order" value={order} onChange={e => { const o = e.target.value as FileOrder; setOrder(o); try { localStorage.setItem(ORDER, o); } catch { /* private mode */ } }} className={`${inputCls} min-h-11 !w-auto`}>{Object.entries(FILE_ORDERS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>}
       </div>
 
@@ -136,7 +143,7 @@ export function PutAway({ api, own }: { api: CollectionApi; own: PutAwayApi | nu
         </div>
       ) : (
         <div>
-          <p className="mb-6 text-lg font-semibold tabular-nums">{plural(count, "card")}{prices && `, ${formatPrice(worth(rows))}`}, going to {plural(piles.length, "binder")}</p>
+          <p className="mb-6 text-lg font-semibold tabular-nums">{plural(count, "card")}{worth(rows) > 0 && `, ${formatPrice(worth(rows))}`}, going to {plural(piles.length, "binder")}</p>
 
           {(maybe.length > 0 || !pricing) && (
             <section aria-labelledby="maybe" className="mb-8 max-w-3xl">
@@ -166,10 +173,11 @@ export function PutAway({ api, own }: { api: CollectionApi; own: PutAwayApi | nu
               return (
                 <li key={p.key} className="rounded-2xl border border-paper-200 dark:border-paper-800 bg-white dark:bg-paper-900 px-4 py-4">
                   <div className="flex items-center gap-3">
-                    <span className="text-sakura-700 dark:text-sakura-300">{b ? <BinderMark binder={b} sets={sets} className="w-8 h-8" /> : p.trade ? <ArrowLeftRight className="w-8 h-8" strokeWidth={1.75} aria-hidden /> : <FolderPlus className="w-8 h-8" strokeWidth={1.75} aria-hidden />}</span>
+                    <span className="text-sakura-700 dark:text-sakura-300">{p.why === "staples" ? <Crown className="w-8 h-8" strokeWidth={1.75} aria-hidden /> : b ? <BinderMark binder={b} sets={sets} className="w-8 h-8" /> : p.why === "trade" ? <ArrowLeftRight className="w-8 h-8" strokeWidth={1.75} aria-hidden /> : <FolderPlus className="w-8 h-8" strokeWidth={1.75} aria-hidden />}</span>
                     <div className="flex-1 min-w-0">
                       <h2 className="text-lg font-semibold leading-snug break-words">{p.to.name}</h2>
-                      <p className={`text-sm tabular-nums ${soft}`}>{plural(n, "card")}{prices && `, ${formatPrice(worth(p.cards))}`}{!p.to.id && ", in a new binder"}</p>
+                      <p className={`text-sm tabular-nums ${soft}`}>{plural(n, "card")}{worth(p.cards) > 0 && `, ${formatPrice(worth(p.cards))}`}{!p.to.id && ", in a new binder"}</p>
+                      {p.why === "staples" && <p className={`text-sm ${soft}`}>Staples this binder doesn&apos;t have yet, one of each</p>}
                     </div>
                   </div>
                   <ul className="mt-3 divide-y divide-paper-100 dark:divide-paper-800 border-y border-paper-100 dark:border-paper-800">
@@ -177,14 +185,14 @@ export function PutAway({ api, own }: { api: CollectionApi; own: PutAwayApi | nu
                       <li key={set} className="flex items-center gap-2.5 text-sm">
                         <SetSymbol set={set} sets={sets} className="w-4 h-4" />
                         <span className="flex-1 min-w-0 py-2">{sets[set]?.n ?? cards[0].sn} <span className={`tabular-nums ${soft}`}>{countOf(cards)}</span></span>
-                        {!cards.every(c => trade[c.key]) && <button type="button" onClick={() => start({ set, name: sets[set]?.n ?? cards[0].sn })} aria-label={`Put ${sets[set]?.n ?? cards[0].sn} in another binder`} className={`${quietBtn} -mr-3 min-h-11`}>Change</button>}
+                        {p.why === "set" && <button type="button" onClick={() => start({ set, name: sets[set]?.n ?? cards[0].sn })} aria-label={`Put ${sets[set]?.n ?? cards[0].sn} in another binder`} className={`${quietBtn} -mr-3 min-h-11`}>Change</button>}
                       </li>
                     ))}
                   </ul>
                   {shown && bySet.map(([set, cards]) => (
                     <ul key={set} aria-label={sets[set]?.n ?? cards[0].sn} className="divide-y divide-paper-100 dark:divide-paper-800 border-b border-paper-100 dark:border-paper-800">
-                      {[...cards].sort(compare).map(c => line(c, c.q, p.trade && trade[c.key]
-                        ? <button type="button" onClick={() => setTrade(t => ({ ...t, [c.key]: 0 }))} aria-label={`Don't trade ${c.n}`} className={`${quietBtn} min-h-11 -mr-3`}>Keep</button>
+                      {[...cards].sort(compare).map(c => line(c, c.q, p.why !== "set"
+                        ? <button type="button" onClick={() => (p.why === "trade" ? setTrade(t => ({ ...t, [c.key]: 0 })) : setPlain(s => new Set(s).add(c.key)))} aria-label={`Put ${c.n} with its set`} className={`${quietBtn} min-h-11 -mr-3`}>To its set</button>
                         : <button type="button" onClick={() => start({ row: c })} aria-label={`Put ${c.n} in another binder`} className={`${quietBtn} min-h-11 min-w-11 justify-center -mr-3`}><FolderInput className="w-4 h-4" aria-hidden /></button>))}
                     </ul>
                   ))}
@@ -204,7 +212,7 @@ export function PutAway({ api, own }: { api: CollectionApi; own: PutAwayApi | nu
       {moving && (
         <Dialog title={"row" in moving ? moving.row.n : moving.name} onClose={() => setMoving(null)}
           footer={"row" in moving ? undefined : <label className="flex items-center gap-3 py-1 cursor-pointer"><input type="checkbox" className="w-5 h-5 shrink-0" checked={always} onChange={e => setAlways(e.target.checked)} /> Put this set there from now on</label>}>
-          <BinderPicker binders={binders.filter(b => b.id !== from!.id && !isList(b))} value={piles.find(p => p.cards.some(c => ("row" in moving ? c.key === moving.row.key && !trade[c.key] : c.s === moving.set && !trade[c.key])))?.to.id ?? ""} onPick={send} onNew={name => make(name, send)} />
+          <BinderPicker binders={binders.filter(b => b.id !== from!.id && !isList(b))} value={piles.find(p => p.why === "set" && p.cards.some(c => ("row" in moving ? c.key === moving.row.key : c.s === moving.set)))?.to.id ?? ""} onPick={send} onNew={name => make(name, send)} />
         </Dialog>
       )}
     </>
