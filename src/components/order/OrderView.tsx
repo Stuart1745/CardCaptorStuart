@@ -34,7 +34,7 @@ export function OrderView({ api, cards, wantsApi }: { api: BuyingApi; cards: Col
   const params = useSearchParams(), asked = params.get("deck") ? `deck:${params.get("deck")}` : params.get("list") ? `list:${params.get("list")}` : params.has("wants") ? "wants" : undefined;
   const store = useCollection(cards), { binders, change } = store;
   const [draft, setDraft] = useState<Draft>(() => readDraft(asked)), [rules, setRules] = useState<BuyRules>(START_BUYING);
-  const [wants, setWants] = useState<Want[] | null>(null), [decks, setDecks] = useState<Deck[] | null>(null), [orders, setOrders] = useState<Order[]>([]), [shop, setShop] = useState<Shop | null>(null);
+  const [wants, setWants] = useState<Want[] | null>(null), [decks, setDecks] = useState<(Deck & { building?: boolean })[] | null>(null), [orders, setOrders] = useState<Order[]>([]), [shop, setShop] = useState<Shop | null>(null);
   const [error, setError] = useState<string | null>(null), [said, setSaid] = useState<string | null>(null), [open, setOpen] = useState<Open | null>(null);
   /** What the local store's search found, by card name, and when */
   const [shelf, setShelf] = useState<{ found: Record<string, Listing[]>; at: number; /** Its cart was opened with these */ used?: boolean } | null>(null), [looking, setLooking] = useState<{ done: number; of: number } | null>(null);
@@ -220,7 +220,7 @@ export function OrderView({ api, cards, wantsApi }: { api: BuyingApi; cards: Col
           <select id="or-from" value={draft.from} onChange={e => setFrom(e.target.value)} className={`${inputCls} min-h-11`}>
             <option value="wants">My want list{wants ? ` (${wants.length})` : ""}</option>
             <option value="paste">A list I paste in</option>
-            {(decks ?? []).length > 0 && <optgroup label="What a deck is missing">{decks!.map(d => <option key={d.id} value={`deck:${d.id}`}>{d.name}</option>)}</optgroup>}
+            {(decks ?? []).length > 0 && <optgroup label="What a deck is missing">{decks!.map(d => <option key={d.id} value={`deck:${d.id}`}>{d.name}{d.building ? " (being built)" : d.apart ? " (taken apart)" : ""}</option>)}</optgroup>}
             {lists.length > 0 && <optgroup label="A list in my collection">{lists.map(l => <option key={l.id} value={`list:${l.id}`}>{l.binder}</option>)}</optgroup>}
           </select>
         </div>

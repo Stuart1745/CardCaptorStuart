@@ -831,6 +831,67 @@ try {
     ok("the real card file is whole", real.cards.length > 30000 && real.cards.every(l => l.split("|").length === 7) && real.commanders.length > 3000 && matchPrecons(pc, new Map()).every(p => p.total === 100 || p.total === 101) && pc.decks.length > 150);
   }
 
+  // --- The deck builder, and taking a deck apart ---
+  {
+    const br = await import("../src/lib/brew"), { apartPiles } = await import("../src/lib/deckApart"), { putAwayOps, START_RULES } = await import("../src/lib/putAway"), { applyOps } = await import("../src/lib/collection"), { readFacts, suggestionsFor, landColors } = await import("../src/lib/deckIdeas"), { parseDecklist } = await import("../src/lib/decks");
+    type BC = import("../src/lib/brew").BrewCard;
+    const bc = (name: string, more: Partial<BC> = {}): BC => ({ qty: 1, name, board: "main", type: "Creature", cmc: 2, o: `o-${name}`, ci: "G", printing: uuid(7), set: "fdn", cn: "7", ...more });
+    const names = (l: BC[]) => l.map(c => `${c.board[0]}${c.qty} ${c.name}`).join();
+    const boss = bc("Boss", { board: "commander", ci: "GW" }), elf = bc("Elf"), forest = bc("Forest", { type: "Basic Land — Forest", qty: 3 }), deck = [boss, elf, forest];
+    const put = br.addCards(deck, [elf, forest, bc("Boss"), bc("New", { qty: 4 }), bc("Relentless Rats", { qty: 9 })], "Commander");
+    ok("builder: one of each in a commander deck, any number of lands and rats", names(put.cards) === "c1 Boss,m1 Elf,m6 Forest,m1 New,m9 Relentless Rats" && put.had.map(c => c.name).join() === "Elf,Boss", names(put.cards));
+    ok("builder: other formats count up", names(br.addCards(deck, [elf], "Modern").cards) === "c1 Boss,m2 Elf,m3 Forest");
+    const maybe = br.addCards(deck, [bc("Maybe", { board: "sideboard", tags: ["Ramp"] })], "Commander").cards, taken = br.addCards(maybe, [bc("Maybe")], "Commander").cards;
+    ok("builder: a card comes out of the maybeboard when it goes in", names(maybe).endsWith("s1 Maybe") && names(taken).endsWith("m1 Maybe") && taken.length === 4 && taken[3].tags?.[0] === "Ramp");
+    ok("builder: taking out, and moving between boards", names(br.setCard(deck, elf, { qty: 0 })) === "c1 Boss,m3 Forest" && names(br.setCard(maybe, { name: "Maybe", board: "sideboard" }, { board: "main" })).endsWith("m1 Maybe") && br.setCard(deck, bc("Nobody"), { qty: 2 }) === deck);
+    const two = br.lead(deck, elf, false), pair = br.lead(deck, elf, true);
+    ok("builder: a new commander takes over, or they lead together", names(two) === "c1 Elf,m1 Boss,m3 Forest" && br.identityOf(two) === "G" && names(pair) === "c1 Elf,c1 Boss,m3 Forest" && br.identityOf(pair) === "WG" && br.identityOf([elf]) === null);
+
+    // What is there to use: a card in another deck that is together isn't
+    const own = (n: string, q = 1, more: Partial<CollectionCard> = {}) => card(100 + n.length, q, { n, ...more }), bin = (binder: string, kind: string, cards: CollectionCard[]): CollectionBinder => ({ id: binder.toLowerCase(), binder, kind, rev: 1, cards });
+    const all = [bin("Box", "binder", [own("Elf"), own("Fake", 1, { proxy: true })]), bin("Dragons", "deck", [own("Boss"), own("Elf")]), bin("My brew", "deck", [own("New")]), bin("Wish", "list", [own("Dream")])];
+    const want = [boss, elf, bc("New"), bc("Dream"), bc("Fake"), forest, bc("Perhaps", { board: "sideboard" })], h = br.haves(want, all, "my brew"), miss = br.missingOf(h), shelf = br.shelfOf(all, "My brew");
+    ok("builder: a card in another deck isn't free", miss.busy.map(x => `${x.card.name}<${x.decks[0].binder}`).join() === "Boss<Dragons" && h.get(br.haveKey(boss))!.have === 0 && br.stockOf(shelf, "Boss")!.free === 0 && br.stockOf(shelf, "Boss")!.decks[0] === "Dragons");
+    ok("builder: free copies, this deck's own cards and basic lands count", ["Elf", "New", "Forest"].every(n => h.get(br.haveKey(bc(n)))!.missing === 0) && br.stockOf(shelf, "Elf")!.free === 1 && br.stockOf(shelf, "New")!.free === 1);
+    ok("builder: lists, proxies and the maybeboard aren't missing cards to own", miss.none.map(x => x.card.name).sort().join() === "Dream,Fake" && !br.stockOf(shelf, "Dream"));
+
+    // Finding cards
+    const from = br.startFind({ cards: deck, format: "Commander" }), q = (more: Partial<typeof from>) => br.findQuery({ ...from, ...more });
+    ok("builder: a search starts in the commander's colors", q({}).startsWith("id<=wg legal:commander game:paper") && br.filtersOn(from, from) === 0 && !br.findQuery(br.startFind({ cards: [], format: "Casual" })).includes("legal:") && q({ ci: "" }).includes("id<=c") && !q({ ci: null }).includes("id<="), q({}));
+    const full = q({ q: "a or b", text: 'draw a card, "tap"', types: ["Creature", "Artifact"], legendary: true, sub: "Elf, Wizard", colors: "GW", how: "all", mv: ["2", "4"], usd: ["", "5"], power: ["x", ""], rarity: ["rare"], set: "fdn dsk", keywords: ["Flying", "Haste"], does: ["ramp", "draw"], changers: "not" });
+    ok("builder: every filter is asked for", ['(a or b)', 'o:"draw a card" o:"tap"', "(t:creature or t:artifact) t:legendary t:elf t:wizard", "c>=gw", "mv>=2 mv<=4 usd<=5 r:rare (set:fdn or set:dsk)", 'kw:"flying" kw:"haste" (otag:ramp or otag:draw) -is:gamechanger'].every(x => full.includes(x)) && !full.includes("pow"), full);
+    ok("builder: filters are counted", br.filtersOn({ ...from, types: ["Land"], usd: ["", "5"], sort: "usd", q: "x" }, from) === 2 && br.findPath({ ...from, sort: "usd" }, 2).includes("order=usd&dir=desc&page=2") && br.findPath(from, 1).includes("order=edhrec&dir=asc"));
+
+    // Packages and lists
+    const pack = { cards: [bc("Elf"), bc("Rock", { ci: "" }), bc("Bolt", { ci: "R" })] }, did = br.packageFor(pack, { cards: deck, format: "Commander" });
+    ok("builder: a package goes in without other colors and what is there", did.add.map(c => c.name).join() === "Rock" && did.had[0].name === "Elf" && did.off[0].name === "Bolt");
+    const known = new Map(["Sol Ring", "Elf // Tree"].flatMap(n => [[n.toLowerCase(), n], [n.split(" // ")[0].toLowerCase(), n]] as const));
+    ok("builder: card names come out of any text", JSON.stringify(br.namesIn("Creatures (12)\nSol Ring\n+52% synergy\n3 Elf\n1 sol ring (cmr) 5\nSomething else", n => known.get(n.toLowerCase()))) === '[{"name":"Sol Ring","qty":1},{"name":"Elf // Tree","qty":3}]');
+    const kept = br.unpackCards(br.packCards([{ ...boss, tags: ["Ramp"], foil: true }]))[0];
+    ok("builder: kept small and read back whole", kept.image!.includes(uuid(7)) && kept.foil === true && kept.scryfallUri!.endsWith("/fdn/7") && !br.packCards([kept]).includes("scryfall.com") && br.unpackCards("{oops").length === 0);
+    const text = br.brewText([...deck, bc("Perhaps", { board: "sideboard" })]), read = parseDecklist(text);
+    ok("builder: its text reads back", read.map(l => `${l.board[0]}${l.qty} ${l.name}`).join() === "c1 Boss,m1 Elf,m3 Forest,s1 Perhaps" && read[0].set === "fdn", text);
+    const hub = br.hubDeck({ id: "x", name: " Mine ", format: "Commander", cards: [...deck, bc("Perhaps", { board: "sideboard" })], made: "", at: "" }, { cards: [{ name: "Elf", key: true }] } as never);
+    ok("builder: on the hub it is a plain deck, with its key cards", hub.name === "Mine" && hub.commander === "Boss" && hub.colors.join("") === "WG" && hub.cards.length === 3 && !!hub.cards[1].key && !("o" in hub.cards[0]) && !hub.decklistText!.includes("Perhaps"));
+    ok("builder: jobs, curve and lands are counted", (t => t.size === 5 && t.lands === 3 && t.curve[2] === 1 && t.jobs[0].n === 0 && t.average === 2)(br.tally(deck)));
+
+    // Suggestions
+    const line = (n: string, colors: string, does = "", types = "", kind = "C", played = 10) => `${n}|${colors}|${kind}|2|${played}|${does}|${types}`;
+    const facts = readFacts({ kinds: { t: "Tokens" }, types: ["Elf"], cards: [line("Elf Boss", "BG", "", "0"), line("Elf A", "G", "", "0"), line("Maker", "B", "t"), line("Rampy", "", "R"), line("Red", "R", "t"), line("In it", "G", "t"), line("Dual", "BG", "P", "", "L"), line("Fetch", "", "P", "", "L"), line("Forest", "G", "", "", "B")], commanders: ["Elf Boss|t|0"] });
+    const ideas = suggestionsFor(["Elf Boss"], facts, new Set(["in it"]), landColors([{ kind: "land", cards: [{ n: "Fetch", colors: "UR" }] }])), of = (g: string) => ideas.filter(x => x.group === g).map(x => x.name).sort().join();
+    ok("builder: suggestions fit the commander, by job", of("Fits the commander") === "Elf A,Maker" && of("Lands") === "Dual" && ideas.find(x => x.name === "Elf A")!.why.join() === "Elves" && ideas.some(x => x.name === "Rampy" && x.group !== "Lands") && !ideas.some(x => /^(Red|In it|Forest|Elf Boss|Fetch)$/.test(x.name)), JSON.stringify(ideas.map(x => [x.name, x.group])));
+    ok("builder: no commander, no suggestions made up", suggestionsFor(["Nobody"], facts, new Set(), landColors([])).length === 0);
+
+    // Taking a deck apart
+    const sets = { hob: { n: "The Hobbit" }, fdn: { n: "Foundations" }, zzz: { n: "Nowhere" } }, d = bin("Dragons", "deck", [card(1, 2, { s: "hob", sn: "The Hobbit", p: 3 }), card(2, 1), card(3, 1, { s: "zzz", sn: "Nowhere" })]);
+    const shelves = [bin("Hobbit", "binder", [card(9, 5, { s: "hob", sn: "The Hobbit" }), card(1, 1, { s: "hob", sn: "The Hobbit" })]), bin("Foundations", "binder", [card(8, 4)]), d];
+    const apart = (to: Parameters<typeof apartPiles>[2]) => { const piles = apartPiles(d, shelves, to), ops = putAwayOps(piles, shelves), last = ops.findLast(o => o.op === "move") as { to: string }; return applyOps(shelves, [...ops, { op: "delete", id: "dragons", moveTo: last.to }]); };
+    const has = (m: Map<string, CollectionBinder>) => [...m.values()].map(b => `${b.binder}:${countOf(b.cards)}`).sort().join(), bySet = apart({ sets, rules: START_RULES });
+    ok("taking apart: each card to its set's binder, the rest to Unsorted", has(bySet) === "Foundations:5,Hobbit:8,Unsorted:1", has(bySet));
+    ok("taking apart: nothing lost, and what was paid stays", bySet.get("hobbit")!.cards.some(c => c.p === 3 && c.q === 2) && has(apart("pile")) === "Foundations:4,Hobbit:6,Unsorted:4" && has(apart({ id: "foundations" })) === "Foundations:8,Hobbit:6");
+    ok("taking apart: then its cards are free", br.stockOf(br.shelfOf([...bySet.values()], "x"), "Card 2")!.free === 1 && br.stockOf(br.shelfOf(shelves, "x"), "Card 2")!.free === 0);
+  }
+
   // --- A deck's cards ---
   const { findCopies } = await import("../src/lib/deckCopies");
   const b = (id: string, kind: string, cards: CollectionCard[]): CollectionBinder => ({ id, binder: id, kind, cards, rev: 0 });

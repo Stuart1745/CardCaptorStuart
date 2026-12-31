@@ -31,7 +31,7 @@ export async function siteApi<T>(path: string, body?: unknown): Promise<T> {
 }
 
 // Leaves out each deck's cards and text: they are most of its size
-const SUMMARY = ["name", "format", "commander", "colors", "bracket", "bracketEstimate", "pods", "precon", "description", "link", "updatedAt"];
+const SUMMARY = ["name", "format", "commander", "colors", "bracket", "bracketEstimate", "pods", "precon", "description", "link", "updatedAt", "apart"];
 export const deckSummaries = async () => (await listDocs<Omit<Deck, "id">>("decks", SUMMARY)).map(d => ({ ...d.data, id: d.id, cards: d.data.cards ?? [] }) as Deck);
 
 /** A deck by ID, or by its exact name. */

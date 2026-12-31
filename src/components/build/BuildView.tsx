@@ -9,14 +9,14 @@ import { ManaIcon } from "@/components/ManaIcon";
 import { newBinderId, type CollectionBinder, type CollectionCard } from "@/lib/collection";
 import { formatPrice } from "@/lib/cardPrices";
 import { findCopies, isBasic } from "@/lib/deckCopies";
-import { DRAFT_GROUPS, allLeaders, buysFor, candidatesFor, commanderIdeas, draftFor, draftText, ideasFor, landColors, matchPrecons, poolOf, readFacts, withBuys, type CardsFile, type Facts, type Idea, type LandColors, type Mine, type PreconFile, type PreconMatch, type Short } from "@/lib/deckIdeas";
+import { DRAFT_GROUPS, allLeaders, buysFor, candidatesFor, commanderIdeas, draftFor, draftText, ideasFor, matchPrecons, poolOf, withBuys, type Facts, type Idea, type LandColors, type Mine, type PreconFile, type PreconMatch, type Short } from "@/lib/deckIdeas";
 import type { Deck } from "@/lib/decks";
-import { readCycles, type CycleFile } from "@/lib/staples";
 import { StoreNotice } from "../collection/StoreNotice";
 import { Dialog, Problem, cardImage, plural, todayDate } from "../collection/ui";
 import { useCollection, type CollectionApi, type CollectionStore } from "../collection/useCollection";
 import { inputCls, neutralBtn, primaryBtn, quietBtn } from "../formStyles";
 import { cheapest, type Offer } from "./cheapest";
+import { NO_LANDS, useFacts, useFile, useLands } from "./useFile";
 
 const soft = "text-paper-600 dark:text-paper-300";
 const TABS = [["commanders", "Commanders"], ["precons", "Precons"], ["decks", "My decks"]] as const;
@@ -31,27 +31,16 @@ const Picture = ({ id }: { id?: string }) => (
 );
 const Bar = ({ have, total }: { have: number; total: number }) => <span className="block h-1.5 mt-2 rounded-full bg-paper-200 dark:bg-paper-800 overflow-hidden"><span className="block h-full bg-sakura-400" style={{ width: `${(have / total) * 100}%` }} /></span>;
 
-function useFile<T, R>(url: string, wanted: boolean, read: (file: T) => R): { data: R | null; failed: boolean; again: () => void } {
-  const [data, setData] = useState<R | null>(null), [failed, setFailed] = useState(false), [tries, setTries] = useState(0);
-  const asking = wanted && !data;
-  useEffect(() => {
-    if (!asking) return;
-    let gone = false;
-    fetch(url).then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json() as Promise<T>; }).then(f => { if (!gone) { setData(read(f)); setFailed(false); } }).catch(() => { if (!gone) setFailed(true); });
-    return () => { gone = true; };
-  }, [asking, url, tries, read]);
-  return { data, failed, again: () => { setFailed(false); setTries(n => n + 1); } };
-}
-const asIs = <T,>(x: T) => x, readLands = (f: CycleFile) => landColors(readCycles(f)), NO_LANDS: LandColors = new Map();
+const asIs = <T,>(x: T) => x;
 
 /** What the owner's cards could make: decks around commanders they have, precons they are close to, and their own decks. */
 export function BuildView({ api, loadDecks }: { api: CollectionApi; loadDecks: () => Promise<Deck[]> }) {
   const store = useCollection(api), { binders } = store;
   const [tab, setTab] = useState<Tab>("commanders"), [otherDecks, setOtherDecks] = useState(false), [text, setText] = useState("");
   const pool = useMemo(() => (binders ? poolOf(binders, otherDecks) : null), [binders, otherDecks]);
-  const cards = useFile<CardsFile, Facts>("/build/cards.json", tab === "commanders", readFacts), precons = useFile<PreconFile, PreconFile>("/build/precons.json", tab === "precons", asIs);
+  const cards = useFacts(tab === "commanders"), precons = useFile<PreconFile, PreconFile>("/build/precons.json", tab === "precons", asIs);
   // A draft without it only knows less about lands
-  const lands = useFile<CycleFile, LandColors>("/build/cycles.json", tab === "commanders", readLands);
+  const lands = useLands(tab === "commanders");
   const file = tab === "commanders" ? cards : tab === "precons" ? precons : null;
 
   return (
@@ -265,7 +254,7 @@ function MyDecks({ load, binders, otherDecks }: { load: () => Promise<Deck[]>; b
               <Picture id={d.cards.find(c => c.board === "commander")?.printing} />
               <span className="min-w-0 flex-1">
                 <span className="block font-semibold leading-snug">{d.name}</span>
-                <span className={`block text-sm ${soft}`}>{d.commander ?? d.format}</span>
+                <span className={`block text-sm ${soft}`}>{d.commander ?? d.format}{d.apart && ", taken apart"}</span>
                 <span className="block mt-1 text-sm tabular-nums">{have === total ? `You have all ${total}` : `You have ${have} of ${total}`}</span>
                 <Bar have={have} total={total} />
               </span>

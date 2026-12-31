@@ -48,6 +48,8 @@ export interface Deck {
   pods?: string[];
   /** Official preconstructed product name, e.g. "Revival Trance (FINAL FANTASY VI)"; set = it's a precon */
   precon?: string;
+  /** Day it was taken apart. The list stays; its cards are free for other decks. */
+  apart?: string;
   /** A short description of the deck (plain text) */
   description?: string;
   /** How to play it: paragraphs split by blank lines; lines starting "- " are bullets */

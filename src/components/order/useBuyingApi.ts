@@ -5,6 +5,7 @@ import type { User } from "firebase/auth";
 import { collection, doc, getDoc, getDocs, setDoc } from "firebase/firestore";
 import { useAuth } from "@/components/AuthProvider";
 import { isAdminUser } from "@/lib/admin";
+import { unpackCards } from "@/lib/brew";
 import type { Deck } from "@/lib/decks";
 import { db } from "@/lib/firebase";
 import { readRules, type BuyRules, type KingdomShelf, type Order } from "@/lib/shopping";
@@ -14,7 +15,8 @@ import type { Listing } from "@/lib/storeStock";
 export interface BuyingApi {
   orders: { load(): Promise<Order[]>; save(o: Order): Promise<void> };
   rules: { load(): Promise<BuyRules>; save(r: BuyRules): Promise<void> };
-  decks(): Promise<Deck[]>;
+  /** The decks on the hub, and the ones being built */
+  decks(): Promise<(Deck & { building?: boolean })[]>;
   /** What Card Kingdom has of these printings, and when it said so */
   kingdom(ids: string[]): Promise<{ made: string; shelf: KingdomShelf }>;
   /** What the local store has of these cards. `tell` hears how many are done. */
@@ -37,7 +39,11 @@ function buyingApi(user: User): BuyingApi {
       save: ({ id, ...o }) => setDoc(mine("orders", id), plain(o)),
     },
     rules: { load: async () => readRules((await getDoc(mine("settings", "buying"))).data()), save: r => setDoc(mine("settings", "buying"), plain(r)) },
-    decks: async () => (await getDocs(collection(db!, "decks"))).docs.map(d => ({ ...d.data(), id: d.id }) as Deck).sort((a, b) => a.name.localeCompare(b.name)),
+    decks: async () => {
+      const [hub, brews] = await Promise.all([getDocs(collection(db!, "decks")), getDocs(collection(db!, "users", user.uid, "brews"))]);
+      return [...hub.docs.map(d => ({ ...d.data(), id: d.id }) as Deck), ...brews.docs.map(d => { const b = d.data() as { name: string; format: string; cards: string }; return { id: d.id, name: b.name, format: b.format, cards: unpackCards(b.cards), thumbnail: "", colors: [], building: true }; })]
+        .sort((a, b) => a.name.localeCompare(b.name));
+    },
     kingdom: ids => call("/api/card-kingdom/stock", { ids }),
     shelf: async (names, tell) => {
       const found: Record<string, Listing[]> = {};

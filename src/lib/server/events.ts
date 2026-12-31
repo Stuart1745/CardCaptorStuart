@@ -226,8 +226,8 @@ const MENU_ID = /^[\w-]{1,80}$/;
 /** What's on the event's menu under this ID, or a refusal. */
 async function onMenu(menu: Menu | undefined, of: Menu["of"] | null, id: unknown): Promise<DeckPick> {
   if (!menu || (of && menu.of !== of)) throw new EventError("There's nothing to pick for this event.", 409);
-  const doc = typeof id === "string" && MENU_ID.test(id) ? await getDoc<{ name: string; pods?: string[] }>(`${menu.of === "decks" ? "decks" : "playBoxes"}/${id}`) : null;
-  if (!doc || (menu.of === "decks" && menu.pod && !doc.data.pods?.includes(menu.pod))) throw new EventError(`That ${menu.of === "decks" ? "deck" : "box"} isn't on the list for this event.`, 404);
+  const doc = typeof id === "string" && MENU_ID.test(id) ? await getDoc<{ name: string; pods?: string[]; apart?: string }>(`${menu.of === "decks" ? "decks" : "playBoxes"}/${id}`) : null;
+  if (!doc || (menu.of === "decks" && (doc.data.apart || (menu.pod && !doc.data.pods?.includes(menu.pod))))) throw new EventError(`That ${menu.of === "decks" ? "deck" : "box"} isn't on the list for this event.`, 404);
   return { id: doc.id, name: oneLine(doc.data.name) };
 }
 
@@ -237,7 +237,7 @@ export async function menuItems(id: string): Promise<MenuItem[]> {
   if (!doc) throw new EventError("This event isn't here anymore.", 404);
   if (!menu) return [];
   if (menu.of === "decks") {
-    return (await listDocs<Omit<Deck, "id">>("decks")).map(d => ({ ...d.data, id: d.id }) as Deck).filter(d => !menu.pod || d.pods?.includes(menu.pod)).map(d => ({
+    return (await listDocs<Omit<Deck, "id">>("decks")).map(d => ({ ...d.data, id: d.id }) as Deck).filter(d => !d.apart && (!menu.pod || d.pods?.includes(menu.pod))).map(d => ({
       id: d.id, name: d.name, image: d.thumbnail || undefined, about: [deckBracket(d)?.label, d.precon && "Precon"].filter(Boolean).join(", ") || d.format, colors: d.colors ?? [],
     }));
   }

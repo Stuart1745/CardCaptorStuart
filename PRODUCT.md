@@ -33,7 +33,8 @@ It is built from what is actually on Stuart's shelf. Other draft guides and deck
 
 Live today:
 - **Play boxes** (`/play-box`): sealed products, packs left, and a set page per box with pack contents, set mechanics, the ten draft archetypes with tiers, key cards per archetype, and mana fixing.
-- **Deck hub** (`/decks`): decks imported from Archidekt links or pasted lists, Commander bracket (set by hand or estimated from Game Changers), pods for decks that play well together, and QR codes for deck links.
+- **Deck hub** (`/decks`): decks imported from Archidekt links or pasted lists, Commander bracket (set by hand or estimated from Game Changers), pods for decks that play well together, and QR codes for deck links. A deck can be taken apart: it stays, marked, and its cards are free again.
+- **Deck builder** (`/decks/brew`, admin only): build a deck from a commander, owned cards, a list or an existing deck; search with every filter, get suggestions, keep packages, and see what is missing and what it costs.
 - **Events** (`/events`): play nights friends sign up for by link, with a deck each to pick or a vote on the box to open.
 - **Collection** (`/collection`, admin only): CSV import.
 

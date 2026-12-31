@@ -37,7 +37,7 @@ export function LifeCounter() {
   useEffect(() => { setState(read<Saved>(KEEP)); setBefore(read<Setup>(LAST)); setReady(true); }, []);
   /* eslint-enable react-hooks/set-state-in-effect */
   useEffect(() => { if (ready) write(KEEP, state && { ...state, past: state.past.slice(-20) }); }, [state, ready]);
-  useEffect(() => { if (db) void getDocs(collection(db, "decks")).then(s => setDecks(s.docs.map(d => ({ id: d.id, ...d.data() }) as Deck).sort((a, b) => a.name.localeCompare(b.name))), () => { /* names can be typed */ }); }, []);
+  useEffect(() => { if (db) void getDocs(collection(db, "decks")).then(s => setDecks(s.docs.map(d => ({ id: d.id, ...d.data() }) as Deck).filter(d => !d.apart).sort((a, b) => a.name.localeCompare(b.name))), () => { /* names can be typed */ }); }, []);
 
   const playing = !!state;
   useEffect(() => { if (playing) void keepPages(); }, [playing]);

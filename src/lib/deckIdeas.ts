@@ -193,6 +193,30 @@ export function candidatesFor(name: string, facts: Facts, pool: Map<string, Mine
   ];
 }
 
+/** A card worth a look for a deck, owned or not */
+export interface Suggestion { name: string; group: string; score: number; /** What about the commander it goes with */ why: string[]; played: number }
+/** Cards for a deck with these commanders, by what they are there for, without what is in it. Each group has the best first. */
+export function suggestionsFor(commanders: string[], facts: Facts, inDeck: ReadonlySet<string>, lands: LandColors, most = 60): Suggestion[] {
+  const ls = commanders.flatMap(n => facts.leaders.find(x => front(x.name) === front(n)) ?? []), us = commanders.flatMap(n => facts.card(n) ?? []);
+  if (!us.length) return [];
+  const colors = [...new Set(us.flatMap(f => [...f.colors]))].join(""), me: Fact = { ...us[0], colors };
+  const all: { f: Fact; s: number; why: string[] }[] = [];
+  for (const n of facts.names) {
+    const f = facts.card(n);
+    if (!f || f.kind === "B" || f.played < 0.15 || inDeck.has(front(f.name)) || us.includes(f) || !usable(f, me, lands)) continue;
+    const why = new Set<string>();
+    for (const l of ls) { const m = meets(l, f); for (const k of m.kinds) why.add(facts.kinds[k]); for (const t of m.types) why.add(plural(facts.types[Number(t)])); }
+    all.push({ f, s: ls.length ? Math.max(...ls.map(l => suits(l, f))) : f.played - heavy(f), why: [...why] });
+  }
+  const out: Suggestion[] = [], spells = all.filter(x => x.f.kind !== "L");
+  const best = (from: typeof all, group: string, by: (x: (typeof all)[number]) => number) => { for (const { x, v } of from.map(x => ({ x, v: by(x) })).sort((a, b) => b.v - a.v || a.x.f.name.localeCompare(b.x.f.name)).slice(0, most)) out.push({ name: x.f.name, group, score: v, why: x.why, played: x.f.played }); };
+  best(spells.filter(x => x.why.length), "Fits the commander", x => x.s);
+  for (const [letter, group] of JOBS) best(spells.filter(x => x.f.does.includes(letter)), group, job);
+  best(spells, "Good in these colors", x => x.f.played);
+  best(all.filter(x => x.f.kind === "L"), "Lands", x => x.f.played);
+  return out;
+}
+
 export interface Swap { card: Candidate; price: number; /** What it takes the place of; nothing when the draft was short */ out?: string }
 /**
  * What to buy with a budget, and what each card takes the place of. Each step takes the card that adds the

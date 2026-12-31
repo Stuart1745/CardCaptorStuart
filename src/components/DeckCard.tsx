@@ -24,7 +24,7 @@ export function DeckCard({ deck, onPodSelect, value }: { deck: Deck; onPodSelect
           <img
             src={deck.thumbnail}
             alt={deck.name}
-            className="absolute inset-0 w-full h-full object-cover opacity-80 group-hover:scale-105 transition-transform duration-500"
+            className={`absolute inset-0 w-full h-full object-cover opacity-80 ${deck.apart ? "grayscale" : ""} group-hover:scale-105 transition-transform duration-500`}
             style={{ objectPosition: 'center 25%' }}
           />
           <div className="absolute inset-0 bg-gradient-to-t from-paper-900/90 via-paper-900/20 to-transparent"></div>
@@ -52,6 +52,7 @@ export function DeckCard({ deck, onPodSelect, value }: { deck: Deck; onPodSelect
               <span className="sticker text-xs font-semibold uppercase tracking-wider text-emerald-950 bg-mint px-2 py-1 rounded-md">
                 {deck.format}{size > 0 ? ` · ${size}` : ""}
               </span>
+              {deck.apart && <span title={`Taken apart ${deck.apart}`} className="sticker text-xs font-semibold text-paper-900 bg-paper-300 px-2 py-1 rounded-md">Taken apart</span>}
               {off !== 0 && <span className="sticker text-xs font-semibold text-amber-950 bg-butter px-2 py-1 rounded-md">{Math.abs(off)} {Math.abs(off) === 1 ? "card" : "cards"} {off < 0 ? "short" : "too many"}</span>}
               {deck.precon && (
                 <span title={`Preconstructed: ${deck.precon}`} className="sticker text-xs font-semibold uppercase tracking-wider text-sky-950 bg-sky-200 px-2 py-1 rounded-md">

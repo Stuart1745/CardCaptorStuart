@@ -164,6 +164,7 @@ export function DeckEditor({ deck, draft, allPods = [], onClose, onSaved }: {
         updatedAt: now,
         ...(commanderName ? { commander: commanderName } : {}),
         ...(link.trim() ? { link: link.trim() } : {}),
+        ...(deck?.apart ? { apart: deck.apart } : {}),
         ...(isCommanderFormat && bracket ? { bracket: Number(bracket) } : {}),
         ...(bracketEstimate ? { bracketEstimate } : {}),
         ...(currentPods.length ? { pods: currentPods } : {}),

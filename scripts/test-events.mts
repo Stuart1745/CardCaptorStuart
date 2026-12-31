@@ -130,6 +130,12 @@ try {
   const menuOf = async () => JSON.parse((await anyone(`${where}/menu`)).text).items as { id: string; name: string; about: string; image?: string }[];
   const listed = await menuOf();
   ok("the menu is the pod, without decklists", listed.map(x => x.id).sort().join() === [...inPod].sort().join() && listed.every(x => x.name && x.about && x.image) && !JSON.stringify(listed).includes('"cards"'), JSON.stringify(listed[0]));
+  {
+    const d = docs.get(`decks/${inPod[0]}`)!;
+    d.fields.apart = { stringValue: "2026-12-31" };
+    ok("a deck that is taken apart is not on the menu", !(await menuOf()).some(x => x.id === inPod[0]) && (await patch(a, { person: ann, deck: { id: inPod[0] } })).status === 404);
+    delete d.fields.apart;
+  }
   // Two people want the same deck at the same moment
   const grab = await Promise.all([patch(a, { person: ann, deck: { id: inPod[0] } }), patch(b, { person: bo, deck: { id: inPod[0] } })]);
   ok("one person a deck", grab.map(r => r.status).sort().join() === "200,409", grab.map(r => r.text).join("\n"));

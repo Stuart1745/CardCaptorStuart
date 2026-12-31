@@ -32,7 +32,7 @@ export function registerDeckTools(server: McpServer) {
   }, async () => {
     const decks = (await deckSummaries()).sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
     return text(`${plural(decks.length, "deck")}, most recently changed first.`, "", decks.map(d => [
-      `**${d.name}** (${d.id}) · ${d.format}${d.commander ? ` · ${d.commander}` : ""} · ${colorText(d.colors ?? [])}${d.bracket || d.bracketEstimate ? ` · ${deckBracket(d)?.label ?? ""}${d.bracket ? "" : " (estimated)"}` : ""}${d.precon ? ` · precon: ${d.precon}` : ""}${d.pods?.length ? ` · pods: ${d.pods.join(", ")}` : ""}`,
+      `**${d.name}** (${d.id}) · ${d.format}${d.commander ? ` · ${d.commander}` : ""} · ${colorText(d.colors ?? [])}${d.bracket || d.bracketEstimate ? ` · ${deckBracket(d)?.label ?? ""}${d.bracket ? "" : " (estimated)"}` : ""}${d.precon ? ` · precon: ${d.precon}` : ""}${d.apart ? ` · taken apart on ${d.apart}` : ""}${d.pods?.length ? ` · pods: ${d.pods.join(", ")}` : ""}`,
       ...(d.description ? [`  ${d.description}`] : []),
     ].join("\n")).join("\n"));
   });

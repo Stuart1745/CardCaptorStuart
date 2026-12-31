@@ -4,7 +4,7 @@ import Link from "next/link";
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { collection, doc, getDocs, writeBatch } from "firebase/firestore";
-import { Layers, HeartPulse, Lightbulb, Plus, Shield, Swords, Users } from "lucide-react";
+import { Hammer, Layers, HeartPulse, Lightbulb, Plus, Shield, Swords, Users } from "lucide-react";
 import { DeckCard } from "@/components/DeckCard";
 import { deckValues } from "@/lib/cardPrices";
 import { DeckEditor } from "@/components/DeckEditor";
@@ -14,12 +14,13 @@ import { isAdminUser } from "@/lib/admin";
 import { BRACKETS, BRACKET_SUMMARY, DEFAULT_DECKS, type Deck, deckBracket } from "@/lib/decks";
 
 /** Hub filters: everything, the automatic groups (precon or not, bracket) and the pods. */
-type Filter = "all" | "precon" | "own" | `bracket:${number}` | `pod:${string}`;
+type Filter = "all" | "precon" | "own" | "apart" | `bracket:${number}` | `pod:${string}`;
 
 function matches(deck: Deck, f: Filter): boolean {
   if (f === "all") return true;
   if (f === "precon") return !!deck.precon;
   if (f === "own") return !deck.precon;
+  if (f === "apart") return !!deck.apart;
   if (f.startsWith("bracket:")) return deckBracket(deck)?.value === Number(f.slice("bracket:".length));
   return !!deck.pods?.includes(f.slice("pod:".length));
 }
@@ -86,7 +87,8 @@ export default function DecksPage() {
           setDecks(DEFAULT_DECKS);
         } else {
           const all = snap.docs.map(d => ({ id: d.id, ...d.data() } as Deck));
-          all.sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? "") || a.name.localeCompare(b.name));
+          // What isn't together goes last
+          all.sort((a, b) => Number(!!a.apart) - Number(!!b.apart) || (b.updatedAt ?? "").localeCompare(a.updatedAt ?? "") || a.name.localeCompare(b.name));
           setDecks(all);
         }
       } catch {
@@ -113,6 +115,10 @@ export default function DecksPage() {
             </Link>
             {ownerSpot !== null && (
               <>
+              <Link href="/decks/brew" className={`${ownerSpot} flex flex-1 sm:flex-none items-center justify-center gap-2 px-4 py-2 font-medium rounded-lg transition-colors whitespace-nowrap bg-paper-100 dark:bg-paper-800 text-paper-700 dark:text-paper-200 hover:bg-paper-200 dark:hover:bg-paper-700`}>
+                <Hammer className="w-4 h-4" aria-hidden />
+                Deck builder
+              </Link>
               <Link href="/decks/build" className={`${ownerSpot} flex flex-1 sm:flex-none items-center justify-center gap-2 px-4 py-2 font-medium rounded-lg transition-colors whitespace-nowrap bg-paper-100 dark:bg-paper-800 text-paper-700 dark:text-paper-200 hover:bg-paper-200 dark:hover:bg-paper-700`}>
                 <Lightbulb className="w-4 h-4" aria-hidden />
                 What can I build?
@@ -150,6 +156,7 @@ export default function DecksPage() {
             {chip("all", "All decks")}
             {precons > 0 && chip("precon", "Precons")}
             {precons > 0 && precons < decks.length && chip("own", "Own builds")}
+            {decks.some(d => d.apart) && chip("apart", "Taken apart")}
           </div>
           {brackets.length > 0 && (
             <div className="flex flex-wrap items-center gap-2">

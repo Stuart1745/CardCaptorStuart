@@ -64,7 +64,7 @@ Database `(default)` in **us-east4**, created 2026-11-21 (before that Firestore 
 playBoxes/{boxId}             — box metadata (name, setCode, cost, marketPrice, remaining, total, customArchetypes…)
                                 Default boxes "2"–"6" are seeded on the first ADMIN visit.
 decks/{deckId}                — Deck Hub decks (name, format, commander, thumbnail, link, colors,
-                                cards[], decklistText). Original 5 decks seeded on the first admin visit.
+                                cards[], decklistText). `apart`: the day it was taken apart. Original 5 decks seeded on the first admin visit.
 events/{id}                   — play nights: details, Companion code and signups[] (closed to browsers; see Events)
 users/{uid}/receiptQueue/{id} — receipt inbox items (status: Draft/Approved/Rejected)
 users/{uid}/cards/{id}        — items approved in the receipt inbox (unused by the collection)
@@ -76,6 +76,8 @@ users/{uid}/prices/{id}       — past prices of the owner's cards, packed (see 
 users/{uid}/openings/{id}     — packs that were opened and the cards in them (see Box results)
 users/{uid}/games/{id}        — the game log (see Game log)
 users/{uid}/wants/{id}        — the want list, a card each (see Want list)
+users/{uid}/brews/{id}        — decks being built; cards as a JSON string (see Deck builder)
+users/{uid}/packages/{id}     — cards that go into decks together (see Deck builder)
 users/{uid}/devices/{id}      — browsers that get price alerts: { token, name, at }
 users/{uid}/settings/shop     — the owner's local store: { name, domain }
 users/{uid}/settings/buying   — store order, the worst condition to take (see Ordering cards)
@@ -283,6 +285,25 @@ On every deck page, for everyone who opens it, and in the MCP tool `check_deck` 
 - Cards in decks are left out unless the box is ticked; proxies and lists never count; basic lands always do.
 - Prices for missing cards: one search for 20 names at the cheapest printing (`cheapest.ts`).
 - Test: in `test:collection`.
+
+---
+
+## Deck builder
+
+`/decks/brew` and `/decks/brew/{id}`, owner only (`src/components/brew/`; everything that can be worked out without a network is in `src/lib/brew.ts`). A deck being built is private in `users/{uid}/brews` until "Save to Deck Hub", which writes only what the builder knows about (`hubDeck`) and leaves the description, primer and pods. "Work on it" on a deck page opens it here. If the hub's deck changed since, the builder says so and asks which to keep (`synced`).
+
+- **What counts as owned** (`shelfOf`, `haves`): a copy in a binder or in this deck's own place. A copy in another deck's place (`kind: "deck"`) is **not free**: it shows as "In <deck>" and stays on the list to buy. Lists and proxies never count, basic lands always do. A deck whose cards aren't kept as a deck in the collection can't be seen as using them; "My copies" on its page moves them in.
+- **Find cards** (`Finder.tsx`, `findQuery`): Scryfall searches, starting at the commander's color identity and the deck's format. "What it does" uses Scryfall's `otag:` tags; check that a tag exists before adding one, a wrong one just finds nothing. Each card is shown as its cheapest printing (`prefer:usd-low`), so its price is what it costs.
+- **Suggestions** (`suggestionsFor` in `deckIdeas.ts`): what fits the commander and each job, by our own card facts and EDHREC's popularity ranking, which Scryfall passes on; plus combos one card away. **Never read edhrec.com or json.edhrec.com from the site or a script**: its terms (August 6, 2024) bar automated requests and copying. The page links to EDHREC and takes what the owner copies there by hand (`namesIn`).
+- **Packages** go in without what is there already or is off color (`packageFor`). The staples binder and the land and rock cycles are offered as ready ones.
+- **To buy**: TCGplayer market, Card Kingdom, and the cheaper of the two for each card; onto the want list one at a time or all; or into an order (`/collection/order?deck={id}`).
+- Changes are kept in this browser at once and saved a moment later (`useBrew.ts`), with undo.
+
+### Taking a deck apart
+
+"Take apart" on a deck page (`collection/TakeApart.tsx`, `lib/deckApart.ts`) sets `apart` on the deck, then moves its cards out of its place in the collection: each to its set's binder (the same rules as Put away), to Unsorted, or to one binder. The deck stays on the hub, grayed and marked, sorted last. It is left out of event menus and the life counter. "Put it back together" takes the mark off; "My copies" gathers the cards.
+
+- Test: both in `test:collection`; event menus in `test:events`.
 
 ---
 

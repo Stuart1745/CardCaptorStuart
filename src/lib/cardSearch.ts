@@ -10,7 +10,7 @@ export interface CardFace {
 }
 /** A card as Scryfall gives it, with what the lookup shows */
 export interface Card extends Omit<WantPrint, "card_faces">, CardFace {
-  id: string; name: string; cmc?: number; layout?: string; artist?: string; scryfall_uri: string; reserved?: boolean;
+  id: string; name: string; cmc?: number; color_identity?: string[]; layout?: string; artist?: string; scryfall_uri: string; reserved?: boolean;
   card_faces?: CardFace[]; legalities?: Record<string, string>; all_parts?: { id: string; component: string; name: string }[];
 }
 

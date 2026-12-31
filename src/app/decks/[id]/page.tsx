@@ -3,9 +3,9 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { deleteDoc, doc, getDoc, updateDoc } from "firebase/firestore";
+import { deleteDoc, deleteField, doc, getDoc, updateDoc } from "firebase/firestore";
 import { QRCodeSVG } from "qrcode.react";
-import { ArrowLeft, Edit3, ExternalLink, Layers, Loader2, Share2, Shuffle, Star, Swords, Trash2, Users, X } from "lucide-react";
+import { ArrowLeft, Edit3, ExternalLink, Hammer, Layers, Loader2, Share2, Shuffle, Star, Swords, Trash2, Ungroup, Users, X } from "lucide-react";
 import { DeckEditor } from "@/components/DeckEditor";
 import { useAuth, useOwnerSpot } from "@/components/AuthProvider";
 import { db } from "@/lib/firebase";
@@ -17,12 +17,16 @@ import { BracketPanel } from "@/components/BracketPanel";
 import { DeckChecks, TokenList } from "@/components/deckcheck/DeckChecks";
 import { useDeckCheck } from "@/components/deckcheck/useDeckCheck";
 import { DeckCopies } from "@/components/collection/DeckCopies";
+import { TakeApart } from "@/components/collection/TakeApart";
+import { todayDate } from "@/components/collection/ui";
 import { collectionApi } from "@/components/collection/useCollectionApi";
 import { ContentWarnings } from "@/components/ContentWarnings";
 import { RichText, linkCls } from "@/components/RichText";
 import { useGames } from "@/components/games/useGames";
 import { byDeck, percent } from "@/lib/games";
 import { deckValues, formatPrice, valueKey, type DeckValue } from "@/lib/cardPrices";
+import { openInBuilder } from "@/components/brew/openInBuilder";
+import { brewApi } from "@/components/brew/useBrewApi";
 
 /** Scryfall's bigger scan for the hover preview ("normal" is 488px wide, "large" 672px). */
 const largeImage = (url: string) => url.replace("/normal/", "/large/");
@@ -42,7 +46,12 @@ export default function DeckDetailsPage() {
   const [loading, setLoading] = useState(true);
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
-  const [copiesOpen, setCopiesOpen] = useState(false);
+  const [copiesOpen, setCopiesOpen] = useState(false), [apartOpen, setApartOpen] = useState(false), [apartError, setApartError] = useState<string | null>(null);
+  // Saved from the deck builder, which sends the owner here to gather the cards
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read once from the URL after hydration
+    if (new URLSearchParams(window.location.search).has("copies")) setCopiesOpen(true);
+  }, []);
   /** The owner's game log; null for everyone else */
   const games = useGames();
   const myCollection = useMemo(() => (user && isAdmin ? collectionApi(user) : null), [user, isAdmin]);
@@ -119,6 +128,14 @@ export default function DeckDetailsPage() {
     }
   };
 
+  /** Admin: mark the deck as taken apart, or as whole again */
+  const markApart = async (apart: string | undefined) => {
+    if (!db || !deck) throw new Error("no database");
+    await updateDoc(doc(db, "decks", deck.id), { apart: apart ?? deleteField() });
+    setDeck(d => d && { ...d, apart });
+  };
+  const together = async () => { setApartError(null); try { await markApart(undefined); setCopiesOpen(true); } catch { setApartError("That was refused. Make sure you're signed in with the admin account."); } };
+
   /** Admin: mark or unmark a key card (saved straight to the deck). */
   const toggleKey = async (card: DeckCardEntry) => {
     if (!db || !deck) return;
@@ -138,6 +155,14 @@ export default function DeckDetailsPage() {
       setDeck({ ...deck, cards: before });
       setKeyError("Couldn't save the key card. Make sure you're signed in with the admin account.");
     }
+  };
+
+  /** Admin: open the deck in the builder, where it was left or as it is now */
+  const [opening, setOpening] = useState(false), rebuild = async () => {
+    if (!user || !deck) return;
+    setOpening(true); setKeyError(null);
+    try { router.push(`/decks/brew/${encodeURIComponent(await openInBuilder(brewApi(user), deck))}`); }
+    catch { setApartError(null); setKeyError("The builder couldn't open it. Check your connection and try again."); setOpening(false); }
   };
 
   const shareUrl = typeof window !== "undefined" ? window.location.href.split("#")[0] : "";
@@ -285,6 +310,14 @@ export default function DeckDetailsPage() {
                   className={`${ownerSpot} flex items-center gap-2 px-3 py-1.5 text-sm bg-paper-100 dark:bg-paper-800 text-paper-700 dark:text-paper-300 rounded-lg hover:bg-paper-200 dark:hover:bg-paper-700 font-medium`}>
                   <Layers className="w-4 h-4" /> My copies
                 </button>}
+                {!!deck.cards?.length && !deck.apart && <button type="button" onClick={() => setApartOpen(true)}
+                  className={`${ownerSpot} flex items-center gap-2 px-3 py-1.5 text-sm bg-paper-100 dark:bg-paper-800 text-paper-700 dark:text-paper-300 rounded-lg hover:bg-paper-200 dark:hover:bg-paper-700 font-medium`}>
+                  <Ungroup className="w-4 h-4" /> Take apart
+                </button>}
+                {!!deck.cards?.length && <button type="button" disabled={!myCollection || opening} onClick={() => void rebuild()}
+                  className={`${ownerSpot} flex items-center gap-2 px-3 py-1.5 text-sm bg-paper-100 dark:bg-paper-800 text-paper-700 dark:text-paper-300 rounded-lg hover:bg-paper-200 dark:hover:bg-paper-700 font-medium`}>
+                  {opening ? <Loader2 className="w-4 h-4 animate-spin" /> : <Hammer className="w-4 h-4" />} Work on it
+                </button>}
                 <button type="button" onClick={() => setIsEditorOpen(true)}
                   className={`${ownerSpot} flex items-center gap-2 px-3 py-1.5 text-sm bg-accent text-on-accent rounded-lg hover:bg-accent-hover font-medium shadow-sm`}>
                   <Edit3 className="w-4 h-4" /> Edit Deck
@@ -298,7 +331,14 @@ export default function DeckDetailsPage() {
           </div>
         </div>
 
-        {copiesOpen && myCollection && <DeckCopies api={myCollection} deck={deck} priceOf={priceOf} onClose={() => setCopiesOpen(false)} />}
+        {copiesOpen && myCollection && !loading && <DeckCopies api={myCollection} deck={deck} priceOf={priceOf} onClose={() => setCopiesOpen(false)} />}
+        {apartOpen && myCollection && <TakeApart api={myCollection} name={deck.name} onMark={() => markApart(todayDate())} onClose={() => setApartOpen(false)} />}
+        {deck.apart && (
+          <div className="mb-6 p-4 rounded-xl border border-paper-300 dark:border-paper-700 bg-white dark:bg-paper-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <p><strong>Taken apart</strong> on {new Date(`${deck.apart}T12:00:00`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}. This is how it was; its cards are free for other decks.{apartError && <span role="alert" className="block text-sm text-red-700 dark:text-red-300">{apartError}</span>}</p>
+            {isAdmin && <button type="button" onClick={() => void together()} className="shrink-0 px-4 py-2 rounded-lg bg-paper-100 dark:bg-paper-800 text-sm font-medium hover:bg-paper-200 dark:hover:bg-paper-700">Put it back together</button>}
+          </div>
+        )}
 
         {confirmDelete && (
           <div role="alert" className="mb-5 p-4 rounded-xl border border-red-200 dark:border-red-800/50 bg-red-50 dark:bg-red-900/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
