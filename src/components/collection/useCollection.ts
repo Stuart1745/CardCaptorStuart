@@ -22,6 +22,8 @@ export interface CollectionApi {
   offline?: Keeper;
   /** Card Kingdom's prices, by Scryfall ID */
   kingdom?(ids: string[]): Promise<KingdomRows>;
+  /** What Card Kingdom calls these printings: "name|edition" */
+  kingdomNames?(ids: string[]): Promise<Record<string, string>>;
   /** What the local store pays */
   rates?: { load(): Promise<StoreRates | null>; save(r: StoreRates): Promise<void> };
   /** Past prices: null when none are kept yet. `start` begins keeping them. */

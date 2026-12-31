@@ -11,7 +11,7 @@ import type { CollectionCard } from "@/lib/collection";
 
 // --- Card Kingdom ---
 
-/** Near mint, in dollars: what it sells for (non-foil, foil, etched), then what it pays in cash (0: not buying) */
+/** Near mint, in dollars: what it sells for (non-foil, foil, etched), what it pays in cash (0: not buying), and how many it wants */
 export type KingdomRow = (number | null)[];
 export type KingdomRows = Record<string, KingdomRow>;
 
@@ -19,6 +19,10 @@ type Copy = Pick<CollectionCard, "id" | "f" | "c" | "l" | "r" | "proxy">;
 const finishAt = (c: Copy) => (c.f === "etched" ? 2 : c.f === "foil" ? 1 : 0);
 export const kingdomPrice = (rows: KingdomRows | null, c: Copy): number | null => (c.proxy ? 0 : rows?.[c.id]?.[finishAt(c)] ?? null);
 export const kingdomPays = (rows: KingdomRows | null, c: Copy): number | null => (c.proxy ? 0 : rows?.[c.id]?.[finishAt(c) + 3] ?? null);
+/** How many it wants. Any number when a browser remembers the prices from before this was kept. */
+export const kingdomBuys = (rows: KingdomRows | null, c: Copy): number => { const r = rows?.[c.id]; return !r || c.proxy ? 0 : r.length < 9 ? Infinity : r[finishAt(c) + 6] ?? 0; };
+/** What its store credit is worth over cash (cardkingdom.com/purchasing/how_to_sell, seen 2026-12-31) */
+export const KINGDOM_CREDIT = 1.3;
 
 const CACHE = "ccs-card-kingdom-v1", HOURS = 12, /** The server takes 30,000 at a time */ MOST = 30_000;
 /**

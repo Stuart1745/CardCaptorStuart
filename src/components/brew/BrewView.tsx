@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, ArrowLeft, CircleCheck, ExternalLink, Loader2, MoreHorizontal, Undo2, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, CircleCheck, ExternalLink, ListChecks, Loader2, MoreHorizontal, Undo2, X } from "lucide-react";
 import { addCards, brewCard, brewText, hubDeck, haves, lead, missingOf, setCard, shelfOf, haveKey, stockOf, tally, type BrewCard, type Package } from "@/lib/brew";
 import { cardKey } from "@/lib/cardName";
 import { formatPrice } from "@/lib/cardPrices";
 import type { Card } from "@/lib/cardSearch";
 import { rulesFor } from "@/lib/deckCheck";
+import { deckBinder } from "@/lib/deckCopies";
 import { DECK_FORMATS, deckBracket, isCommanderDeck, newDeckId, parseDecklist, requestBracketEstimate, type Deck } from "@/lib/decks";
 import { keepLast, lastSeen } from "@/lib/lastSeen";
 import { track } from "@/lib/usage";
@@ -97,6 +98,8 @@ export function BrewView({ id, api, cards: cardsApi, wantsApi, buying }: { id: s
   const cost = need && !toPrice ? [...need.none, ...need.busy].reduce((n, h) => n + (price(h.card.name) ?? 0) * h.missing, 0) : 0;
   const boss = brew.cards.filter(c => c.board === "commander"), one = isCommanderDeck(brew), card = open && brew.cards.find(c => c.board === open.board && cardKey(c.name) === cardKey(open.name)), side = tab === "deck" ? "find" : tab;
   const problems = checked.step === "done" ? checked.check.problems.filter(p => !/ short$/.test(p.title) && p.title !== "No commander") : [], bracket = brew.cards.length ? deckBracket({ ...brew, thumbnail: "", colors: [] }) : null;
+  // What is in other places than the deck's own, to go and get
+  const place = binders && deckBinder(binders, name)?.binder, away = [...have?.values() ?? []].filter(h => !one || h.card.board !== "sideboard").flatMap(h => h.at.filter(a => a.binder !== place)), loose = away.reduce((n, a) => n + a.q, 0), homes = new Set(away.map(a => a.binder)).size, pullList = `/collection/pull?brew=${encodeURIComponent(brew.id)}`;
   const remove = (c: BrewCard) => { const text = `${frontOf(c.name)} taken out`; change(setCard(brew.cards, c, { qty: 0 }), text); tell(text); if (open) setOpen(null); };
   const savePack = async (p: Package) => {
     try { await api.packages.save(p); } catch { return "That couldn't be saved. Try again in a moment."; }
@@ -140,6 +143,7 @@ export function BrewView({ id, api, cards: cardsApi, wantsApi, buying }: { id: s
             <strong>{rules ? `${t.size} of ${rules.size}` : t.size} cards</strong>{t.maybe > 0 && `, ${t.maybe} ${one ? "maybe" : "in the sideboard"}`}
             {need && t.size > 0 && (none || busy ? <>. <button type="button" onClick={() => setTab("buy")} className="font-semibold underline underline-offset-2">{[none && `${none} to get`, busy && `${busy} in other decks`].filter(Boolean).join(", ")}{cost > 0 && `, about ${formatPrice(cost)}`}</button></> : ". You have them all.")}
           </p>
+          {loose > 0 && <Link href={pullList} className="inline-flex items-center gap-1.5 min-h-11 text-sm font-semibold underline underline-offset-2"><ListChecks className="w-4 h-4" aria-hidden /> Pull {loose === 1 ? "the card" : `the ${loose}`} you have from {homes === 1 ? "its binder" : `${homes} binders`}</Link>}
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" disabled={!store.last} title={store.last ?? undefined} onClick={() => { store.undo(); setSaid(null); }} className={neutralBtn}><Undo2 className="w-4 h-4" aria-hidden /> Undo</button>
@@ -207,7 +211,7 @@ export function BrewView({ id, api, cards: cardsApi, wantsApi, buying }: { id: s
         change(lead(base, at ?? { name: c.name, board: "main" }, false), text); tell(text); setSearch(NO_SEARCH); setSheet(null);
       }} /></Dialog>}
       {sheet === "delete" && <Dialog title="Delete this deck?" onClose={() => setSheet(null)} footer={<div className="flex justify-end gap-2"><button type="button" onClick={() => setSheet(null)} className={neutralBtn}>Keep it</button><button type="button" onClick={() => void api.brews.remove(brew.id).then(() => { dropBrew(brew.id); router.push("/decks/brew"); }, () => { tell("It couldn't be deleted. Try again in a moment.", false); setSheet(null); })} className={dangerBtn}>Delete it</button></div>}><p>{brew.name} goes from the decks you&apos;re building, and can&apos;t be brought back.{brew.deckId && " The one on your Deck Hub stays."} Your collection isn&apos;t touched.</p></Dialog>}
-      {sheet === "publish" && <Publish api={api} deck={{ ...brew, thumbnail: "", colors: [] }} build={was => hubDeck(brew, was)} missing={none + busy} short={rules ? rules.size - t.size : 0} hubId={brew.deckId} onDone={(deckId, synced) => { edit({ deckId, synced }); setHub(null); track("deck builder", { did: "saved to hub", cards: t.size }); }} onClose={() => setSheet(null)} />}
+      {sheet === "publish" && <Publish api={api} deck={{ ...brew, thumbnail: "", colors: [] }} build={was => hubDeck(brew, was)} missing={none + busy} pullList={loose > 0 ? pullList : null} short={rules ? rules.size - t.size : 0} hubId={brew.deckId} onDone={(deckId, synced) => { edit({ deckId, synced }); setHub(null); track("deck builder", { did: "saved to hub", cards: t.size }); }} onClose={() => setSheet(null)} />}
     </>
   );
 }
@@ -230,7 +234,7 @@ function PasteDialog({ onRead, onClose }: { onRead: (text: string) => Promise<st
 }
 
 /** Put the deck on the Deck Hub, or bring the one there up to date */
-function Publish({ api, deck, build, missing, short, hubId, onDone, onClose }: { api: BrewApi; deck: Deck; build: (was?: Deck) => ReturnType<typeof hubDeck>; missing: number; short: number; hubId?: string; onDone: (id: string, at: string) => void; onClose: () => void }) {
+function Publish({ api, deck, build, missing, pullList, short, hubId, onDone, onClose }: { api: BrewApi; deck: Deck; build: (was?: Deck) => ReturnType<typeof hubDeck>; missing: number; pullList: string | null; short: number; hubId?: string; onDone: (id: string, at: string) => void; onClose: () => void }) {
   const [step, setStep] = useState<"ask" | "busy" | "done">("ask"), [error, setError] = useState<string | null>(null), [id, setId] = useState(hubId ?? "");
   const save = async () => {
     setStep("busy"); setError(null);
@@ -243,8 +247,8 @@ function Publish({ api, deck, build, missing, short, hubId, onDone, onClose }: {
     } catch (e) { setError(/permission|insufficient/i.test(String(e)) ? "Saving was refused. Make sure you're signed in with your own account." : "That couldn't be saved. Try again in a moment."); setStep("ask"); }
   };
   if (step === "done") return (
-    <Dialog title="On your Deck Hub" onClose={onClose} footer={<div className="flex flex-wrap justify-end gap-2"><button type="button" onClick={onClose} className={neutralBtn}>Keep building</button><Link href={`/decks/${encodeURIComponent(id)}?copies=1`} className={primaryBtn}>Move my cards into it <ExternalLink className="w-4 h-4" aria-hidden /></Link></div>}>
-      <p className="flex items-start gap-2"><CircleCheck className="w-5 h-5 mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden /><span>{deck.name} is saved there. Once you put it together, move its cards into it in your collection. Other decks then see them as taken.</span></p>
+    <Dialog title="On your Deck Hub" onClose={onClose} footer={<div className="flex flex-wrap justify-end gap-2"><button type="button" onClick={onClose} className={neutralBtn}>Keep building</button><Link href={`/decks/${encodeURIComponent(id)}`} className={pullList ? neutralBtn : primaryBtn}>See it there <ExternalLink className="w-4 h-4" aria-hidden /></Link>{pullList && <Link href={pullList} className={primaryBtn}><ListChecks className="w-4 h-4" aria-hidden /> Pull its cards</Link>}</div>}>
+      <p className="flex items-start gap-2"><CircleCheck className="w-5 h-5 mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden /><span>{deck.name} is saved there. {pullList && "The pull list shows which binder each card is in. "}While it&apos;s together, other decks see its cards as taken.</span></p>
     </Dialog>
   );
   return (

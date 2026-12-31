@@ -1,13 +1,19 @@
 // Which cards are in decks that are together, when the collection doesn't say so: a precon's cards are often
 // kept with their set, and only the deck's own list tells that they are in a deck.
 
+import type { Brew } from "./brew";
 import { cardKey } from "./cardName";
 import { isList, type CollectionBinder, type CollectionCard } from "./collection";
 import { deckBinder, isBasic } from "./deckCopies";
 import type { Deck } from "./decks";
 
 const low = (s: string) => s.trim().toLowerCase();
-const printingOf = (c: Deck["cards"][number]) => c.printing ?? c.image?.match(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/)?.[0];
+/** The printing on a deck's list. Older lists only have it in the picture's address. */
+export const printingOf = (c: Pick<Deck["cards"][number], "printing" | "image">) => c.printing ?? c.image?.match(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/)?.[0];
+
+/** Every deck whose cards are spoken for: those on the hub, and those being built that aren't one of them, or are one that was taken apart. */
+export const heldBy = (hub: Deck[], brews: Brew[]): Deck[] =>
+  [...hub, ...brews.filter(b => !hub.some(d => d.id === b.deckId && !d.apart)).map(b => ({ id: b.id, name: b.name, format: b.format, cards: b.cards, thumbnail: "", colors: [] }))];
 
 /**
  * The collection with a place for every deck on the hub that is together and has none of its own. Its cards are

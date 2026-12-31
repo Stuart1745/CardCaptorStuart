@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import React, { useMemo, useState } from "react";
-import { Copy, FolderInput, Heart, ListPlus, Loader2, ShoppingCart } from "lucide-react";
+import { Copy, FolderInput, Heart, ListChecks, ListPlus, Loader2, ShoppingCart } from "lucide-react";
 import { newBinderId, type CollectionCard, type CollectionOp } from "@/lib/collection";
 import { cardKey } from "@/lib/cardName";
 import { collectionCall, formatPrice } from "@/lib/cardPrices";
 import { deckBinder, findCopies, isBasic } from "@/lib/deckCopies";
 import type { Deck, DeckCardEntry } from "@/lib/decks";
+import { DECKS_FAILED, useInDecks } from "../brew/useInDecks";
 import { neutralBtn, primaryBtn } from "../formStyles";
 import { toPrinting, type ScryPrint } from "./PrintingPicker";
 import { StoreNotice } from "./StoreNotice";
@@ -15,8 +16,8 @@ import { Dialog, Problem, plural, todayDate } from "./ui";
 import { useCollection, type CollectionApi } from "./useCollection";
 
 /** Whether the owner has a deck's cards: where they are, what is missing and what that costs. Can gather them into the deck. */
-export function DeckCopies({ api, deck, priceOf, onClose }: { api: CollectionApi; deck: Deck; priceOf: (c: DeckCardEntry) => number | null; onClose: () => void }) {
-  const store = useCollection(api), { binders, change } = store;
+export function DeckCopies({ api, deck, decks, priceOf, onClose }: { api: CollectionApi; deck: Deck; /** The Deck Hub, for what the other decks hold */ decks: () => Promise<Deck[]>; priceOf: (c: DeckCardEntry) => number | null; onClose: () => void }) {
+  const store = useCollection(api), { binders, change } = store, placed = useInDecks(decks, binders, deck.id);
   const [o, setO] = useState({ exact: false, otherDecks: false, basics: false, sideboard: false });
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -24,7 +25,9 @@ export function DeckCopies({ api, deck, priceOf, onClose }: { api: CollectionApi
   const [listed, setListed] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const cards = useMemo(() => (deck.cards ?? []).filter(c => (o.sideboard || c.board !== "sideboard") && (o.basics || !isBasic(c.name))), [deck, o]);
-  const copies = useMemo(() => (binders ? findCopies(cards.map(c => ({ name: c.name, qty: c.qty, id: c.printing, foil: c.foil })), binders, deck.name, o).map((x, i) => ({ ...x, card: cards[i] })) : null), [binders, cards, deck, o]);
+  // With cards from other decks allowed, all that counts is where each one is kept
+  const from = o.otherDecks ? binders : placed.binders;
+  const copies = useMemo(() => (from ? findCopies(cards.map(c => ({ name: c.name, qty: c.qty, id: c.printing, foil: c.foil })), from, deck.name, o).map((x, i) => ({ ...x, card: cards[i] })) : null), [from, cards, deck, o]);
   const sum = (n: (x: NonNullable<typeof copies>[number]) => number) => (copies ?? []).reduce((t, x) => t + n(x), 0);
   const all = sum(x => x.need.qty), missing = (copies ?? []).filter(x => x.missing), short = sum(x => x.missing), here = sum(x => x.here), movable = (copies ?? []).flatMap(x => x.picks);
   const moving = movable.reduce((n, p) => n + p.q, 0), cost = sum(x => x.missing * (priceOf(x.card) ?? 0)), unpriced = missing.some(x => priceOf(x.card) === null);
@@ -76,10 +79,14 @@ export function DeckCopies({ api, deck, priceOf, onClose }: { api: CollectionApi
           </div>
           {moving > 0 && (
             <div>
-              <button type="button" onClick={gather} className={primaryBtn}><FolderInput className="w-4 h-4" aria-hidden /> Move {plural(moving, "card")} into this deck</button>
-              <p className="mt-1.5 text-sm text-paper-600 dark:text-paper-300">Takes them out of {[...new Set(movable.map(p => p.binder))].slice(0, 4).join(", ")}{new Set(movable.map(p => p.binder)).size > 4 ? " and others" : ""}. Take apart on the deck&apos;s page puts them back in your binders.</p>
+              <div className="flex flex-wrap gap-2">
+                <Link href={`/collection/pull?deck=${encodeURIComponent(deck.id)}`} className={primaryBtn}><ListChecks className="w-4 h-4" aria-hidden /> Pull list</Link>
+                <button type="button" onClick={gather} className={neutralBtn}><FolderInput className="w-4 h-4" aria-hidden /> Move {plural(moving, "card")} into this deck</button>
+              </div>
+              <p className="mt-1.5 text-sm text-paper-600 dark:text-paper-300">The pull list goes binder by binder, to tick off as you take them out. Moving takes them all at once from {[...new Set(movable.map(p => p.binder))].slice(0, 4).join(", ")}{new Set(movable.map(p => p.binder)).size > 4 ? " and others" : ""}. Take apart on the deck&apos;s page puts them back in your binders.</p>
             </div>
           )}
+          {placed.failed && !o.otherDecks && <Problem>{DECKS_FAILED}</Problem>}
           {error && <Problem>{error}</Problem>}
           <StoreNotice store={store} />
           {listed && !store.saving && !store.notice?.bad && <p><Link href={`/collection/wants?list=${encodeURIComponent(listed)}`} className={primaryBtn}><Heart className="w-4 h-4" aria-hidden /> Watch their prices on the want list</Link></p>}

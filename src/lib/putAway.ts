@@ -3,6 +3,7 @@
 // Every set has a home: the binder its cards are already in. That is read from the binders themselves,
 // so there is nothing to set up. The owner can choose another home for a set, and that is remembered.
 
+import type { SpareRules } from "@/lib/spares";
 import { isList, newBinderId, rowKey, type CollectionBinder, type CollectionCard, type CollectionOp } from "@/lib/collection";
 
 /** Name, the set it was made for ("The Hobbit" for "The Hobbit Tokens"), and its symbol */
@@ -18,6 +19,7 @@ export interface PutAwayRules {
   /** The trade binder's ID */
   trade?: string;
   staples?: StapleRules;
+  spares?: SpareRules;
 }
 /** Commander staples (lib/staples.ts) */
 export interface StapleRules { /** How many of the list count as staples */ top: number; /** Oracle IDs of the ones the owner doesn't want */ hide: string[]; /** Their binder's ID */ binder?: string; /** Cycles that count as staples too (lib/staples.ts), by key */ cycles?: string[] }

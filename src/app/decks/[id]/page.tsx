@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { deleteDoc, deleteField, doc, getDoc, updateDoc } from "firebase/firestore";
@@ -47,14 +47,9 @@ export default function DeckDetailsPage() {
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
   const [copiesOpen, setCopiesOpen] = useState(false), [apartOpen, setApartOpen] = useState(false), [apartError, setApartError] = useState<string | null>(null);
-  // Saved from the deck builder, which sends the owner here to gather the cards
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- read once from the URL after hydration
-    if (new URLSearchParams(window.location.search).has("copies")) setCopiesOpen(true);
-  }, []);
   /** The owner's game log; null for everyone else */
   const games = useGames();
-  const myCollection = useMemo(() => (user && isAdmin ? collectionApi(user) : null), [user, isAdmin]);
+  const myCollection = useMemo(() => (user && isAdmin ? collectionApi(user) : null), [user, isAdmin]), hubDecks = useCallback(() => brewApi(user!).hub.load(), [user]);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -331,7 +326,7 @@ export default function DeckDetailsPage() {
           </div>
         </div>
 
-        {copiesOpen && myCollection && !loading && <DeckCopies api={myCollection} deck={deck} priceOf={priceOf} onClose={() => setCopiesOpen(false)} />}
+        {copiesOpen && myCollection && !loading && <DeckCopies api={myCollection} deck={deck} decks={hubDecks} priceOf={priceOf} onClose={() => setCopiesOpen(false)} />}
         {apartOpen && myCollection && <TakeApart api={myCollection} name={deck.name} onMark={() => markApart(todayDate())} onClose={() => setApartOpen(false)} />}
         {deck.apart && (
           <div className="mb-6 p-4 rounded-xl border border-paper-300 dark:border-paper-700 bg-white dark:bg-paper-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">

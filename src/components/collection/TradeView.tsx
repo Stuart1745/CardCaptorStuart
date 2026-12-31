@@ -15,6 +15,7 @@ import { findWanted, readWanted, type TradeShare } from "@/lib/tradeBinder";
 import { ExtraDialog } from "./ExtraDialog";
 import { PrintingPicker } from "./PrintingPicker";
 import { ShareTrades } from "./ShareTrades";
+import { TRADE } from "./startTrade";
 import { OfflineNote, StoreNotice } from "./StoreNotice";
 import { BinderField } from "./BinderPicker";
 import { Dialog, Problem, aboutCopy, cardImage, plural, todayDate } from "./ui";
@@ -24,7 +25,7 @@ import { useCollection, type CollectionApi } from "./useCollection";
 type Give = { from: string; key: string; q: number };
 type By = PriceKind | RangeKind;
 interface Trade { give: Give[]; get: Got[]; extras: Extra[]; to: string; /** Which price the cards are at; `their` only when the other side's differs */ by: By; their?: By }
-const KEEP = "ccs-trade", EMPTY: Trade = { give: [], get: [], extras: [], to: "", by: "market" };
+const KEEP = TRADE, EMPTY: Trade = { give: [], get: [], extras: [], to: "", by: "market" };
 const ScanView = dynamic(() => import("../scan/ScanView").then(m => m.ScanView), { loading: () => <p role="status">Opening the scanner…</p> });
 
 /** Weigh up a trade by today's prices, then record it: your cards leave, theirs come in. */

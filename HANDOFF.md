@@ -139,7 +139,7 @@ Play nights friends sign up for: `/events` (the list) and `/events/{id}` (one ev
 - **Sets** (`/collection/sets`, `SetProgress.tsx`): how much of a set is owned, what the missing cards cost at the cheapest version, and the missing ones as a list or into a binder.
 - **Trade** (`/collection/trade`, `TradeView.tsx`, `src/lib/trade.ts`): cards, cash, store credit and other things on both sides, at any of the prices below or TCGplayer's low, middle or high (`/api/tcg-prices`, from tcgcsv.com). Cards you get can be scanned (`ScanView` with `trade`, a pile of its own). Nothing changes until it is recorded; then it is kept in `users/{uid}/trades`. The trade being weighed is kept in this browser.
 - **Shared trade binder** (`/trades/{id}`, `src/lib/tradeBinder.ts`, `src/lib/server/tradeBinder.ts`): set up from the Trade page (`ShareTrades.tsx`, `/api/collection/share`, owner only). Anyone with the link sees the cards in the picked binders as they are now. `forTrade` names each field it lets out, so what was paid, dates and binder names stay private: add new card fields there only if visitors should see them. Visitors' picks stay in their browser; the list they send ends with `/collection/trade?give=…`, which fills your side of a trade (`findWanted`). One link at a time; stopping deletes it for good.
-- **My copies** (`DeckCopies.tsx`, on the owner's deck page): `findCopies` in `src/lib/deckCopies.ts` matches a deck to owned cards. Moving them puts them in the collection deck of that name; what is missing can be copied or saved as a list.
+- **My copies** (`DeckCopies.tsx`, on the owner's deck page): `findCopies` in `src/lib/deckCopies.ts` matches a deck to owned cards. Moving them puts them in the collection deck of that name; what is missing can be copied or saved as a list. Cards that other decks hold by their lists aren't offered (`inDecks`), unless "Use cards from other decks" is on.
 - **Other prices** (`src/lib/storePrices.ts`): what Card Kingdom sells for and pays, and what a local store pays in cash or credit. Card Kingdom's list is one 70 MB file, so the server reads it in pieces and keeps the numbers for 12 hours (`src/lib/server/cardKingdom.ts`, `/api/card-kingdom`, owner only). The store's offers are worked out from the rates the owner fills in (`StoreRatesDialog.tsx`, saved at `users/{uid}/settings/store`). Its buylist site refuses automated lookups: never script it. The browser shows the prices it remembers at once and asks again behind them after 12 hours; the order page has the list read while it gets the printings.
 - Test: `npm run build && npm run test:collection`.
 
@@ -151,6 +151,17 @@ Play nights friends sign up for: `/events` (the list) and `/events/{id}` (one ev
 - **Choices** are in `users/{uid}/settings/putaway`: other homes by set, and what counts as worth trading. Kept in the browser as well, for when there is no connection.
 - **Trading is only suggested**: more copies than are kept (1), each worth enough ($2). Nothing goes in the trade binder without a tap.
 - **Picking a binder** anywhere on the site is `BinderPicker.tsx` (`BinderField` in forms): search, likely binders for those cards, ones used lately, and set symbols. Sets' names, families and symbols come from Scryfall once a day (`useSets`).
+- Test: in `test:collection`.
+
+### Spares to sell or trade
+
+`/collection/spares` (`SparesView.tsx`, rules in `src/lib/spares.ts`): copies past what the owner keeps of each card, dearest first, with the market price, what Card Kingdom pays and what the local store pays.
+
+- **What is spare** (`sparesOf`): copies in binders, by name over every printing, past the number kept (4). Decks that are together and decks being built keep theirs (`heldBy`, `inDecks`). Left out: basic lands, proxies, lists, and the trade binder, which has a tab of its own (`asideOf`). Copies in the staples binder are the last to go. The number kept, the least a spare is worth ($1), whether the cheapest or the dearest copies stay, and cards never to offer are in `settings/putaway` under `spares`.
+- **Card Kingdom** wants only so many of a printing (`qty_buying`, kept with its prices) and buys English cards (`kingdomTakes`). Its prices are for near mint; store credit is worth 30% more.
+- **Pull these** makes a pull list of what is picked and moves it to the trade binder, or another one. The picks stay in the browser (`ccs-spares-pull`).
+- **List for Card Kingdom** is a CSV for its own import page (title, edition as it calls it, foil as 0 or 1, quantity; 500 lines at a time). **The layout isn't confirmed**: its help page refuses programs, and its blog only says that those four are needed. It is a link for the owner to open; nothing is sent from here.
+- **Record a sale or trade** puts the picks on the owner's side of the Trade page (`startTrade.ts`), which takes them out of the collection when it is recorded.
 - Test: in `test:collection`.
 
 ### Commander staples
@@ -298,6 +309,15 @@ On every deck page, for everyone who opens it, and in the MCP tool `check_deck` 
 - **Packages** go in without what is there already or is off color (`packageFor`). The staples binder and the land and rock cycles are offered as ready ones.
 - **To buy**: TCGplayer market, Card Kingdom, and the cheaper of the two for each card; onto the want list one at a time or all; or into an order (`/collection/order?deck={id}`).
 - Changes are kept in this browser at once and saved a moment later (`useBrew.ts`), with undo.
+
+### The pull list
+
+`/collection/pull?brew={id}` or `?deck={id}` (`PullView.tsx`, `src/lib/pull.ts`): which copies to take out of which binder for a deck, ticked off while pulling, then moved into the deck in the collection together. It is linked from the builder, from "Save to Deck Hub" and from My copies.
+
+- **Which copies** (`planPull`): those ticked already, those the owner chose, the printings on the deck's list, then whatever means the fewest binders to open. Never one that another deck holds. The trade binder comes last.
+- **Order** is by binder, then set, then how the owner files (the same choice as on Put away). `PullBoard.tsx` is the list itself, also used for spares.
+- "It isn't in there" goes around that copy; the collection isn't changed. Ticks and choices stay in the browser (`ccs-pull-{id}`) until the cards are moved.
+- Test: in `test:collection`.
 
 ### Taking a deck apart
 

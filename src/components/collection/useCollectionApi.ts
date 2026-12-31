@@ -46,6 +46,7 @@ export function collectionApi(user: User): CollectionApi {
     load: async () => (await call<{ binders: CollectionBinder[] }>()).binders,
     change: (request, ops) => call<CollectionChange>({ request, ops }),
     kingdom: async ids => (await call<{ rows: KingdomRows }>({ ids }, "/api/card-kingdom")).rows,
+    kingdomNames: async ids => (await call<{ names: Record<string, string> }>({ ids, names: true }, "/api/card-kingdom")).names,
     rates: {
       load: async () => ((await getDoc(doc(db!, "users", user.uid, "settings", "store"))).data() as StoreRates | undefined) ?? null,
       save: r => setDoc(doc(db!, "users", user.uid, "settings", "store"), r),
