@@ -8,6 +8,7 @@ import { ContentWarnings } from "@/components/ContentWarnings";
 import { neutralBtn } from "@/components/formStyles";
 import { companionUrl, dollars, eventDay, eventTime, isOver, spotsLine, type EventView } from "@/lib/events";
 import { HostPanel, InvitePanel } from "./HostPanel";
+import { MenuPanel, useMenu } from "./MenuPanel";
 import { SignUpPanel } from "./SignUpPanel";
 import { sheet } from "./styles";
 
@@ -18,6 +19,8 @@ export function EventPage({ initial }: { initial: EventView }) {
   const [event, setEvent] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const { items, failed } = useMenu(event);
 
   // The host's view, once they're known. Anyone's view again when they come back to the page:
   // a spot may have opened, or the Companion code arrived.
@@ -42,6 +45,8 @@ export function EventPage({ initial }: { initial: EventView }) {
       return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong. Try again.");
+      // Someone else may have been first: show how things are now
+      if (path) await call<{ event: EventView }>(`/${initial.id}`).then(d => setEvent(d.event)).catch(() => { /* keep what's shown */ });
       return false;
     } finally {
       setBusy(false);
@@ -100,11 +105,13 @@ export function EventPage({ initial }: { initial: EventView }) {
           </div>
         </div>
 
-        {event.isHost ? <HostPanel event={event} run={run} busy={busy} onEdited={setEvent} /> : event.people && event.people.length > 0 && (
+        {event.menu && <MenuPanel event={event} menu={event.menu} items={items} failed={failed} closed={event.cancelled || over} run={run} busy={busy} />}
+
+        {event.isHost ? <HostPanel event={event} decks={event.menu?.of === "decks" ? items ?? [] : null} run={run} busy={busy} onEdited={setEvent} /> : event.people && event.people.length > 0 && (
           <section className="mt-8" aria-labelledby="people">
             <h2 id="people" className="font-brand font-bold text-xl text-paper-900 dark:text-paper-100 mb-3">Who&apos;s coming</h2>
             <ul className="flex flex-wrap gap-x-5 gap-y-1.5 text-paper-900 dark:text-paper-100">
-              {event.people.map(p => <li key={p.id} className="break-words min-w-0">{p.name}{p.mine && <span className="text-paper-600 dark:text-paper-300"> (you)</span>}{p.waiting && <span className="text-paper-600 dark:text-paper-300"> (waitlist)</span>}</li>)}
+              {event.people.map(p => <li key={p.id} className="break-words min-w-0">{p.name}{p.mine && <span className="text-paper-600 dark:text-paper-300"> (you)</span>}{p.waiting && <span className="text-paper-600 dark:text-paper-300"> (waitlist)</span>}{p.deck && <span className="text-paper-600 dark:text-paper-300">: {p.deck.name}</span>}</li>)}
             </ul>
           </section>
         )}

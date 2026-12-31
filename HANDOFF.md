@@ -114,6 +114,7 @@ Play nights friends sign up for: `/events` (the list) and `/events/{id}` (one ev
 - **Invite only:** an event is found by its link. `/events` lists every event for the host, and for anyone else only the ones they signed up for on that device.
 - **No account for friends:** signing up leaves a random key in the `ccs_guest` cookie (HttpOnly), and the event holds its SHA-256 hash. That's what lets someone pay, or drop out, later. On another device, the host changes it for them.
 - **Who sees what** is decided in `viewEvent` (`src/lib/server/events.ts`): the address and Companion code need a spot; names and the Venmo name need a sign-up; payment is between that person and the host. `firestore.rules` keeps browsers out of the `events` collection, so everything goes through `/api/events`.
+- **Picking a deck, voting** (`menu` on the event, `MenuPanel.tsx`): a Commander night (or Other) can offer the Deck Hub's decks, or one pod's. Each person with a spot picks one, or says they're bringing their own; a deck goes to one person, and `pickDeck` settles two taps at once. A draft or sealed night with no box chosen can put the boxes to a vote. Everyone who signed up gets five votes. Strangers see counts and what's taken, never by whom; nobody sees whose vote is whose. `/api/events/{id}/menu` sends names and pictures only, so a phone doesn't download decklists. The game log starts with each person's deck filled in (`/decks/games?event=`).
 - **Waitlist:** the first `capacity` names have a spot, in sign-up order. Saves are conditional on the version read, so two people can't take the last one.
 - **Venmo:** a link with the name, amount and note filled in (`venmoUrl`). Venmo tells the site nothing, so the friend says they paid and the host marks it received.
 - **Companion:** Wizards has no API, and its terms don't allow automated access, so the host makes the tournament in the app and pastes the event code. The join button is Wizards' own address (`/products/companion-app?shortCode=`), which its app is registered to open.
@@ -215,6 +216,8 @@ A want or a line of an order takes any printing, only some, or any but some (`Wh
 - Test: in `test:collection`.
 
 ### Searching the local store's shelf
+
+The catalog can leave out cards that a store has (it says nothing when it does, and fills the answer with other cards), so the page says how many it didn't show and offers a look by hand.
 
 `src/lib/server/storeSearch.ts` asks **Shopify's own catalog** (`catalog.shopify.com`, https://shopify.dev/docs/agents/catalog/global-catalog) for a card, limited to the owner's store (`users/{uid}/settings/shop`; never put its name in this repo). It needs no key from the store, and the store's own site is never asked. The request names our profile, `/ucp-agent.json`.
 

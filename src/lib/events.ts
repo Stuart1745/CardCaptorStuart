@@ -7,6 +7,17 @@ export type EventKind = (typeof EVENT_KINDS)[number];
 export const PAYMENTS = ["none", "sent", "paid", "skip"] as const;
 export type Payment = (typeof PAYMENTS)[number];
 
+/** What friends choose from before the night: a deck each (and votes for more), or votes on which box to open. */
+export interface Menu { of: "decks" | "boxes"; /** Only the decks in this pod */ pod?: string }
+/** The menu a format can have. Votes on a box only make sense until the host has settled on one. */
+export const menuFor = (kind: EventKind, boxId?: string): Menu["of"] | null =>
+  kind === "Commander" || kind === "Other" ? "decks" : kind === "Cube" || boxId ? null : "boxes";
+/** A deck from the site has an ID; one a friend brings has only what they typed. */
+export interface DeckPick { id?: string; name: string }
+export const MOST_VOTES = 5;
+/** One thing on the menu: a deck from the Deck Hub, or a sealed box */
+export interface MenuItem { id: string; name: string; image?: string; about: string; colors: string[]; /** A box with no packs left; shown only while it has votes */ gone?: boolean }
+
 /** What the host types in. */
 export interface EventInput {
   title: string;
@@ -26,9 +37,10 @@ export interface EventInput {
   address?: string;
   notes?: string;
   boxId?: string;
+  menu?: Menu;
 }
 
-export interface Person { id: string; name: string; waiting: boolean; payment?: Payment; mine?: boolean }
+export interface Person { id: string; name: string; waiting: boolean; payment?: Payment; mine?: boolean; deck?: DeckPick; /** Their own votes only */ votes?: string[] }
 
 /** An event as one visitor may see it. The optional parts depend on who is asking. */
 export interface EventView extends Omit<EventInput, "boxId"> {
@@ -39,6 +51,10 @@ export interface EventView extends Omit<EventInput, "boxId"> {
   hasAddress: boolean;
   going: number;
   waiting: number;
+  /** Votes for each deck or box that has any */
+  votes?: Record<string, number>;
+  /** Decks someone has picked for the night, by ID */
+  taken?: string[];
   isHost: boolean;
   companionCode?: string;
   /** Who's coming: for the host and people who signed up */

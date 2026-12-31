@@ -118,6 +118,49 @@ try {
   ok("no sign-ups once it's over", (await sam(`/api/events/${past.id}/people`, "POST", { name: "Sam" })).status === 409);
   const open2 = await ev.createEvent(host, { ...input, capacity: null, price: 0 });
   ok("free, with no limit", (await kim(`/api/events/${open2.id}/people`, "POST", { name: "Kim" })).event?.capacity === null);
+
+  // --- Picking decks and voting ---
+  const decks = [...docs].filter(([k]) => k.startsWith("decks/")), podOf = (d: (typeof decks)[number][1]) => JSON.stringify(d.fields.pods ?? "");
+  const POD = "Final Fantasy Precons", inPod = decks.filter(([, d]) => podOf(d).includes(POD)).map(([k]) => k.split("/")[1]), outside = decks.find(([, d]) => !podOf(d).includes(POD))![0].split("/")[1];
+  const night = await ev.createEvent(host, { ...input, title: "Commander night", kind: "Commander", boxId: undefined, price: 0, capacity: 2, menu: { of: "decks", pod: POD } });
+  const where = `/api/events/${night.id}`, sit = async (b: ReturnType<typeof browser>, name: string) => (await b(`${where}/people`, "POST", { name })).event!.mine!.id;
+  const [a, b, c] = [browser(), browser(), browser()], [ann, bo, cy] = [await sit(a, "Ann"), await sit(b, "Bo"), await sit(c, "Cy")];
+  const patch = (who: ReturnType<typeof browser>, body: unknown) => who(`${where}/people`, "PATCH", body);
+  ok("the menu fits the format", night.menu?.pod === POD && !(await ev.createEvent(host, { ...input, menu: { of: "boxes" } })).menu && !(await ev.createEvent(host, { ...input, boxId: undefined, menu: { of: "decks" } })).menu);
+  const menuOf = async () => JSON.parse((await anyone(`${where}/menu`)).text).items as { id: string; name: string; about: string; image?: string }[];
+  const listed = await menuOf();
+  ok("the menu is the pod, without decklists", listed.map(x => x.id).sort().join() === [...inPod].sort().join() && listed.every(x => x.name && x.about && x.image) && !JSON.stringify(listed).includes('"cards"'), JSON.stringify(listed[0]));
+  // Two people want the same deck at the same moment
+  const grab = await Promise.all([patch(a, { person: ann, deck: { id: inPod[0] } }), patch(b, { person: bo, deck: { id: inPod[0] } })]);
+  ok("one person a deck", grab.map(r => r.status).sort().join() === "200,409", grab.map(r => r.text).join("\n"));
+  const [won, lost, wonId, lostId] = grab[0].status === 200 ? [a, b, ann, bo] : [b, a, bo, ann];
+  const seen = await lost(where);
+  ok("the others see who has it", seen.event?.taken?.[0] === inPod[0] && seen.event.people?.some(p => p.deck?.id === inPod[0] && !!p.deck.name), seen.text);
+  const stranger = await anyone(where);
+  ok("a stranger only sees that it's taken", stranger.event?.taken?.[0] === inPod[0] && !stranger.event.people && !/Ann|"Bo"/.test(stranger.text), stranger.text);
+  ok("only what's on the menu", (await patch(lost, { person: lostId, deck: { id: outside } })).status === 404 && (await patch(lost, { person: lostId, deck: { id: "../users/x" } })).status === 404);
+  ok("not for someone else", (await patch(lost, { person: wonId, deck: null })).status === 404 && (await patch(anyone, { person: wonId, vote: inPod[1], on: true })).status === 404);
+  ok("not from the waitlist", (await patch(c, { person: cy, deck: { id: inPod[1] } })).status === 409);
+  ok("their own deck", (await patch(lost, { person: lostId, deck: { name: "  My\nKrenko " } })).event?.mine?.deck?.name === "My Krenko");
+  ok("putting it back frees it", !(await patch(won, { person: wonId, deck: null })).event?.taken?.length && (await patch(lost, { person: lostId, deck: { id: inPod[0] } })).status === 200);
+  ok("the host sets a pick, but not one that's taken", (await ev.pickDeck(host, night.id, { person: wonId, deck: { id: inPod[1] } })).taken?.length === 2 && /just picked/.test(await refused(() => ev.pickDeck(host, night.id, { person: wonId, deck: { id: inPod[0] } }))));
+  await lost(`${where}/people?person=${lostId}`, "DELETE");
+  ok("leaving frees the deck for whoever moves up", (await patch(c, { person: cy, deck: { id: inPod[0] } })).event?.mine?.deck?.id === inPod[0]);
+  ok("votes count once", (await patch(c, { person: cy, vote: inPod[2], on: true })).event?.votes?.[inPod[2]] === 1 && (await patch(c, { person: cy, vote: inPod[2], on: true })).event?.votes?.[inPod[2]] === 1 && (await patch(won, { person: wonId, vote: inPod[2], on: true })).event?.votes?.[inPod[2]] === 2);
+  ok("whose votes stays private", (await won(where)).event?.people?.every(p => p.mine || p.votes === undefined));
+  ok("a vote can be taken back", (await patch(c, { person: cy, vote: inPod[2], on: false })).event?.votes?.[inPod[2]] === 1);
+  const plain = { ...input, title: "Commander night", kind: "Commander", boxId: undefined, price: 0, capacity: 2 };
+  await ev.updateEvent(host, night.id, { details: { ...plain, menu: { of: "decks" } } });
+  for (const [k] of decks.slice(0, 5)) await patch(c, { person: cy, vote: k.split("/")[1], on: true });
+  ok("five votes each", (await patch(c, { person: cy, vote: decks[5][0].split("/")[1], on: true })).status === 409);
+  await ev.updateEvent(host, night.id, { cancelled: true });
+  ok("no picks once it's off", (await patch(c, { person: cy, deck: null })).status === 409);
+  await ev.updateEvent(host, night.id, { cancelled: false, details: plain });
+  ok("no menu, no picks", (await patch(c, { person: cy, deck: null })).status === 409 && !(await won(where)).event?.people?.some(p => p.deck));
+  await ev.updateEvent(host, night.id, { details: { ...plain, kind: "Draft", menu: { of: "boxes" } } });
+  ok("the boxes are on the menu", (await menuOf()).some(x => x.id === boxId));
+  ok("voting on boxes", (await patch(c, { person: cy, vote: boxId, on: true })).event?.votes?.[boxId] === 1 && (await patch(c, { person: cy, vote: inPod[0], on: true })).status === 404 && (await patch(c, { person: cy, deck: { id: inPod[0] } })).status === 409);
+
   await ev.deleteEvent(host, id);
   ok("deleted", (await sam(at)).status === 404 && !docs.has(`events/${id}`));
 } catch (e) {

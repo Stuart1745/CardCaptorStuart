@@ -136,6 +136,7 @@ export function OrderView({ api, cards, wantsApi }: { api: BuyingApi; cards: Col
 
   const waitingFor = orders.filter(isOpen), past = orders.filter(o => !isOpen(o)), lists = (binders ?? []).filter(b => isList(b) && b.cards.length > 0);
   const total = stores.reduce((n, s) => n + costOf(plan.at[s]), 0), planned = stores.reduce((n, s) => n + cardsOf(plan.at[s]), 0), tcg = costOf(only.at.tcg);
+  const missed = shelf ? Object.values(shelf.found).filter(l => !l.length).length : 0;
   const unlooked = (lines ?? []).filter(l => l.at !== "none" && !l.found && !(shelf && l.n in shelf.found)), one = open?.kind === "line" ? lines?.find(l => l.key === open.key) : undefined;
 
   const row = (l: Line, right: React.ReactNode, under: string, img: string, q: number, link?: { url: string; where: string }) => (
@@ -171,7 +172,7 @@ export function OrderView({ api, cards, wantsApi }: { api: BuyingApi; cards: Col
         <div className="px-4 pt-2 pb-4">
           {s === "local" && shop && (
             <div className={picks.length ? "mb-4" : ""}>
-              <p className={`text-sm ${soft}`}>{shelf ? `Searched at ${new Date(shelf.at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}. ` : ""}{open2 ? `${plural(unlooked.length, "card")} not looked up there yet, so ${unlooked.length === 1 ? "it is" : "they are"} planned at your next store.` : lines?.length ? "Every card has been looked up." : ""}</p>
+              <p className={`text-sm ${soft}`}>{shelf ? `Searched at ${new Date(shelf.at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}. ` : ""}{open2 ? `${plural(unlooked.length, "card")} not looked up there yet, so ${unlooked.length === 1 ? "it is" : "they are"} planned at your next store.` : lines?.length ? "Every card has been looked up." : ""}{missed > 0 && ` Shopify’s catalog of the store didn’t show ${missed === 1 ? "one of them" : `${missed} of them`}. It can leave cards out, so look those up by hand if you’d rather buy them there.`}</p>
               <div className="flex flex-wrap gap-2 mt-2">
                 {lines && lines.length > 0 && <button type="button" disabled={!!looking || !!cart.busy} onClick={() => void searchShelf()} className={`${shelf ? neutralBtn : primaryBtn} min-h-11`}>{looking ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden /> : <Search className="w-4 h-4" aria-hidden />} {looking ? `Searching, ${looking.done} of ${looking.of}…` : shelf ? "Search again" : "Search its shelf"}</button>}
                 {lines && lines.length > 0 && <button type="button" onClick={() => setOpen({ kind: "look" })} className={`${neutralBtn} min-h-11`}>Look up by hand</button>}

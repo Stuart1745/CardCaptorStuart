@@ -7,7 +7,7 @@ import { X } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { EventForm } from "@/components/EventForm";
 import { dangerBtn, inputCls, labelCls, neutralBtn, primaryBtn, quietBtn } from "@/components/formStyles";
-import { COMPANION_MAX, companionUrl, dollars, eventDay, eventTime, hasStarted, type EventView, type Payment } from "@/lib/events";
+import { COMPANION_MAX, companionUrl, dollars, eventDay, eventTime, hasStarted, type EventView, type MenuItem, type Payment } from "@/lib/events";
 import type { Run } from "./EventPage";
 import { sheet } from "./styles";
 
@@ -51,7 +51,7 @@ export function InvitePanel({ event }: { event: EventView }) {
 }
 
 /** Who's coming and who's paid, the Companion event, and changes to the event itself. */
-export function HostPanel({ event, run, busy, onEdited }: { event: EventView; run: Run; busy: boolean; onEdited: (e: EventView) => void }) {
+export function HostPanel({ event, decks, run, busy, onEdited }: { event: EventView; /** What people can pick from; null when the event has no decks to pick */ decks: MenuItem[] | null; run: Run; busy: boolean; onEdited: (e: EventView) => void }) {
   const router = useRouter();
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
@@ -85,11 +85,20 @@ export function HostPanel({ event, run, busy, onEdited }: { event: EventView; ru
           {people.length > 0 && (
             <ul className="divide-y divide-paper-200 dark:divide-paper-800 border-b border-paper-200 dark:border-paper-800">
               {people.map(p => (
-                <li key={p.id} className="flex items-center gap-2 sm:gap-3 px-5 py-2.5">
+                <li key={p.id} className="flex flex-wrap items-center gap-2 sm:gap-3 px-5 py-2.5">
                   <span className="flex-1 min-w-0 break-words text-paper-900 dark:text-paper-100">{p.name}{p.waiting && <span className="text-paper-600 dark:text-paper-300"> (waitlist)</span>}</span>
                   {event.price > 0 && (
                     <select aria-label={`Payment from ${p.name}`} disabled={busy} value={p.payment} onChange={e => run("/people", "PATCH", { person: p.id, payment: e.target.value })} className={`${inputCls} !w-auto shrink-0 text-sm`}>
                       {Object.entries(PAYMENT_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                    </select>
+                  )}
+                  {decks && !p.waiting && (
+                    <select aria-label={`${p.name}'s deck`} disabled={busy} value={p.deck ? p.deck.id ?? "own" : ""} className={`${inputCls} order-last sm:order-none sm:!w-64 text-sm`}
+                      onChange={e => { const x = e.target.value; void run("/people", "PATCH", { person: p.id, deck: !x ? null : x === "own" ? { name: "" } : { id: x } }); }}>
+                      <option value="">No deck picked</option>
+                      <option value="own">{p.deck && !p.deck.id ? p.deck.name : "Their own deck"}</option>
+                      {p.deck?.id && !decks.some(d => d.id === p.deck!.id) && <option value={p.deck.id}>{p.deck.name}</option>}
+                      {decks.map(d => <option key={d.id} value={d.id} disabled={d.id !== p.deck?.id && event.taken?.includes(d.id)}>{d.name}</option>)}
                     </select>
                   )}
                   <button type="button" disabled={busy} aria-label={`Remove ${p.name}`} className={`${dangerBtn} shrink-0 -mr-3`}

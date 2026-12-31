@@ -34,12 +34,12 @@ It is built from what is actually on Stuart's shelf. Other draft guides and deck
 Live today:
 - **Play boxes** (`/play-box`): sealed products, packs left, and a set page per box with pack contents, set mechanics, the ten draft archetypes with tiers, key cards per archetype, and mana fixing.
 - **Deck hub** (`/decks`): decks imported from Archidekt links or pasted lists, Commander bracket (set by hand or estimated from Game Changers), pods for decks that play well together, and QR codes for deck links.
+- **Events** (`/events`): play nights friends sign up for by link, with a deck each to pick or a vote on the box to open.
 - **Collection** (`/collection`, admin only): CSV import.
 
 Planned (confirmed 2026-11-24):
 - Collection value: purchase price, current market value and profit/loss. Prices must be hideable from friends.
 - Cube builder: a cube workspace, plus tagging collection cards as "In Cube".
-- Play-night voting/claiming: friends upvote what to play or claim a deck for the night.
 
 Dropped (confirmed 2026-11-24):
 - Gmail receipt parsing and the Inbox approval queue.

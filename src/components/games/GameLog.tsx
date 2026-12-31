@@ -43,7 +43,7 @@ export function GameLog({ api }: { api: GamesApi }) {
       if (deck) setForm({ start: [{ name: "", deckId: deck.id, deck: deck.name }] });
       else if (forEvent && isHost) {
         const e = await call<{ event: EventView }>(`/${encodeURIComponent(forEvent)}`).then(r => r.event).catch(() => null);
-        if (!gone) setForm({ start: (e?.people ?? []).filter(p => !p.waiting).slice(0, 8).map(p => ({ name: p.name, deck: "" })) });
+        if (!gone) setForm({ start: (e?.people ?? []).filter(p => !p.waiting).slice(0, 8).map(p => ({ name: p.name, deck: p.deck?.name ?? "", ...(d.some(x => x.id === p.deck?.id) ? { deckId: p.deck!.id } : {}) })) });
       }
       // Played on the life counter. It waits there until it is saved here, or let go.
       let filled: ReturnType<typeof toGame> | null = null;

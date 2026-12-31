@@ -3,20 +3,21 @@
 //   the host (ADMIN_EMAILS, by Firebase ID token)  everything
 //   someone with the link                           the basics, and signing up
 //   someone who signed up                           also the address, who's coming, the Companion
-//                                                   code, and their own sign-up
+//                                                   code, their own sign-up, and who plays which deck
 // Friends don't need an account. Signing up leaves a random key in an HttpOnly cookie, and the
 // event holds only its SHA-256 hash.
 
 import { createHash, randomBytes } from "node:crypto";
 import * as z from "zod/v4";
-import { EVENT_HOURS, EVENT_KINDS, PAYMENTS, eventDay, eventTime, parseCompanionCode, parseVenmo, type EventView, type Payment, type Person } from "@/lib/events";
+import { EVENT_HOURS, EVENT_KINDS, PAYMENTS, MOST_VOTES, eventDay, eventTime, menuFor, parseCompanionCode, parseVenmo, type EventView, type Menu, type MenuItem, type Payment, type Person, type DeckPick } from "@/lib/events";
+import { deckBracket, type Deck } from "@/lib/decks";
 import { ConflictError, commit, getDoc, listDocs, type Doc } from "./firestore";
 import { SITE, ownerFromIdToken } from "./oauth";
 
-interface SignUp { id: string; name: string; at: string; payment: Payment; guest?: string }
+interface SignUp { id: string; name: string; at: string; payment: Payment; guest?: string; deck?: DeckPick; votes?: string[] }
 interface EventDoc extends Record<string, unknown> {
   title: string; kind: EventView["kind"]; startsAt: string; timeZone: string; capacity: number | null; price: number;
-  venmo?: string; place?: string; address?: string; notes?: string; box?: EventView["box"];
+  venmo?: string; place?: string; address?: string; notes?: string; box?: EventView["box"]; menu?: Menu;
   companionCode?: string; cancelled?: boolean; createdAt: string; signups: SignUp[];
 }
 
@@ -62,16 +63,20 @@ export async function readEvent(id: string): Promise<Doc<EventDoc> | null> {
 
 /** The event as this visitor may see it. */
 export function viewEvent({ id, data: e }: Pick<Doc<EventDoc>, "id" | "data">, v: Viewer): EventView {
-  const room = e.capacity ?? Infinity;
+  const room = e.capacity ?? Infinity, decks = e.menu?.of === "decks";
   const people: Person[] = e.signups.map((s, i) => {
     const mine = !!v.guest && s.guest === v.guest;
-    return { id: s.id, name: s.name, waiting: i >= room, ...(mine ? { mine } : {}), ...(mine || v.isHost ? { payment: s.payment } : {}) };
+    return { id: s.id, name: s.name, waiting: i >= room, ...(mine ? { mine } : {}), ...(mine || v.isHost ? { payment: s.payment } : {}),
+      ...(decks && s.deck ? { deck: s.deck } : {}), ...(mine && e.menu ? { votes: s.votes ?? [] } : {}) };
   });
+  const votes: Record<string, number> = {};
+  if (e.menu) for (const x of e.signups.flatMap(s => s.votes ?? [])) votes[x] = (votes[x] ?? 0) + 1;
   const mine = people.find(p => p.mine);
   const going = people.filter(p => !p.waiting).length;
   return {
     id, title: e.title, kind: e.kind, startsAt: e.startsAt, timeZone: e.timeZone, capacity: e.capacity, price: e.price,
     place: e.place, notes: e.notes, box: e.box, cancelled: !!e.cancelled, hasAddress: !!e.address, going, waiting: people.length - going, isHost: v.isHost,
+    ...(e.menu ? { menu: e.menu, votes } : {}), ...(decks ? { taken: people.flatMap(p => (!p.waiting && p.deck?.id) || []) } : {}),
     ...(v.isHost || mine ? { people, mine, venmo: e.venmo } : {}),
     ...(v.isHost || (mine && !mine.waiting) ? { address: e.address, companionCode: e.companionCode } : {}),
   };
@@ -119,6 +124,7 @@ const Input = z.object({
   address: optional(200),
   notes: z.string().max(2000).optional().transform(s => s?.trim() || undefined),
   boxId: z.string().regex(/^[\w-]{1,80}$/).optional(),
+  menu: z.object({ of: z.enum(["decks", "boxes"]), pod: optional(60) }).optional(),
 });
 
 async function checkInput(body: unknown) {
@@ -127,12 +133,12 @@ async function checkInput(body: unknown) {
     const issue = r.error.issues[0];
     throw new EventError(issue.code === "custom" || /[.]$/.test(issue.message) ? issue.message : `Check the ${String(issue.path[0] ?? "form")}: ${issue.message}`);
   }
-  const { boxId, venmo: typed, ...rest } = r.data;
+  const { boxId, venmo: typed, menu, ...rest } = r.data;
   const venmo = typed?.trim() ? parseVenmo(typed) : undefined;
   if (venmo === null) throw new EventError("That doesn't look like a Venmo username. It's the name after the @ on your profile.");
   const box = boxId ? await getDoc<{ name: string; imageUrl?: string }>(`playBoxes/${boxId}`) : null;
   // Every field is named, so one left empty is cleared on an edit
-  return { ...rest, place: rest.place, address: rest.address, notes: rest.notes, venmo, box: box ? { id: box.id, name: box.data.name.trim(), imageUrl: box.data.imageUrl || undefined } : undefined };
+  return { ...rest, menu: menu?.of === menuFor(rest.kind, box?.id) ? menu : undefined, place: rest.place, address: rest.address, notes: rest.notes, venmo, box: box ? { id: box.id, name: box.data.name.trim(), imageUrl: box.data.imageUrl || undefined } : undefined };
 }
 
 export async function createEvent(v: Viewer, body: unknown): Promise<EventView> {
@@ -155,7 +161,11 @@ export async function updateEvent(v: Viewer, id: string, body: { details?: unkno
   }
   if (typeof body.cancelled === "boolean") data.cancelled = body.cancelled;
   if (!Object.keys(data).length) throw new EventError("Nothing to change.");
-  return viewEvent(await change(id, () => data), v);
+  return viewEvent(await change(id, e => {
+    // Votes for what's no longer on the menu would still count toward each person's five
+    const other = data.menu && (data.menu.of !== e.menu?.of || (data.menu.pod && data.menu.pod !== e.menu.pod));
+    return other ? { ...data, signups: e.signups.map(s => ({ ...s, votes: undefined })) } : data;
+  }), v);
 }
 
 export async function deleteEvent(v: Viewer, id: string): Promise<void> {
@@ -181,8 +191,7 @@ function cleanName(name: unknown, others: SignUp[]): string {
 export async function signUp(v: Viewer, id: string, name: unknown): Promise<EventView> {
   return viewEvent(await change(id, e => {
     if (!v.isHost) {
-      if (e.cancelled) throw new EventError("This event was called off.", 409);
-      if (Date.parse(e.startsAt) + EVENT_HOURS * 60 * 60_000 < Date.now()) throw new EventError("This event is over.", 409);
+      stillOpen(e, v);
       if (e.signups.some(s => s.guest === v.guest)) throw new EventError("You're already signed up.", 409);
     }
     if (e.signups.length >= MOST_SIGNUPS) throw new EventError("The list is full.", 409);
@@ -210,6 +219,73 @@ export async function updateSignUp(v: Viewer, id: string, body: { person?: unkno
       next.payment = p;
     }
     return { signups: e.signups.map(x => (x === s ? next : x)) };
+  }), v);
+}
+
+const MENU_ID = /^[\w-]{1,80}$/;
+/** What's on the event's menu under this ID, or a refusal. */
+async function onMenu(menu: Menu | undefined, of: Menu["of"] | null, id: unknown): Promise<DeckPick> {
+  if (!menu || (of && menu.of !== of)) throw new EventError("There's nothing to pick for this event.", 409);
+  const doc = typeof id === "string" && MENU_ID.test(id) ? await getDoc<{ name: string; pods?: string[] }>(`${menu.of === "decks" ? "decks" : "playBoxes"}/${id}`) : null;
+  if (!doc || (menu.of === "decks" && menu.pod && !doc.data.pods?.includes(menu.pod))) throw new EventError(`That ${menu.of === "decks" ? "deck" : "box"} isn't on the list for this event.`, 404);
+  return { id: doc.id, name: oneLine(doc.data.name) };
+}
+
+/** Everything on the event's menu, without the decklists: a phone needs a picture and a name. */
+export async function menuItems(id: string): Promise<MenuItem[]> {
+  const doc = await readEvent(id), menu = doc?.data.menu;
+  if (!doc) throw new EventError("This event isn't here anymore.", 404);
+  if (!menu) return [];
+  if (menu.of === "decks") {
+    return (await listDocs<Omit<Deck, "id">>("decks")).map(d => ({ ...d.data, id: d.id }) as Deck).filter(d => !menu.pod || d.pods?.includes(menu.pod)).map(d => ({
+      id: d.id, name: d.name, image: d.thumbnail || undefined, about: [deckBracket(d)?.label, d.precon && "Precon"].filter(Boolean).join(", ") || d.format, colors: d.colors ?? [],
+    }));
+  }
+  return (await listDocs<{ name: string; type: string; remaining?: number; imageUrl?: string }>("playBoxes")).map(({ id, data: b }) => ({
+    id, name: b.name.trim(), image: b.imageUrl || undefined, about: b.type, colors: [], ...(b.remaining === 0 ? { gone: true } : {}),
+  }));
+}
+
+const stillOpen = (e: EventDoc, v: Viewer) => {
+  if (v.isHost) return;
+  if (e.cancelled) throw new EventError("This event was called off.", 409);
+  if (Date.parse(e.startsAt) + EVENT_HOURS * 60 * 60_000 < Date.now()) throw new EventError("This event is over.", 409);
+};
+
+/** Pick the deck someone will play: `{ id }` from the site, `{ name }` for one of their own, null for none. One person a deck. */
+export async function pickDeck(v: Viewer, id: string, body: { person?: unknown; deck?: unknown }): Promise<EventView> {
+  const want = body.deck as { id?: unknown; name?: unknown } | null, now = await readEvent(id);
+  let deck: DeckPick | undefined;
+  if (now && want) {
+    // Whose sign-up it is comes first, so that a stranger learns nothing
+    findSignUp(now.data, v, body.person);
+    if (want.id !== undefined) deck = await onMenu(now.data.menu, "decks", want.id);
+    else deck = { name: (typeof want.name === "string" && oneLine(want.name).slice(0, 60)) || "Their own deck" };
+  }
+  return viewEvent(await change(id, e => {
+    const s = findSignUp(e, v, body.person), room = e.capacity ?? Infinity;
+    stillOpen(e, v);
+    if (e.menu?.of !== "decks") throw new EventError("There's nothing to pick for this event.", 409);
+    if (deck?.id) {
+      if (e.signups.indexOf(s) >= room) throw new EventError("Decks are for people with a spot. You can pick one if you move up.", 409);
+      const other = e.signups.find((x, i) => x !== s && i < room && x.deck?.id === deck.id);
+      if (other) throw new EventError(`${other.name} just picked ${deck.name}. Pick another one.`, 409);
+    }
+    // Someone who lost their spot doesn't keep a deck from the next person
+    return { signups: e.signups.map(x => (x === s ? { ...x, deck } : deck?.id && x.deck?.id === deck.id ? { ...x, deck: undefined } : x)) };
+  }), v);
+}
+
+/** Vote for a deck or box, or take the vote back. */
+export async function vote(v: Viewer, id: string, body: { person?: unknown; vote?: unknown; on?: unknown }): Promise<EventView> {
+  const now = await readEvent(id);
+  if (now) { findSignUp(now.data, v, body.person); if (body.on) await onMenu(now.data.menu, null, body.vote); }
+  return viewEvent(await change(id, e => {
+    const s = findSignUp(e, v, body.person), votes = (s.votes ?? []).filter(x => x !== body.vote);
+    stillOpen(e, v);
+    if (!e.menu) throw new EventError("There's nothing to vote on for this event.", 409);
+    if (body.on && votes.length >= MOST_VOTES) throw new EventError(`That's all ${MOST_VOTES} of your votes. Take one back first.`, 409);
+    return { signups: e.signups.map(x => (x === s ? { ...s, votes: body.on ? [...votes, String(body.vote)] : votes } : x)) };
   }), v);
 }
 

@@ -6,7 +6,7 @@ import { AlertCircle, X } from "lucide-react";
 import { db } from "@/lib/firebase";
 import type { BoxEv } from "@/lib/boxEv";
 import { BOX_COSTS, DRAFT_PACKS, SEALED_PACKS, seatCost, type BoxCost } from "@/lib/boxTypes";
-import { EVENT_KINDS, dollars, type EventInput, type EventKind, type EventView } from "@/lib/events";
+import { EVENT_KINDS, dollars, menuFor, type EventInput, type EventKind, type EventView } from "@/lib/events";
 import { inputCls, labelCls, primaryBtn, quietBtn } from "./formStyles";
 import { useEventsApi } from "./useEventsApi";
 
@@ -37,6 +37,8 @@ export function EventForm({ event, like, onClose, onSaved }: { event?: EventView
   const [place, setPlace] = useState((event ?? like)?.place ?? "");
   const [address, setAddress] = useState((event ?? like)?.address ?? "");
   const [notes, setNotes] = useState(event?.notes ?? "");
+  // Null until the host says: then it's on, except for a format that may have no decks at all
+  const [menuOn, setMenuOn] = useState<boolean | null>(event ? !!event.menu : null), [pod, setPod] = useState(event?.menu?.pod ?? ""), [pods, setPods] = useState<string[]>([]);
   const [boxes, setBoxes] = useState<Box[]>([]);
   const [perPack, setPerPack] = useState<{ box: string; ev: number | null } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -53,6 +55,7 @@ export function EventForm({ event, like, onClose, onSaved }: { event?: EventView
         setBoxes(s.docs.map(d => ({ ...d.data(), id: d.id, cost: costs.get(d.id) }) as Box).sort((a, b) => a.name.localeCompare(b.name)));
       })
       .catch(() => { /* the event can be saved without a box */ });
+    getDocs(collection(db, "decks")).then(s => { if (!cancelled) setPods([...new Set(s.docs.flatMap(d => (d.data() as { pods?: string[] }).pods ?? []))].sort((a, b) => a.localeCompare(b))); }).catch(() => { /* every deck is still a choice */ });
     return () => { cancelled = true; };
   }, []);
 
@@ -68,6 +71,7 @@ export function EventForm({ event, like, onClose, onSaved }: { event?: EventView
       .catch(() => { if (!cancelled) setPerPack({ box: box.id, ev: null }); });
     return () => { cancelled = true; };
   }, [box, opened]);
+  const canHave = menuFor(kind, boxId || undefined), hasMenu = menuOn ?? kind !== "Other";
   const packs = kind === "Sealed" ? SEALED_PACKS : DRAFT_PACKS;
   const seat = box && opened && perPack?.box === box.id ? seatCost(box, perPack.ev, packs) : null;
 
@@ -80,6 +84,7 @@ export function EventForm({ event, like, onClose, onSaved }: { event?: EventView
     const details: EventInput = {
       title, kind, startsAt: starts.toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       capacity: capacity.trim() ? Number(capacity) : null, price: free ? 0 : Number(price), venmo, place, address, notes, ...(boxId ? { boxId } : {}),
+      ...(canHave && hasMenu ? { menu: { of: canHave, ...(canHave === "decks" && pod ? { pod } : {}) } } : {}),
     };
     setBusy(true);
     try {
@@ -128,8 +133,20 @@ export function EventForm({ event, like, onClose, onSaved }: { event?: EventView
               <select id="ev-box" value={boxId} onChange={e => setBoxId(e.target.value)} className={inputCls}>
                 <option value="">None</option>
                 {event?.box && !boxes.some(b => b.id === event.box!.id) && <option value={event.box.id}>{event.box.name}</option>}
-                {boxes.map(b => <option key={b.id} value={b.id}>{b.name.trim()}</option>)}
+                {boxes.map(b => <option key={b.id} value={b.id}>{b.name.trim()}{event?.votes?.[b.id] ? ` (${event.votes[b.id]} ${event.votes[b.id] === 1 ? "vote" : "votes"})` : ""}</option>)}
               </select>
+            </div>
+          )}
+
+          {canHave && (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-paper-900 dark:text-paper-100">
+              <label className="flex items-center gap-2 py-1.5"><input type="checkbox" checked={hasMenu} onChange={e => setMenuOn(e.target.checked)} className="w-4 h-4" /> {canHave === "decks" ? "Friends can pick one of your decks to play" : "Friends can vote on which box to open"}</label>
+              {canHave === "decks" && hasMenu && (pods.length > 0 || pod) && (
+                <select aria-label="Which decks" value={pod} onChange={e => setPod(e.target.value)} className={`${inputCls} sm:!w-auto`}>
+                  <option value="">Any deck in the Deck Hub</option>
+                  {[...new Set([...pods, ...(pod ? [pod] : [])])].map(p => <option key={p} value={p}>Only {p}</option>)}
+                </select>
+              )}
             </div>
           )}
 

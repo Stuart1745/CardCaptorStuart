@@ -1,4 +1,4 @@
-import { answer, bodyOf, newGuest, removeSignUp, signUp, updateSignUp, viewerOf } from "@/lib/server/events";
+import { answer, bodyOf, newGuest, pickDeck, removeSignUp, signUp, updateSignUp, viewerOf, vote } from "@/lib/server/events";
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -11,9 +11,12 @@ export async function POST(request: Request, { params }: Context) {
   return answer(async () => ({ event: await signUp(fresh ? { ...viewer, guest: fresh.guest } : viewer, id, name) }), fresh ? { "Set-Cookie": fresh.cookie } : {});
 }
 
-// A name or payment, by the host or the person themselves
+// A name or payment, the deck they'll play or a vote, by the host or the person themselves
 export async function PATCH(request: Request, { params }: Context) {
-  return answer(async () => ({ event: await updateSignUp(await viewerOf(request.headers), (await params).id, await bodyOf(request)) }));
+  return answer(async () => {
+    const viewer = await viewerOf(request.headers), { id } = await params, body = await bodyOf(request);
+    return { event: await ("deck" in body ? pickDeck : "vote" in body ? vote : updateSignUp)(viewer, id, body) };
+  });
 }
 
 export async function DELETE(request: Request, { params }: Context) {

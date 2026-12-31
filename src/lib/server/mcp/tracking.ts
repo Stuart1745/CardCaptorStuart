@@ -113,8 +113,8 @@ export function registerTrackingTools(server: McpServer, { uid }: Caller) {
     const events = (await listEvents({ isHost: true, guest: null })).filter(e => a.past || !isOver(e));
     if (!events.length) return text(a.past ? "There are no events." : "Nothing is coming up.");
     return text(...events.map(e => {
-      const paid = e.people?.filter(p => p.payment === "paid").length ?? 0;
-      return `- **${e.title}** (${e.kind}${e.box ? `, ${e.box.name}` : ""}): ${eventDay(e)}, ${eventTime(e)}. ${e.cancelled ? "CANCELLED" : spotsLine(e)}. ${e.price ? `${dollars(e.price)} a person, ${paid} paid` : "Free"}. ${SITE}/events/${e.id}`;
+      const decks = e.people?.flatMap(p => (p.deck?.id ? [p.deck.name] : [])) ?? [], paid = e.people?.filter(p => p.payment === "paid").length ?? 0;
+      return `- **${e.title}** (${e.kind}${e.box ? `, ${e.box.name}` : ""}): ${eventDay(e)}, ${eventTime(e)}. ${e.cancelled ? "CANCELLED" : spotsLine(e)}. ${e.price ? `${dollars(e.price)} a person, ${paid} paid` : "Free"}. ${decks.length ? `Decks picked: ${decks.join(", ")}. ` : ""}${SITE}/events/${e.id}`;
     }));
   });
 }
