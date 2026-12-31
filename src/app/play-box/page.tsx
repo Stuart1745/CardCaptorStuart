@@ -1,13 +1,13 @@
 "use client";
 
-import React, { useState, useEffect, useLayoutEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Package, Plus, TrendingUp, X, DollarSign, Image as ImageIcon } from "lucide-react";
-import { useAuth } from "@/components/AuthProvider";
+import { useAuth, useOwnerSpot } from "@/components/AuthProvider";
 import { isAdminUser } from "@/lib/admin";
 import { db } from "@/lib/firebase";
-import { LAST_BOXES } from "@/lib/offline";
+import { LAST_BOXES, keepLast, lastSeen, useBeforePaint } from "@/lib/lastSeen";
 import { collection, getDocs, addDoc, doc, setDoc, writeBatch } from "firebase/firestore";
 import type { MarketPrice } from "@/lib/marketPrice";
 import type { BoxEv } from "@/lib/boxEv";
@@ -114,16 +114,14 @@ const approx = (n: number) => (Math.abs(n * 100 - Math.round(n * 100)) > 1e-6 ? 
 
 /** What the page showed last time in this browser: shown at once, then brought up to date in place */
 interface LastSeen { boxes: PlayBox[]; releases: Record<string, string>; prices: Record<string, MarketPrice | null>; evs: Record<string, BoxEv | null>; costs: Record<string, number>; signedIn: boolean; admin: boolean }
-const readLast = (): LastSeen | null => { try { return JSON.parse(localStorage.getItem(LAST_BOXES) ?? "null"); } catch { return null; } };
-/** Before the browser paints; on the server there is nothing to do */
-const useBeforePaint = typeof window === "undefined" ? useEffect : useLayoutEffect;
+const readLast = () => lastSeen<LastSeen>(LAST_BOXES);
 
 export default function PlayBoxPage() {
   const { user, loading: signingIn } = useAuth();
   const [last, setLast] = useState<LastSeen | null>(null);
   useBeforePaint(() => { setLast(readLast()); }, []);
   // Until sign-in is back, whoever was here last
-  const signedIn = !!user || (signingIn && !!last?.signedIn), isAdmin = isAdminUser(user) || (signingIn && !!last?.admin), owner = isAdminUser(user);
+  const signedIn = !!user || (signingIn && !!last?.signedIn), isAdmin = isAdminUser(user) || (signingIn && !!last?.admin), owner = isAdminUser(user), ownerSpot = useOwnerSpot();
   // What was paid for each box: the owner's only (its own collection, owner-only in the rules)
   const [newCosts, setCosts] = useState<Record<string, number> | null>(null), costs = newCosts ?? last?.costs ?? {};
   useEffect(() => {
@@ -131,7 +129,7 @@ export default function PlayBoxPage() {
     let cancelled = false;
     getDocs(collection(db, BOX_COSTS))
       .then(s => { if (!cancelled) setCosts(Object.fromEntries(s.docs.map(d => [d.id, Number((d.data() as BoxCost).cost) || 0]))); })
-      .catch(() => { /* prices just don't show */ });
+      .catch(() => { if (!cancelled) setCosts(was => was ?? readLast()?.costs ?? {}); });
     return () => { cancelled = true; };
   }, [owner]);
   const router = useRouter();
@@ -194,12 +192,12 @@ export default function PlayBoxPage() {
     const ra = releases[firstCode(a)] ?? '', rb = releases[firstCode(b)] ?? '';
     return rb.localeCompare(ra) || a.name.trim().localeCompare(b.name.trim());
   }), [playBoxes, releases]);
-  // Shown once their order is known, so that nothing moves
-  const settled = playBoxes.length > 0 && (!!newReleases || !!last);
+  // Shown once their order is known, and who is looking (what was paid makes a box taller), so that nothing moves
+  const settled = playBoxes.length > 0 && (!!last || (!!newReleases && !signingIn && (!owner || !db || !!newCosts)));
   useEffect(() => {
     if (!stored || !newReleases || signingIn) return;
     const seen: LastSeen = { boxes: stored, releases: newReleases, prices: { ...last?.prices, ...livePrices }, evs: { ...last?.evs, ...evs }, costs: owner ? newCosts ?? last?.costs ?? {} : {}, signedIn: !!user, admin: owner };
-    try { localStorage.setItem(LAST_BOXES, JSON.stringify(seen)); } catch { /* full or private: it just opens slower */ }
+    keepLast(LAST_BOXES, seen);
   }, [stored, newReleases, livePrices, evs, newCosts, user, owner, signingIn, last]);
   const [newBox, setNewBox] = useState({ name: "", setCode: "", cost: "", marketPrice: "", type: "Play Booster Box", total: 30, imageUrl: "" });
   // Live set list from Scryfall (via /api/sets) — new sets show up here automatically.
@@ -293,8 +291,8 @@ export default function PlayBoxPage() {
             </div>
             <p className="text-paper-500 dark:text-paper-400 mt-1">Manage your sealed product inventory, draft boxes, and custom cubes.</p>
           </div>
-          {isAdmin && (
-            <div className="flex gap-2">
+          {ownerSpot !== null && (
+            <div className={`${ownerSpot} flex gap-2`}>
               <Link href="/play-box/results" className="flex flex-1 sm:flex-none items-center justify-center gap-2 px-4 py-2 rounded-lg font-medium bg-paper-100 text-paper-700 dark:bg-paper-800 dark:text-paper-200 hover:bg-paper-200 dark:hover:bg-paper-700 transition-colors">
                 <TrendingUp className="w-4 h-4" aria-hidden />
                 Box results
@@ -489,7 +487,7 @@ export default function PlayBoxPage() {
                 marketPack !== null && { key: "market", label: "Market", pack: marketPack, box: money(parseFloat(marketText!)) },
                 noEv && { key: "EV", label: "EV", pack: null, box: "" },
                 ev && { key: "EV", label: "EV", pack: ev.perPack, box: money(ev.perPack * box.total) },
-              ].filter(Boolean) as { key: string; label: string; pack: number | null; box: string }[], known = priceRows.filter((r): r is typeof r & { pack: number } => r.pack !== null);
+              ].filter(Boolean) as { key: string; label: string; pack: number | null; box: string }[];
 
               return (
               <Link href={`/play-box/${box.id}`} key={box.id} className="bg-white dark:bg-paper-900 border border-paper-200 dark:border-paper-800 rounded-xl overflow-hidden shadow-sm hover:shadow-md hover:border-paper-300 dark:hover:border-paper-700 transition-[box-shadow,border-color] duration-150 flex flex-col group relative">
@@ -583,18 +581,18 @@ export default function PlayBoxPage() {
                           </tr>
                         </thead>
                         <tbody>
-                          {known.map(r => (
+                          {priceRows.map(r => (
                             <tr key={r.key}>
                               <th scope="row" className="font-semibold text-paper-900 dark:text-paper-100 pr-2">{r.label}</th>
-                              <td className="pr-2">{r.box} ÷ {box.total}</td>
-                              <td className="pr-2">{approx(r.pack)} {money(r.pack)}</td>
-                              {cols.map(c => <td key={c.head} className="pr-2">{money(r.pack * c.packs)}</td>)}
+                              <td className="pr-2">{r.pack === null ? "…" : `${r.box} ÷ ${box.total}`}</td>
+                              <td className="pr-2">{r.pack === null ? "…" : `${approx(r.pack)} ${money(r.pack)}`}</td>
+                              {cols.map(c => <td key={c.head} className="pr-2">{r.pack === null ? "…" : money(r.pack * c.packs)}</td>)}
                             </tr>
                           ))}
                         </tbody>
                       </table>
-                      {live && <p className="mt-1.5 text-paper-500 dark:text-paper-400">Market is TCGplayer&rsquo;s market price, refreshed daily.</p>}
-                      {ev && <p className="mt-1 text-paper-500 dark:text-paper-400">EV is the average value of the cards you open (cards worth $1+).</p>}
+                      {(live || noPrice) && <p className="mt-1.5 text-paper-500 dark:text-paper-400">Market is TCGplayer&rsquo;s market price, refreshed daily.</p>}
+                      {(ev || noEv) && <p className="mt-1 text-paper-500 dark:text-paper-400">EV is the average value of the cards you open (cards worth $1+).</p>}
                     </div>
                     <dl className="grid grid-cols-2 divide-x divide-paper-100 dark:divide-paper-800 border-t border-paper-100 dark:border-paper-800 pt-3 text-xs">
                       {cols.map((col, i) => (

@@ -40,13 +40,14 @@ export function LoginButton({ labeled = false }: { labeled?: boolean }) {
 
   if (loading) {
     return (
-      <div className="h-10 px-4 rounded-lg bg-paper-100 dark:bg-paper-800 animate-pulse w-10 sm:w-32 md:w-10 lg:w-32"></div>
+      // As tall as the buttons below, or the whole page moves when it goes
+      <div key="wait" className="h-9 rounded-lg bg-paper-100 dark:bg-paper-800 animate-pulse w-10 sm:w-32 md:w-10 lg:w-32"></div>
     );
   }
 
   if (user) {
     return (
-      <div className="flex items-center gap-4">
+      <div key="in" className="flex items-center gap-4">
         <div className="text-sm hidden lg:block">
           <span className="text-paper-500 dark:text-paper-400">Signed in as </span>
           <span className="font-medium text-paper-900 dark:text-paper-100">{user.displayName}</span>
@@ -54,7 +55,7 @@ export function LoginButton({ labeled = false }: { labeled?: boolean }) {
         <button
           onClick={handleSignOut}
           aria-label="Sign out"
-          className="flex items-center gap-2 px-3 sm:px-4 py-2 text-sm font-medium text-paper-700 dark:text-paper-200 bg-white dark:bg-paper-800 border border-paper-300 dark:border-paper-700 rounded-lg hover:bg-paper-50 dark:hover:bg-paper-700 transition-colors"
+          className="flex items-center gap-2 h-9 px-3 sm:px-4 text-sm font-medium text-paper-700 dark:text-paper-200 bg-white dark:bg-paper-800 border border-paper-300 dark:border-paper-700 rounded-lg hover:bg-paper-50 dark:hover:bg-paper-700 transition-colors"
         >
           <LogOut className="w-4 h-4" />
           <span className={labelCls}>Sign Out</span>
@@ -67,7 +68,7 @@ export function LoginButton({ labeled = false }: { labeled?: boolean }) {
     <button
       onClick={handleSignIn}
       aria-label="Sign in with Google"
-      className="flex items-center gap-2 px-3 sm:px-4 py-2 text-sm font-medium text-on-accent bg-accent hover:bg-accent-hover rounded-lg transition-colors shadow-sm"
+      className="flex items-center gap-2 h-9 px-3 sm:px-4 text-sm font-medium text-on-accent bg-accent hover:bg-accent-hover rounded-lg transition-colors shadow-sm"
     >
       <LogIn className="w-4 h-4" />
       <span className={labelCls}>Sign in with Google</span>

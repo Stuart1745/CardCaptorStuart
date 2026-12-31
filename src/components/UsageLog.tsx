@@ -21,7 +21,11 @@ export function UsageLog() {
 const quiet = (path: string) => /^\/(events|connect|oauth|auth|login|life|decks\/games)(\/|$)/.test(path);
 const pageName = (path: string) => path.replace(/^\/(events|auth|oauth|trades)\/.+/, "/$1/…");
 const short = (s: string | null | undefined) => s?.replace(/\s+/g, " ").trim().slice(0, 60) || undefined;
-const vital = (m: { name: string; value: number; rating: string }) => track("vital", { name: m.name, value: Math.round(m.value * 1000) / 1000, rating: m.rating });
+/** What an element is, by its tag and first classes: never what it says */
+const named = (n: Node | null) => { const el = n instanceof Element ? n : n?.parentElement; return el ? [el.tagName.toLowerCase(), ...[...el.classList].slice(0, 6)].join(".").slice(0, 120) : "gone"; };
+const vital = (m: { name: string; value: number; rating: string; navigationURL?: string }) => track("vital", {
+  // A page's numbers are given when it is left, by when the address has changed: they say themselves whose they are
+  on: pageName(new URL(m.navigationURL || location.href, location.href).pathname), name: m.name, value: Math.round(m.value * 1000) / 1000, rating: m.rating });
 
 export function Recorder({ save }: { save: (batch: UsageBatch) => Promise<void> }) {
   const path = usePathname(), first = useRef(save);
@@ -55,7 +59,17 @@ export function Recorder({ save }: { save: (batch: UsageBatch) => Promise<void> 
       }
     });
     calls.observe({ type: "resource", buffered: true });
-    return () => { off.abort(); calls.disconnect(); stop(); };
+    // The page moving by itself (not after a tap), and what moved, topmost first
+    type Shift = PerformanceEntry & { value: number; hadRecentInput: boolean; sources?: { node: Node | null; previousRect: DOMRect; currentRect: DOMRect }[] };
+    const jumps = new PerformanceObserver(list => {
+      for (const e of list.getEntries() as Shift[]) {
+        if (e.hadRecentInput || e.value < 0.01) continue;
+        const moved = [...(e.sources ?? [])].sort((a, b) => a.previousRect.top - b.previousRect.top);
+        track("jump", { on: where(), value: Math.round(e.value * 1000) / 1000, after: Math.round(e.startTime), moved: moved.slice(0, 3).map(s => `${named(s.node)} ${Math.round(s.previousRect.top)}>${Math.round(s.currentRect.top)}`) });
+      }
+    });
+    try { jumps.observe({ type: "layout-shift", buffered: true }); } catch { /* not measured by this browser */ }
+    return () => { off.abort(); calls.disconnect(); jumps.disconnect(); stop(); };
   }, []);
   useEffect(() => { track("page", { on: pageName(path) }); }, [path]);
   useReportWebVitals(vital);

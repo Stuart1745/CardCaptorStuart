@@ -7,7 +7,7 @@ import { deleteDoc, doc, getDoc, updateDoc } from "firebase/firestore";
 import { QRCodeSVG } from "qrcode.react";
 import { ArrowLeft, Edit3, ExternalLink, Layers, Loader2, Share2, Shuffle, Star, Swords, Trash2, Users, X } from "lucide-react";
 import { DeckEditor } from "@/components/DeckEditor";
-import { useAuth } from "@/components/AuthProvider";
+import { useAuth, useOwnerSpot } from "@/components/AuthProvider";
 import { db } from "@/lib/firebase";
 import { isAdminUser } from "@/lib/admin";
 import { DEFAULT_DECKS, type Deck, type DeckCardEntry, deckSize, groupDeck, linkLabel, deckBracket, preconLabel, groupDeckByRole, hasRoles } from "@/lib/decks";
@@ -36,7 +36,7 @@ export default function DeckDetailsPage() {
   const id = params?.id as string;
   const router = useRouter();
   const { user } = useAuth();
-  const isAdmin = isAdminUser(user);
+  const isAdmin = isAdminUser(user), ownerSpot = useOwnerSpot();
 
   const [deck, setDeck] = useState<Deck | null>(() => DEFAULT_DECKS.find(d => d.id === id) ?? null);
   const [loading, setLoading] = useState(true);
@@ -275,22 +275,22 @@ export default function DeckDetailsPage() {
               className="flex items-center gap-2 px-3 py-1.5 text-sm bg-paper-100 dark:bg-paper-800 text-paper-700 dark:text-paper-300 rounded-lg hover:bg-paper-200 dark:hover:bg-paper-700 font-medium">
               <Share2 className="w-4 h-4" /> Share
             </button>
-            {isAdmin && (
+            {ownerSpot !== null && (
               <>
                 <Link href={`/decks/games?deck=${encodeURIComponent(deck.id)}`}
-                  className="flex items-center gap-2 px-3 py-1.5 text-sm bg-paper-100 dark:bg-paper-800 text-paper-700 dark:text-paper-300 rounded-lg hover:bg-paper-200 dark:hover:bg-paper-700 font-medium">
+                  className={`${ownerSpot} flex items-center gap-2 px-3 py-1.5 text-sm bg-paper-100 dark:bg-paper-800 text-paper-700 dark:text-paper-300 rounded-lg hover:bg-paper-200 dark:hover:bg-paper-700 font-medium`}>
                   <Swords className="w-4 h-4" /> Log a game
                 </Link>
                 {!!deck.cards?.length && <button type="button" onClick={() => setCopiesOpen(true)}
-                  className="flex items-center gap-2 px-3 py-1.5 text-sm bg-paper-100 dark:bg-paper-800 text-paper-700 dark:text-paper-300 rounded-lg hover:bg-paper-200 dark:hover:bg-paper-700 font-medium">
+                  className={`${ownerSpot} flex items-center gap-2 px-3 py-1.5 text-sm bg-paper-100 dark:bg-paper-800 text-paper-700 dark:text-paper-300 rounded-lg hover:bg-paper-200 dark:hover:bg-paper-700 font-medium`}>
                   <Layers className="w-4 h-4" /> My copies
                 </button>}
                 <button type="button" onClick={() => setIsEditorOpen(true)}
-                  className="flex items-center gap-2 px-3 py-1.5 text-sm bg-accent text-on-accent rounded-lg hover:bg-accent-hover font-medium shadow-sm">
+                  className={`${ownerSpot} flex items-center gap-2 px-3 py-1.5 text-sm bg-accent text-on-accent rounded-lg hover:bg-accent-hover font-medium shadow-sm`}>
                   <Edit3 className="w-4 h-4" /> Edit Deck
                 </button>
                 <button type="button" onClick={() => setConfirmDelete(true)}
-                  className="flex items-center gap-2 px-3 py-1.5 text-sm text-red-600 dark:text-red-400 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 font-medium">
+                  className={`${ownerSpot} flex items-center gap-2 px-3 py-1.5 text-sm text-red-600 dark:text-red-400 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 font-medium`}>
                   <Trash2 className="w-4 h-4" /> Delete
                 </button>
               </>

@@ -276,14 +276,15 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
                 ))}
               </div>
               <div className="mt-1.5 flex flex-wrap items-center gap-x-4 text-xs text-paper-600 dark:text-paper-300">
-                <p>{atMarket ? "Tap a price to see every card at it." : <>Cards are shown at: {labelOf(kindOfPrice)}.{unknown > 0 && ` ${plural(unknown, "card")} without a price count as $0.`} <button type="button" onClick={() => setPrice("market")} className="py-1.5 font-semibold underline underline-offset-2">Back to market</button></>}</p>
+                {/* In place of the hint, so the cards below stay where they are */}
+                <p role="status">{progress ? <span className="tabular-nums">Pricing {progress.done.toLocaleString("en-US")} of {plural(progress.total, "printing")}…</span> : atMarket ? "Tap a price to see every card at it." : <>Cards are shown at: {labelOf(kindOfPrice)}.{unknown > 0 && ` ${plural(unknown, "card")} without a price count as $0.`} <button type="button" onClick={() => setPrice("market")} className="py-1.5 font-semibold underline underline-offset-2">Back to market</button></>}</p>
                 {!wanted && api.rates && <button type="button" onClick={() => show("rates")} className="py-1.5 font-semibold underline underline-offset-2">{stores.rates ? `Edit ${stores.rates.name || "store"} rates` : `Add what ${stores.saved?.name || "your local store"} pays`}</button>}
                 {stores.failed && <button type="button" onClick={stores.again} className="py-1.5 font-semibold underline underline-offset-2">Card Kingdom didn&apos;t answer. Try again</button>}
               </div>
             </section>
           )}
 
-          {progress && (
+          {progress && !api?.kingdom && (
             <div role="status" className="mb-5 text-xs text-paper-600 dark:text-paper-300 tabular-nums">
               <span className="block h-1.5 mb-1 rounded-full bg-paper-200 dark:bg-paper-800 overflow-hidden"><span className="block h-full bg-sakura-400" style={{ width: `${(progress.done / progress.total) * 100}%` }} /></span>
               Getting today&apos;s prices: {progress.done.toLocaleString("en-US")} of {plural(progress.total, "printing")}

@@ -3,6 +3,7 @@
 // components/collection/useCollection.ts decides when to use them.
 
 import type { CollectionBinder, CollectionOp } from "@/lib/collection";
+import { forgetLast } from "@/lib/lastSeen";
 
 /** The site couldn't be reached, so it isn't known whether a change arrived */
 export class OfflineError extends Error {}
@@ -60,10 +61,7 @@ export async function keepPages(): Promise<void> {
 }
 
 /** Signing out: take the collection off this device. */
-/** What the Play Box page showed last, so that it opens settled (app/play-box/page.tsx) */
-export const LAST_BOXES = "ccs-play-box-v1";
-
 export async function forgetOffline(): Promise<void> {
-  try { localStorage.removeItem(LAST_BOXES); } catch { /* private mode */ }
+  forgetLast();
   await Promise.allSettled([run("kept", "readwrite", s => { s.clear(); }), run("waiting", "readwrite", s => { s.clear(); })]);
 }

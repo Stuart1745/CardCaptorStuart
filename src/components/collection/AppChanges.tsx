@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
+import { keepLast, lastSeen } from "@/lib/lastSeen";
 import { neutralBtn } from "../formStyles";
 import { Dialog, Problem } from "./ui";
 
@@ -12,8 +13,9 @@ const when = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "sh
 
 /** What connected AI apps did to the collection, each with a way to take it back. Nothing until one has. */
 export function AppChanges({ api, onUndone }: { api: AppChangesApi; onUndone: () => Promise<unknown> }) {
-  const [list, setList] = useState<AppChange[]>([]), [open, setOpen] = useState(false), [busy, setBusy] = useState<string | null>(null), [error, setError] = useState<string | null>(null);
-  const load = useCallback(() => api.load().then(setList, () => { /* the collection works without it */ }), [api]);
+  // As they were last time until today's are in: this line is above the cards, which would jump down
+  const [list, setList] = useState<AppChange[]>(() => lastSeen<AppChange[]>("app-changes") ?? []), [open, setOpen] = useState(false), [busy, setBusy] = useState<string | null>(null), [error, setError] = useState<string | null>(null);
+  const load = useCallback(() => api.load().then(l => { setList(l); keepLast("app-changes", l); }, () => { /* the collection works without it */ }), [api]);
   useEffect(() => { void load(); }, [load]);
   const last = list.find(c => !c.undone);
   if (!list.length) return null;

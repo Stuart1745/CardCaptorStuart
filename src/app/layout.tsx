@@ -53,6 +53,10 @@ export default function RootLayout({
       suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} ${brandFont.variable} h-full antialiased`}
     >
+      <head>
+        {/* Before anything is drawn: was the owner here last? (AuthProvider, useOwnerSpot) */}
+        <script dangerouslySetInnerHTML={{ __html: 'try{if(localStorage.getItem("ccs-owner"))document.documentElement.setAttribute("data-owner","")}catch{}' }} />
+      </head>
       <body suppressHydrationWarning className="min-h-screen flex flex-col w-full bg-paper-50 dark:bg-paper-950 text-paper-900 dark:text-paper-50 transition-colors duration-300">
         <AuthProvider>
           {/* First, so it is listening before the page starts */}

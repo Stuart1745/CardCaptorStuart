@@ -8,7 +8,7 @@ import { Layers, HeartPulse, Lightbulb, Plus, Shield, Swords, Users } from "luci
 import { DeckCard } from "@/components/DeckCard";
 import { deckValues } from "@/lib/cardPrices";
 import { DeckEditor } from "@/components/DeckEditor";
-import { useAuth } from "@/components/AuthProvider";
+import { useAuth, useOwnerSpot } from "@/components/AuthProvider";
 import { db } from "@/lib/firebase";
 import { isAdminUser } from "@/lib/admin";
 import { BRACKETS, BRACKET_SUMMARY, DEFAULT_DECKS, type Deck, deckBracket } from "@/lib/decks";
@@ -24,15 +24,18 @@ function matches(deck: Deck, f: Filter): boolean {
   return !!deck.pods?.includes(f.slice("pod:".length));
 }
 
+const NO_DECKS: Deck[] = [];
+
 export default function DecksPage() {
   const { user } = useAuth();
-  const isAdmin = isAdminUser(user);
+  const isAdmin = isAdminUser(user), ownerSpot = useOwnerSpot();
   const router = useRouter();
-  const [decks, setDecks] = useState<Deck[]>(DEFAULT_DECKS);
+  // Null until they have loaded: showing the built-in ones meanwhile made the page jump when they changed
+  const [loaded, setDecks] = useState<Deck[] | null>(null), decks = loaded ?? NO_DECKS;
   // Market value of each deck's printings, for signed-in visitors
   const [values, setValues] = useState<Record<string, number>>({});
   useEffect(() => {
-    if (!user) return;
+    if (!user || !decks.length) return;
     let cancelled = false;
     deckValues(decks)
       .then(v => { if (!cancelled) setValues(Object.fromEntries(Object.entries(v).map(([id, d]) => [id, d.total]))); })
@@ -70,7 +73,7 @@ export default function DecksPage() {
 
   useEffect(() => {
     const load = async () => {
-      if (!db) return;
+      if (!db || !navigator.onLine) return setDecks(was => was ?? DEFAULT_DECKS);
       try {
         const snap = await getDocs(collection(db, "decks"));
         if (snap.empty) {
@@ -82,12 +85,13 @@ export default function DecksPage() {
           }
           setDecks(DEFAULT_DECKS);
         } else {
-          const loaded = snap.docs.map(d => ({ id: d.id, ...d.data() } as Deck));
-          loaded.sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? "") || a.name.localeCompare(b.name));
-          setDecks(loaded);
+          const all = snap.docs.map(d => ({ id: d.id, ...d.data() } as Deck));
+          all.sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? "") || a.name.localeCompare(b.name));
+          setDecks(all);
         }
       } catch {
-        // Database unavailable: keep the built-in decks on screen.
+        // Database unavailable: the built-in decks.
+        setDecks(was => was ?? DEFAULT_DECKS);
       }
     };
     load();
@@ -107,20 +111,20 @@ export default function DecksPage() {
               <HeartPulse className="w-4 h-4" aria-hidden />
               Life counter
             </Link>
-            {isAdmin && (
+            {ownerSpot !== null && (
               <>
-              <Link href="/decks/build" className="flex flex-1 sm:flex-none items-center justify-center gap-2 px-4 py-2 font-medium rounded-lg transition-colors whitespace-nowrap bg-paper-100 dark:bg-paper-800 text-paper-700 dark:text-paper-200 hover:bg-paper-200 dark:hover:bg-paper-700">
+              <Link href="/decks/build" className={`${ownerSpot} flex flex-1 sm:flex-none items-center justify-center gap-2 px-4 py-2 font-medium rounded-lg transition-colors whitespace-nowrap bg-paper-100 dark:bg-paper-800 text-paper-700 dark:text-paper-200 hover:bg-paper-200 dark:hover:bg-paper-700`}>
                 <Lightbulb className="w-4 h-4" aria-hidden />
                 What can I build?
               </Link>
-              <Link href="/decks/games" className="flex flex-1 sm:flex-none items-center justify-center gap-2 px-4 py-2 font-medium rounded-lg transition-colors bg-paper-100 dark:bg-paper-800 text-paper-700 dark:text-paper-200 hover:bg-paper-200 dark:hover:bg-paper-700">
+              <Link href="/decks/games" className={`${ownerSpot} flex flex-1 sm:flex-none items-center justify-center gap-2 px-4 py-2 font-medium rounded-lg transition-colors bg-paper-100 dark:bg-paper-800 text-paper-700 dark:text-paper-200 hover:bg-paper-200 dark:hover:bg-paper-700`}>
                 <Swords className="w-4 h-4" aria-hidden />
                 Game log
               </Link>
               <button
                 type="button"
                 onClick={() => setIsEditorOpen(true)}
-                className="flex flex-1 sm:flex-none items-center gap-2 px-4 py-2 bg-accent hover:bg-accent-hover text-on-accent font-medium rounded-lg shadow-sm transition-colors justify-center"
+                className={`${ownerSpot} flex flex-1 sm:flex-none items-center gap-2 px-4 py-2 bg-accent hover:bg-accent-hover text-on-accent font-medium rounded-lg shadow-sm transition-colors justify-center`}
               >
                 <Plus className="w-4 h-4" />
                 New Deck
@@ -130,6 +134,16 @@ export default function DecksPage() {
           </div>
         </div>
 
+        {!loaded ? (
+          <div key="loading">
+            <p role="status" className="sr-only">Loading the decks…</p>
+            <div aria-hidden className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 animate-pulse motion-reduce:animate-none">
+              <div className="col-span-full h-32 rounded-xl bg-paper-100 dark:bg-paper-800" />
+              {Array.from({ length: 6 }, (_, i) => <div key={i} className="h-80 rounded-xl border border-paper-200 dark:border-paper-800 bg-white dark:bg-paper-900" />)}
+            </div>
+          </div>
+        ) : (
+        <React.Fragment key="decks">
         <div className="flex flex-col gap-2.5 mb-6" role="group" aria-label="Filter decks">
           <div className="flex flex-wrap items-center gap-2">
             <span className={rowLabel}><Layers className="w-4 h-4" aria-hidden /> Show:</span>
@@ -157,6 +171,8 @@ export default function DecksPage() {
             <DeckCard key={deck.id} deck={deck} onPodSelect={pickPod} value={values[deck.id]} />
           ))}
         </div>
+        </React.Fragment>
+        )}
       </div>
 
       {isEditorOpen && (
@@ -165,7 +181,7 @@ export default function DecksPage() {
           onClose={() => setIsEditorOpen(false)}
           onSaved={saved => {
             setIsEditorOpen(false);
-            setDecks(prev => [saved, ...prev.filter(d => d.id !== saved.id)]);
+            setDecks(prev => [saved, ...(prev ?? []).filter(d => d.id !== saved.id)]);
             router.push(`/decks/${saved.id}`);
           }}
         />

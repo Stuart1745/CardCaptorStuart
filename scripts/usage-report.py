@@ -160,6 +160,10 @@ for k in ("LCP", "INP", "CLS"):
     v = [e for e in of("vital") if e["name"] == k]
     if v: print(f"  {dict(LCP='Page shown', INP='Tap answered', CLS='Things jumping about')[k]}: usually {mid([e['value'] for e in v]):.3g}{'' if k == 'CLS' else ' ms'}, not good on {sum(e['rating'] != 'good' for e in v)} of {len(v)}")
 
+jumps = collections.defaultdict(list)
+for e in of("jump"): jumps[(e["on"], " / ".join(e["moved"][:1]))].append(e["value"])
+for (on, what), v in sorted(jumps.items(), key=lambda x: -sum(x[1]))[:10]: print(f"  Jumped on {on}: {len(v)}x, up to {max(v):.2f}, first to move: {what}")
+
 title("Most used")
 most(collections.Counter(f"{e['on']}  {re.sub(r'[$]?[0-9][0-9,.]*', '#', e['label'])}" for e in of("tap") + of("field") if e.get("label")), 30)
 

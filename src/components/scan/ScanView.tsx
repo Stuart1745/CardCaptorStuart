@@ -449,8 +449,8 @@ export function ScanView({ api, keep, into, groups }: { api: CollectionApi | nul
         {waiting > 0 && <p role="status" className="mb-3 text-sm font-medium">No connection. What you added is kept on this device and saved when you&apos;re back online.</p>}
         {(saving || notice) && <p role="status" className={`mb-3 text-sm font-medium ${notice?.bad ? "text-red-700 dark:text-red-300" : "text-emerald-700 dark:text-emerald-400"}`}>{saving ? "Saving…" : <>{notice!.text}. {to && isPile(to) && to.cards.length > 0 ? <Link href={`/collection/put-away?from=${encodeURIComponent(to.id)}`} className="underline underline-offset-2">Put them away</Link> : <Link href="/collection" className="underline underline-offset-2">See your binders</Link>}{notice!.undo && costing && <> <button type="button" onClick={() => { setCosting(false); void takeBack(); change(notice!.undo!, "Undone", false); }} className="underline underline-offset-2">Undo</button></>}</>}</p>}
         {!into && !tray.length && others.length > 0 && <section className="mb-4"><h3 className="font-semibold">Saved for later</h3><SavedGroups groups={others} busy={moving} onResume={g => void resume(g)} onDelete={drop} /></section>}
+        {!into && !tray.length && api?.costs && <Link href="/collection/groups" className={`${neutralBtn} min-h-11 mr-2 mb-2`}><ChartLine className="w-4 h-4" aria-hidden /> Profit by group</Link>}
         {!into && !tray.length && !!binders?.some(b => b.cards.length) && <button type="button" onClick={() => setDialog("cost")} className={`${neutralBtn} min-h-11 mr-2 mb-2`}>Set what earlier cards cost</button>}
-        {!into && !tray.length && api?.costs && <Link href="/collection/groups" className={`${neutralBtn} min-h-11 mb-2`}><ChartLine className="w-4 h-4" aria-hidden /> Profit by group</Link>}
         <ul className="divide-y divide-paper-200 dark:divide-paper-800">
           {tray.map(s => <ScanRow key={s.key} {...row(s)} />)}
         </ul>

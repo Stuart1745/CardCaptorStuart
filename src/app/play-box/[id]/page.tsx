@@ -4,7 +4,8 @@ import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { db } from "@/lib/firebase";
-import { useAuth } from "@/components/AuthProvider";
+import { useAuth, useOwnerSpot } from "@/components/AuthProvider";
+import { LAST_BOXES, lastSeen, useBeforePaint } from "@/lib/lastSeen";
 import { isAdminUser } from "@/lib/admin";
 import { deleteField, doc, getDoc, updateDoc, writeBatch } from "firebase/firestore";
 import { ManaIcon } from "@/components/ManaIcon";
@@ -12,7 +13,7 @@ import { Sparkle } from "@/components/Sparkle";
 import { FloatingPreview } from "@/components/FloatingPreview";
 import { BOX_COSTS, isReusableBox, jumpstartProduct, type BoxCost } from "@/lib/boxTypes";
 import { JumpstartGuide } from "@/components/JumpstartGuide";
-import { ContentWarnings } from "@/components/ContentWarnings";
+import { WarningsLine, useContentNotes } from "@/components/ContentWarnings";
 import { BoxEvPanel } from "@/components/BoxEvPanel";
 import { ArrowLeft, Package, Loader2, AlertCircle, BookOpen, Map as MapIcon, Star, Zap, Share2, Check, Settings, TrendingUp, X, Image as ImageIcon } from "lucide-react";
 
@@ -284,6 +285,17 @@ export default function PlayboxDetailsPage() {
   
   const [boxInfo, setBoxInfo] = useState<{ name: string, setCode: string, remaining: number, total: number, imageUrl?: string, type?: string }>({ name: "Loading...", setCode: "NEO", remaining: 0, total: 0 });
   const [box, setBox] = useState<PlayBox | null>(null);
+  // Nothing is drawn above what is already on the page, so that it doesn't jump while it fills. The box as
+  // the Play Box list last showed it comes first, then the box itself (`known`), then its guide and cards.
+  const [seen, setSeen] = useState(false), [known, setKnown] = useState(false), [guideIn, setGuideIn] = useState(false), [waited, setWaited] = useState(false);
+  useBeforePaint(() => {
+    const was = lastSeen<{ boxes: (PlayBox & { remaining: number; total: number })[] }>(LAST_BOXES)?.boxes.find(b => b.id === id);
+    if (was) { setBoxInfo(was); setSeen(true); }
+    // The warnings are drawn first; don't hold the page for them if they are slow
+    const t = setTimeout(() => setWaited(true), 2500);
+    return () => clearTimeout(t);
+  }, [id]);
+  const notes = useContentNotes("box", id), opened = known ? !!notes || waited || !boxInfo.total : seen && !!notes;
   const [cards, setCards] = useState<ScryfallCard[]>([]);
   const [loading, setLoading] = useState(true);
   const [isFetchingArchetypes, setIsFetchingArchetypes] = useState(false);
@@ -323,7 +335,7 @@ export default function PlayboxDetailsPage() {
   const [copied, setCopied] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const { user } = useAuth();
-  const isAdmin = isAdminUser(user);
+  const isAdmin = isAdminUser(user), ownerSpot = useOwnerSpot();
   // Last pack change, kept briefly so a mis-tap can be undone
   const [packToast, setPackToast] = useState<{ text: string; undo?: number; error?: boolean } | null>(null);
   const [isSavingPack, setIsSavingPack] = useState(false);
@@ -451,6 +463,7 @@ export default function PlayboxDetailsPage() {
         }
       }
       setBoxInfo(foundBox);
+      setKnown(true);
 
       // Jumpstart-style boxes (Jumpstart cube, Beginner Box) aren't drafted: they get the theme-pack
       // guide, so skip the draft archetypes and the full-set card scan.
@@ -469,7 +482,8 @@ export default function PlayboxDetailsPage() {
           if (data.mechanics?.length > 0) setGuideMechanics(data.mechanics);
           applyRatings(data);
         })
-        .catch(() => { /* API unavailable — SET_ARCHETYPES fallback already shown */ });
+        .catch(() => { /* API unavailable: the SET_ARCHETYPES fallback is shown */ })
+        .finally(() => setGuideIn(true));
 
       const fetchFullSet = async () => {
       setLoading(true);
@@ -971,34 +985,48 @@ export default function PlayboxDetailsPage() {
                 {copied ? <Check className="w-4 h-4 text-emerald-500" /> : <Share2 className="w-4 h-4" />}
                 {copied ? "Copied Link!" : "Share Link"}
               </button>
-              {isAdmin && (
-                <button type="button" onClick={() => setIsEditModalOpen(true)}
-                  className="flex items-center gap-2 px-3 py-1.5 text-sm bg-paper-100 text-paper-700 dark:bg-paper-800 dark:text-paper-300 rounded-lg hover:bg-paper-200 dark:hover:bg-paper-700 transition-colors font-semibold">
+              {ownerSpot !== null && (
+                <button type="button" onClick={() => setIsEditModalOpen(true)} disabled={!known}
+                  className={`${ownerSpot} flex items-center gap-2 px-3 py-1.5 text-sm bg-paper-100 text-paper-700 dark:bg-paper-800 dark:text-paper-300 rounded-lg hover:bg-paper-200 dark:hover:bg-paper-700 transition-colors font-semibold`}>
                   <Settings className="w-4 h-4" /> Edit
                 </button>
               )}
-              {isAdmin && !isReusableBox(boxInfo.type) && (
+              {ownerSpot !== null && !isReusableBox(boxInfo.type) && (
                 <Link href={`/play-box/results?box=${encodeURIComponent(id)}`}
-                  className="flex items-center gap-2 px-3 py-1.5 text-sm bg-paper-100 text-paper-700 dark:bg-paper-800 dark:text-paper-300 rounded-lg hover:bg-paper-200 dark:hover:bg-paper-700 transition-colors font-semibold">
+                  className={`${ownerSpot} flex items-center gap-2 px-3 py-1.5 text-sm bg-paper-100 text-paper-700 dark:bg-paper-800 dark:text-paper-300 rounded-lg hover:bg-paper-200 dark:hover:bg-paper-700 transition-colors font-semibold`}>
                   <TrendingUp className="w-4 h-4" /> Results
                 </Link>
               )}
-              {isAdmin && !isReusableBox(boxInfo.type) && (
-                <button type="button" onClick={() => changePacks(-1)} disabled={isSavingPack || boxInfo.remaining <= 0}
-                  className="flex items-center gap-2 px-4 py-1.5 text-sm bg-accent text-on-accent rounded-lg hover:bg-accent-hover transition-colors font-semibold shadow-sm disabled:opacity-50 disabled:cursor-not-allowed">
-                  <Package className="w-4 h-4" /> {boxInfo.remaining <= 0 ? "Box Empty" : "Open Pack"}
+              {ownerSpot !== null && !isReusableBox(boxInfo.type) && (
+                <button type="button" onClick={() => changePacks(-1)} disabled={!known || isSavingPack || boxInfo.remaining <= 0}
+                  className={`${ownerSpot} flex items-center gap-2 px-4 py-1.5 text-sm bg-accent text-on-accent rounded-lg hover:bg-accent-hover transition-colors font-semibold shadow-sm disabled:opacity-50 disabled:cursor-not-allowed`}>
+                  <Package className="w-4 h-4" /> {(known || seen) && boxInfo.remaining <= 0 ? "Box Empty" : "Open Pack"}
                 </button>
               )}
             </div>
           )}
         </div>
 
+        {!opened ? (
+          <div key="opening">
+            <p role="status" className="sr-only">Loading the box…</p>
+            <div aria-hidden className="space-y-6 animate-pulse motion-reduce:animate-none">
+              <div className="h-12 rounded-lg bg-paper-100 dark:bg-paper-800" />
+              <div className="h-24 rounded-lg bg-paper-100 dark:bg-paper-800" />
+              <div className="h-96 rounded-2xl border border-paper-200 dark:border-paper-800 bg-white dark:bg-paper-900" />
+            </div>
+          </div>
+        ) : (
+        <React.Fragment key="box">
         {/* Before the header, so the warning comes before the set's art */}
-        {boxInfo.total > 0 && boxInfo.setCode && <ContentWarnings kind="box" id={id} className="mb-6" />}
+        {boxInfo.total > 0 && boxInfo.setCode && <WarningsLine kind="box" notes={notes} className="mb-6" />}
 
         {/* The set's art beside the name, like a deck's commander card, instead of far off on the right */}
         <header className="flex items-center gap-5 sm:gap-7 mb-8">
-          {boxInfo.imageUrl || autoHeroImage ? (
+          {!jsProduct && !boxInfo.imageUrl && !autoHeroImage && (loading || !known) ? (
+            // The art is picked from the set's cards, which take a moment: keep its place beside the name
+            <span aria-hidden className="taped-photo shrink-0 w-24 sm:w-36 lg:w-44"><span className="flex items-center justify-center w-full aspect-[626/457] bg-paper-100 dark:bg-paper-800"><Package className="w-8 h-8 text-paper-400" /></span></span>
+          ) : boxInfo.imageUrl || autoHeroImage ? (
             // The set's art, shown whole as a photo taped into the letter (no fading wash)
             // eslint-disable-next-line @next/next/no-img-element
             <span className="taped-photo shrink-0 w-24 sm:w-36 lg:w-44"><img src={(boxInfo.imageUrl || autoHeroImage) as string} alt="" className="block w-full aspect-[626/457] object-cover" /></span>
@@ -1033,6 +1061,8 @@ export default function PlayboxDetailsPage() {
 
         {jsProduct ? (
           <JumpstartGuide product={jsProduct} />
+        ) : !guideIn ? (
+          <div key="guide" aria-hidden className="h-96 rounded-2xl border border-paper-200 dark:border-paper-800 bg-white dark:bg-paper-900 animate-pulse motion-reduce:animate-none" />
         ) : (
         <>
         {(() => {
@@ -1052,7 +1082,7 @@ export default function PlayboxDetailsPage() {
             setPreview({ kind: 'mechanic', name, cards: bestExamples(examples), anchor: e.currentTarget.getBoundingClientRect(), interactive });
 
           return (
-            <section className={`grid gap-6 items-start mb-12 ${packContents && showMechanics ? 'lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]' : ''}`}>
+            <section className={`grid gap-6 items-start mb-12 ${packContents && (showMechanics || loading) ? 'lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]' : ''}`}>
               {packContents && (
                 <div className="bg-white dark:bg-paper-900 p-5 md:p-6 rounded-2xl border border-paper-200 dark:border-paper-800 shadow-sm">
                   <h2 className="font-brand font-bold text-lg text-paper-900 dark:text-paper-100 washi-block flex items-center gap-2">
@@ -1090,6 +1120,7 @@ export default function PlayboxDetailsPage() {
                 </div>
               )}
 
+              {packContents && loading && <div key="mechanics" aria-hidden className="hidden lg:block h-96 rounded-2xl border border-paper-200 dark:border-paper-800 bg-white dark:bg-paper-900 animate-pulse motion-reduce:animate-none" />}
               {showMechanics && (
                 <div className="bg-white dark:bg-paper-900 p-5 md:p-6 rounded-2xl border border-paper-200 dark:border-paper-800 shadow-sm">
                   <h2 className="font-brand font-bold text-lg text-paper-900 dark:text-paper-100 washi-block flex items-center gap-2 mb-1">
@@ -1143,7 +1174,13 @@ export default function PlayboxDetailsPage() {
           );
         })()}
 
-        <section className="mb-12">
+        {loading ? (
+          <div key="cards" role="status" className="flex flex-col items-center justify-center py-20 mb-12 bg-white dark:bg-paper-900 rounded-2xl border border-paper-200 dark:border-paper-800 shadow-sm">
+            <Loader2 className="w-8 h-8 text-sakura-600 animate-spin mb-4" />
+            <p className="text-paper-500 dark:text-paper-400 font-medium">Loading the set from Scryfall. This can take a moment.</p>
+          </div>
+        ) : (
+        <section key="archetypes" className="mb-12">
           <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3 mb-5">
             <div>
               <h2 className="font-brand font-bold text-xl text-paper-900 dark:text-paper-100 washi-block flex items-center gap-2">
@@ -1175,12 +1212,7 @@ export default function PlayboxDetailsPage() {
             )}
           </div>
 
-          {loading ? (
-            <div className="flex flex-col items-center justify-center py-20 bg-white dark:bg-paper-900 rounded-2xl border border-paper-200 dark:border-paper-800 shadow-sm">
-              <Loader2 className="w-8 h-8 text-sakura-600 animate-spin mb-4" />
-              <p className="text-paper-500 dark:text-paper-400 font-medium">Loading the set from Scryfall. This can take a moment.</p>
-            </div>
-          ) : error ? (
+          {error ? (
             <div className="p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800/50 rounded-xl flex items-start gap-3">
               <AlertCircle className="w-5 h-5 text-red-600 dark:text-red-400 mt-0.5 flex-shrink-0" />
               <p className="text-sm font-medium text-red-800 dark:text-red-300">{error}</p>
@@ -1224,6 +1256,7 @@ export default function PlayboxDetailsPage() {
             </div>
           )}
         </section>
+        )}
 
         {manaFixing.length > 0 && !loading && !error && (() => {
           const isColorlessHelper = (c: ScryfallCard) =>
@@ -1252,12 +1285,14 @@ export default function PlayboxDetailsPage() {
         </>
         )}
 
-        {user && boxInfo.total > 0 && !isReusableBox(boxInfo.type) && boxInfo.setCode && (
+        {user && known && (jsProduct || (guideIn && !loading)) && boxInfo.total > 0 && !isReusableBox(boxInfo.type) && boxInfo.setCode && (
           // Expected value is for signed-in visitors (total > 0 = the box has loaded); what was
           // paid stays admin-only. Last on the page: how to play the set comes first.
           <BoxEvPanel setCode={boxInfo.setCode.split(",")[0].trim()} type={boxInfo.type || "Play Booster Box"}
             packs={boxInfo.total} remaining={boxInfo.remaining}
             paid={isAdmin && !isSharedMode ? paidCost || undefined : undefined} />
+        )}
+        </React.Fragment>
         )}
       </div>
 

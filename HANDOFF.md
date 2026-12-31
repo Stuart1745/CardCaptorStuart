@@ -327,6 +327,15 @@ Records how the **owner** uses the site, to see what to improve. Nobody else is 
 - `src/components/UsageLog.tsx` records pages, taps, fields used, errors, page speed and API times everywhere. Never log typed text. On the events, sign-in and app-connection pages it doesn't record what was tapped, because names and links show there.
 - The scanner and `useCollection` add their own events (`scan ...`, `collection ...`).
 - **Read it:** `python scripts/usage-report.py --days 14` (uses your gcloud sign-in). `--photos DIR` also saves the scanner's pictures; keep them out of this public repo.
+- **Jumps:** a `jump` event is the page moving by itself, with the page, how much and what moved first (tag and classes, never text). `vital` events carry the page they belong to in `on`; before 2026-12-31 they didn't, and a page's numbers were logged just after the next page opened.
+
+### Pages that don't jump
+
+Nothing may appear above something already on screen. What there is for that:
+
+- `src/lib/lastSeen.ts`: what a page showed last time in this browser (`lastSeen`, `keepLast`), read before the first paint (`useBeforePaint`) and then brought up to date in place. Used for the Play Box list, content warnings, the store's rates and changes by apps. Signing out clears all of it (`forgetLast`).
+- `useOwnerSpot()` (`AuthProvider.tsx`): the owner's links and buttons. Signing back in takes about a second on every load, so a small script in `layout.tsx` marks the page when the owner was here last, and those buttons are drawn from the start. It only decides what is drawn, never what is allowed.
+- Otherwise a placeholder, swapped for the real thing as a new element (give both a `key`), not one that pushes the rest down.
 - Test: `npm run test:usage`.
 
 ---

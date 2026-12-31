@@ -5,14 +5,12 @@ import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { ThemeToggle } from "./ThemeToggle";
 import { LoginButton } from "./LoginButton";
-import { useAuth } from "./AuthProvider";
+import { useOwnerSpot } from "./AuthProvider";
 import { Layers, Box, CalendarDays, Package, Plug, ScanLine, Search } from "lucide-react";
-import { isAdminUser } from "@/lib/admin";
 
 export function Navigation() {
   const pathname = usePathname();
-  const { user } = useAuth();
-  const isAdmin = isAdminUser(user);
+  const owner = useOwnerSpot();
 
   const links = [
     { href: "/play-box", label: "Play Box", icon: Package, requiresAdmin: false },
@@ -21,7 +19,7 @@ export function Navigation() {
     { href: "/cards", label: "Cards", icon: Search, requiresAdmin: false },
     { href: "/collection", label: "Collection", icon: Box, requiresAdmin: true },
     { href: "/connect", label: "Connect", icon: Plug, requiresAdmin: true },
-  ].filter(link => !link.requiresAdmin || isAdmin);
+  ].filter(link => !link.requiresAdmin || owner !== null);
   // On phones there is no room for these: Cards is the magnifier up top, Connect is in the footer
   const wide = new Set(["/cards", "/connect"]), crowded = links.filter(l => !wide.has(l.href)).length > 3;
 
@@ -36,8 +34,8 @@ export function Navigation() {
           </Link>
           <div className="order-3 md:order-2 w-full md:w-auto md:flex-1 flex items-center gap-0.5 sm:gap-1 -mx-2 md:mx-0 py-1.5 md:py-0 min-w-0 overflow-x-auto">
             {/* Phones only: the scanner is used there, and it is a tap away from every page */}
-            {isAdmin && (
-              <Link href="/scan" aria-current={pathname === "/scan" ? "page" : undefined} className="md:hidden flex items-center gap-1.5 ml-2 mr-0.5 px-2.5 py-2 rounded-md text-sm font-semibold whitespace-nowrap bg-sakura-700 text-white hover:bg-sakura-800">
+            {owner !== null && (
+              <Link href="/scan" aria-current={pathname === "/scan" ? "page" : undefined} className={`${owner} md:hidden flex items-center gap-1.5 ml-2 mr-0.5 px-2.5 py-2 rounded-md text-sm font-semibold whitespace-nowrap bg-sakura-700 text-white hover:bg-sakura-800`}>
                 <ScanLine className="w-4 h-4 hidden min-[380px]:block" aria-hidden /> Scan
               </Link>
             )}
@@ -49,14 +47,14 @@ export function Navigation() {
                   key={link.href}
                   aria-current={isActive ? "page" : undefined}
                   href={link.href}
-                  className={`${wide.has(link.href) ? "hidden md:flex" : "flex"} items-center gap-1.5 sm:gap-2 px-1.5 sm:px-3 py-2 rounded-md text-sm font-medium whitespace-nowrap transition-colors ${
+                  className={`${link.requiresAdmin ? owner : ""} ${wide.has(link.href) ? "hidden md:flex" : "flex"} items-center gap-1.5 sm:gap-2 px-1.5 sm:px-3 py-2 rounded-md text-sm font-medium whitespace-nowrap transition-colors ${
                     isActive
                       ? "gel-underline text-paper-900 dark:text-paper-50"
                       : "text-paper-600 dark:text-paper-300 hover:bg-paper-100 dark:hover:bg-paper-900 hover:text-paper-900 dark:hover:text-paper-50"
                   }`}
                 >
                   {/* More than three links only fit a phone without their icons */}
-                  <Icon className={`w-4 h-4 ${crowded ? "hidden sm:block" : ""}`} />
+                  <Icon className={`w-4 h-4 ${!crowded ? "" : owner ? "owner-away" : "hidden sm:block"}`} />
                   {link.label}
                 </Link>
               );
@@ -75,6 +73,6 @@ export function Navigation() {
 
 /** The owner's Connect page, in the footer on phones, where the menu has no room for it. */
 export function ConnectLink({ className }: { className?: string }) {
-  const { user } = useAuth();
-  return isAdminUser(user) ? <Link href="/connect" className={`md:hidden ${className ?? ""}`}>Connect</Link> : null;
+  const owner = useOwnerSpot();
+  return owner !== null ? <Link href="/connect" className={`${owner} md:hidden ${className ?? ""}`}>Connect</Link> : null;
 }
