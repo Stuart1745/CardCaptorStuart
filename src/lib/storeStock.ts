@@ -2,7 +2,8 @@
 // watched: each has a product search made for programs (lib/server/storeWatch.ts asks it). Here:
 // reading its listings, picking the ones that would do, and deciding what is news.
 
-import type { Want } from "@/lib/wants";
+import type { Grade } from "@/lib/storePrices";
+import type { PrintRef, Want } from "@/lib/wants";
 
 /** users/{uid}/settings/shop: which store, and what to say */
 export interface Shop { name: string; /** Host name of its online store */ domain: string; /** "any": when a wanted card comes in. "price": only at my price or less, for cards that have one */ when: "any" | "price" }
@@ -28,7 +29,7 @@ export interface Shelf {
 /** A product as the store's search gives it (UCP catalog) */
 export interface Listing {
   title: string; url?: string; handle?: string;
-  variants?: { title?: string; price?: { amount: number; currency: string }; availability?: { available?: boolean } }[];
+  variants?: { /** Its number in the store's cart */ id?: string; /** Copies, when the store says */ q?: number; title?: string; price?: { amount: number; currency: string }; availability?: { available?: boolean } }[];
 }
 
 const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/&amp;/g, "&").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -50,25 +51,39 @@ export function readTitle(title: string): { name: string; set: string; number: s
 /** Sets that stores call something else than Scryfall does */
 const SET: Record<string, string> = { list: "plst" };
 
-/** The cheapest copy on the shelf that would do for a want */
-export function onShelf(want: Pick<Want, "n" | "only" | "f">, listings: Listing[], domain: string): Pick<Shelf, "usd" | "t" | "u" | "n"> | null {
+/** How a store writes a condition: "Near Mint Foil", "LP", "Light Play" */
+const gradeOf = (s: string): Grade | undefined => (/near mint|\bnm\b/i.test(s) ? "NM" : /light|slight|excellent|\b[ls]p\b/i.test(s) ? "LP" : /moderate|very good|\bmp\b/i.test(s) ? "MP" : /heav|\bhp\b/i.test(s) ? "HP" : /damage|poor|\bdm?g?\b/i.test(s) ? "DM" : undefined);
+
+/** A copy for sale: "CMM #445, Near Mint" */
+export interface ShelfCopy { usd: number; t: string; u: string; q: number; set: string; number: string; foil: boolean; c?: Grade; v?: string }
+
+/** Every copy on the shelf that would do for a card, whatever its condition */
+export function copiesOnShelf(want: Pick<Want, "n" | "only" | "some" | "not" | "f">, listings: Listing[], domain: string): ShelfCopy[] {
   const names = new Set([plain(want.n), plain(want.n.split(" // ")[0])]);
-  let best: Pick<Shelf, "usd" | "t" | "u" | "n"> | null = null, n = 0;
+  const out: ShelfCopy[] = [];
   for (const l of listings) {
     const t = readTitle(l.title);
     if (!t || !(names.has(plain(t.name)) || names.has(plain(t.name.split("//")[0]))) || NOT_PLAYED.test(l.title) || FOREIGN.test(l.title)) continue;
     const set = SET[t.set.toLowerCase()] ?? t.set.toLowerCase();
-    if (want.only && (want.only.s.toLowerCase() !== set || plainNumber(want.only.cn) !== plainNumber(t.number))) continue;
+    const is = (p: PrintRef) => p.s.toLowerCase() === set && plainNumber(p.cn) === plainNumber(t.number);
+    if (want.only ? !is(want.only) : want.some?.length ? !want.some.some(is) : want.not?.some(is)) continue;
     for (const v of l.variants ?? []) {
       const grade = v.title && v.title !== "Default Title" ? v.title : "", foil = FOIL.test(t.notes) || FOIL.test(grade), usd = (v.price?.amount ?? 0) / 100;
       if (v.availability?.available !== true || v.price?.currency !== "USD" || !(usd > 0) || FOREIGN.test(grade)) continue;
       if ((want.f === "foil" && !foil) || (want.f === "normal" && foil)) continue;
-      n++;
-      if (best && best.usd! <= usd) continue;
-      best = { usd, t: [`${t.set} #${t.number}`, t.notes, grade].filter(Boolean).join(", "), u: linkTo(l, domain) };
+      const c = gradeOf(grade), q = v.q ?? 1;
+      if (q > 0) out.push({ usd, t: [`${t.set} #${t.number}`, t.notes, grade].filter(Boolean).join(", "), u: linkTo(l, domain), q, set, number: plainNumber(t.number), foil, ...(c ? { c } : {}), ...(v.id ? { v: v.id } : {}) });
     }
   }
-  return best && { ...best, n };
+  return out;
+}
+
+/** The cheapest copy on the shelf that would do for a want */
+export function onShelf(want: Pick<Want, "n" | "only" | "some" | "not" | "f">, listings: Listing[], domain: string): Pick<Shelf, "usd" | "t" | "u" | "n"> | null {
+  const all = copiesOnShelf(want, listings, domain);
+  if (!all.length) return null;
+  const { usd, t, u } = all.reduce((a, b) => (b.usd < a.usd ? b : a));
+  return { usd, t, u, n: all.length };
 }
 
 /** The listing's page, only ever on the store's own site */

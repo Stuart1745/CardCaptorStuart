@@ -1,44 +1,27 @@
 // Looks on the local store's online shelf for the cards on the want list (lib/storeStock.ts), a few times
 // a day, and sends one notification for what came in. .github/workflows/stock.yml asks for it.
 //
-// Only through the product search that Shopify's stores offer to programs, signed (lib/server/webBot.ts),
-// about one card a second, and never past a refusal: when the store says no or slow down, that is the
+// Only through the search the store itself gave this site a key for (lib/server/storeSearch.ts), about one
+// card a second, and never past a refusal: when the store says no or slow down, that is the
 // end of it until the next time.
 import { onShelf, shelved, stockAlert, type InStock, type Listing, type Shop } from "@/lib/storeStock";
 import type { Want } from "@/lib/wants";
 import { ConflictError, commit, getDoc, listDocs, type Write } from "./firestore";
 import { sendToAll } from "./push";
-import { PROFILE, signed, signingKey, type SigningKey } from "./webBot";
+import { searchStore, storeToken } from "./storeSearch";
 
 /** users/{uid}/alerts/stock: when it was last looked, and what is still to be said (JSON of InStock[]) */
 interface State { at: string; tell: string }
 export type Ask = (domain: string, name: string) => Promise<Listing[]>;
 export type Looked = "off" | "early" | { looked: number; left: number; inStock: number };
 
-class Refused extends Error {}
-const PAUSE = 1100, PAGE = 50, SAVE_EVERY = 15;
+const PAUSE = 1100, SAVE_EVERY = 15;
 
-/** Everything in stock (the search's own default) that the store's search finds for a card's name */
-export const askStore = (key: SigningKey): Ask => async (domain, name) => {
+/** What the store's search has under a card's name. Only with the key the store made for this site. */
+const askWith = (token: string): Ask => async (domain, name) => {
   await new Promise(r => setTimeout(r, PAUSE));
-  const url = `https://${domain}/api/ucp/mcp`;
-  const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "search_catalog", arguments: { meta: { "ucp-agent": { profile: PROFILE } }, catalog: { query: name, pagination: { limit: PAGE }, context: { address_country: "US", currency: "USD" } } } } });
-  const res = await fetch(url, {
-    method: "POST", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(20_000),
-    headers: { Accept: "application/json, text/event-stream", "User-Agent": "CardcaptorStuart/1.0 (+https://ccs.stuartrampy.me)", ...signed(url, body, key) },
-    body,
-  });
-  if (!res.ok) throw new Refused(`The store answered ${res.status}`);
-  return readAnswer(await res.json());
+  return (await searchStore(domain, [name], token))[name] ?? [];
 };
-
-export function readAnswer(body: unknown): Listing[] {
-  const { result, error } = body as { result?: { isError?: boolean; structuredContent?: { products?: Listing[] }; content?: { text?: string }[] }; error?: { message?: string } };
-  if (error || result?.isError) throw new Refused(`The store's search said: ${(error?.message ?? result?.content?.[0]?.text ?? "no").slice(0, 200)}`);
-  const found = result?.structuredContent ?? JSON.parse(result?.content?.[0]?.text ?? "null") as { products?: Listing[] } | null;
-  if (!Array.isArray(found?.products)) throw new Refused("The store's search answered something else");
-  return found.products;
-}
 
 /**
  * Look for an account's wants, those not looked for the longest first, until `seconds` are up.
@@ -47,7 +30,7 @@ export function readAnswer(body: unknown): Listing[] {
 export async function checkStock(uid: string, { gap = 2.5, seconds = 200, ask, send = sendToAll, now = () => new Date() }: { gap?: number; seconds?: number; ask?: Ask; send?: typeof sendToAll; now?: () => Date } = {}): Promise<Looked> {
   const at = `users/${uid}`, stateAt = `${at}/alerts/stock`, shop = (await getDoc<Shop>(`${at}/settings/shop`))?.data;
   if (!shop?.domain) return "off";
-  if (!ask) { const key = await signingKey(); if (!key) return "off"; ask = askStore(key); }
+  if (!ask) { const token = await storeToken(); if (!token) return "off"; ask = askWith(token); }
   const began = now().getTime(), state = await getDoc<State>(stateAt);
   if (state && began - Date.parse(state.data.at) < gap * 3_600_000) return "early";
   // Taken before looking, so that two at once don't both ask

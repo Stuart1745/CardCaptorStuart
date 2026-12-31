@@ -2,6 +2,7 @@
 // document a card. The page (components/wants) writes what is wanted; the daily check
 // (lib/server/wants.ts) writes what it costs and says when a price is met. Both price a card here.
 
+import type { Grade } from "@/lib/storePrices";
 import type { Shelf } from "@/lib/storeStock";
 
 /** A printing as Scryfall's search gives it */
@@ -15,17 +16,22 @@ export interface WantPrint {
 /** The cheapest way to get a card */
 export interface WantPrice { usd: number; /** Scryfall ID */ id: string; s: string; sn: string; cn: string; f?: "foil" | "etched"; /** TCGplayer product */ t?: number }
 
-export interface Want {
+/** A printing, as much of it as a store needs to be asked for it */
+export interface PrintRef { id: string; s: string; sn: string; cn: string }
+/** Which printings of a card will do: one, any of some, or any but some. None of them: any that can be played. */
+export interface Which { only?: PrintRef; some?: PrintRef[]; not?: PrintRef[] }
+
+export interface Want extends Which {
   id: string;
   /** Name */
   n: string;
   /** Scryfall's oracle ID: the same for every printing of a card */
   o: string;
-  /** Only this printing. Left out when any will do. */
-  only?: { id: string; s: string; sn: string; cn: string };
   /** Only this finish (foil includes etched). Left out when either will do. */
   f?: "normal" | "foil";
   q: number;
+  /** The worst condition that will do. Left out: as set for all orders (lib/shopping.ts). */
+  c?: Grade;
   /** Say so when it costs this or less */
   target?: number;
   /** Date added */
@@ -51,13 +57,25 @@ export const atTarget = (w: Pick<Want, "now" | "target">) => w.target !== undefi
 
 const FOREIGN = new Set(["ja", "fr", "de", "es", "it", "ko", "pt", "ru", "zhs", "zht"]);
 /** Whether a printing counts for "any printing". World Championship decks and Collectors' Editions are cheap but can't be played. */
-const ordinary = (p: WantPrint) => p.set_type !== "memorabilia" && p.border_color !== "gold" && !p.oversized && !FOREIGN.has(p.lang ?? "en");
+export const ordinary = (p: WantPrint) => p.set_type !== "memorabilia" && p.border_color !== "gold" && !p.oversized && !FOREIGN.has(p.lang ?? "en");
+
+export const takes = (w: Which, p: WantPrint) => (w.only ? p.id === w.only.id : w.some?.length ? w.some.some(x => x.id === p.id) : ordinary(p) && !w.not?.some(x => x.id === p.id));
+export const asWhich = (mode: "any" | "only" | "not", l: PrintRef[]): Which => ({ only: mode === "only" && l.length === 1 ? l[0] : undefined, some: mode === "only" && l.length > 1 ? l : undefined, not: mode === "not" && l.length ? l : undefined });
+/** Two choices of printings that come to the same */
+export const sameWhich = (a: Which, b: Which) => { const k = (w: Which) => `${w.only?.id ?? ""}|${(w.some ?? []).map(p => p.id).sort().join()}|${(w.not ?? []).map(p => p.id).sort().join()}`; return k(a) === k(b); };
+const setsOf = (l: PrintRef[]) => { const s = [...new Set(l.map(p => p.s.toUpperCase()))]; return s.length > 3 ? `${l.length} printings` : s.join(", "); };
+/** "CMM #703", "CMM or C21", "any printing but SLD" */
+export const whichSays = (w: Which) => (w.only ? `${w.only.s.toUpperCase()} #${w.only.cn}` : w.some?.length ? `one of ${w.some.length}: ${setsOf(w.some)}` : w.not?.length ? `any printing but ${setsOf(w.not)}` : "any printing");
+/** What a printing costs in each finish that would do */
+export const finishesOf = (p: WantPrint, f?: Want["f"]): { f?: "foil" | "etched"; usd?: number }[] =>
+  ([[undefined, "nonfoil", p.prices.usd], ["foil", "foil", p.prices.usd_foil], ["etched", "etched", p.prices.usd_etched]] as const)
+    .filter(([x, has]) => (!f || (f === "foil") === !!x) && p.finishes.includes(has)).map(([x, , usd]) => ({ ...(x ? { f: x } : {}), ...(usd ? { usd: parseFloat(usd) } : {}) }));
 
 /** The cheapest printing and finish that would do, or nothing when none has a price. */
-export function cheapest(want: Pick<Want, "only" | "f">, prints: WantPrint[]): WantPrice | undefined {
+export function cheapest(want: Which & Pick<Want, "f">, prints: WantPrint[]): WantPrice | undefined {
   let best: WantPrice | undefined;
   for (const p of prints) {
-    if (want.only ? p.id !== want.only.id : !ordinary(p)) continue;
+    if (!takes(want, p)) continue;
     for (const [price, f] of [[want.f === "foil" ? null : p.prices.usd, undefined], [want.f === "normal" ? null : p.prices.usd_foil, "foil"], [want.f === "normal" ? null : p.prices.usd_etched, "etched"]] as const) {
       const usd = price ? parseFloat(price) : 0, t = f === "etched" ? p.tcgplayer_etched_id ?? p.tcgplayer_id : p.tcgplayer_id;
       if (usd > 0 && (!best || usd < best.usd)) best = { usd, id: p.id, s: p.set, sn: p.set_name, cn: p.collector_number, ...(f ? { f } : {}), ...(t ? { t } : {}) };

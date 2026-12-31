@@ -61,9 +61,9 @@ export function PutAway({ api, own }: { api: CollectionApi; own: PutAwayApi | nu
   const tradeTo = useMemo((): Dest => { const b = binders && tradeBinder(binders, rules); return b ? { id: b.id, name: b.binder } : { name: "Trade" }; }, [binders, rules]);
   // Staples the staples binder doesn't have yet, once there is such a binder
   const box = useMemo(() => { const b = binders && stapleBinder(binders, rules.staples); return b && b.id !== from?.id ? b : undefined; }, [binders, rules, from]);
-  const { all } = useStaples(!!box), [plain, setPlain] = useState<ReadonlySet<string>>(new Set());
-  const staples = useMemo((): Record<string, number> => (!box || !all || !binders ? {} : Object.fromEntries(stapleStates(chosenStaples(all, rules.staples ?? START_STAPLES), binders, rules, box)
-    .flatMap(x => (x.pull?.from === from?.id && x.pull ? [`${x.pull.from}/${x.pull.key}`] : [])).filter(k => !plain.has(k)).map(k => [k, 1]))), [box, all, binders, rules, from, plain]);
+  const { all, cycles } = useStaples(!!box), [plain, setPlain] = useState<ReadonlySet<string>>(new Set());
+  const staples = useMemo((): Record<string, number> => (!box || !all || !binders ? {} : Object.fromEntries(stapleStates(chosenStaples(all, rules.staples ?? START_STAPLES, cycles ?? []), binders, rules, box)
+    .flatMap(x => (x.pull?.from === from?.id && x.pull ? [`${x.pull.from}/${x.pull.key}`] : [])).filter(k => !plain.has(k)).map(k => [k, 1]))), [box, all, cycles, binders, rules, from, plain]);
   const piles = useMemo(() => {
     if (!binders || !from || !sets) return [];
     const at = homes(binders, sets, rules, [from.id]), name = (id: string) => binders.find(b => b.id === id && b.id !== from.id)?.binder;

@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import React, { useMemo, useState } from "react";
-import { Copy, FolderInput, Heart, ListPlus, Loader2 } from "lucide-react";
+import { Copy, FolderInput, Heart, ListPlus, Loader2, ShoppingCart } from "lucide-react";
 import { newBinderId, type CollectionCard, type CollectionOp } from "@/lib/collection";
+import { cardKey } from "@/lib/cardName";
 import { collectionCall, formatPrice } from "@/lib/cardPrices";
 import { deckBinder, findCopies, isBasic } from "@/lib/deckCopies";
 import type { Deck, DeckCardEntry } from "@/lib/decks";
@@ -43,7 +44,7 @@ export function DeckCopies({ api, deck, priceOf, onClose }: { api: CollectionApi
       const found: ScryPrint[] = [], ask = missing.map(x => (x.need.id ? { id: x.need.id } : { name: x.need.name }));
       for (let i = 0; i < ask.length; i += 75) found.push(...await collectionCall<ScryPrint>(ask.slice(i, i + 75)));
       const add = missing.flatMap((x): CollectionCard[] => {
-        const c = found.find(f => (x.need.id ? f.id === x.need.id : f.name.split(" // ")[0] === x.need.name.split(" // ")[0]));
+        const c = found.find(f => (x.need.id ? f.id === x.need.id : cardKey(f.name) === cardKey(x.need.name)));
         if (!c) return [];
         const p = toPrinting(c);
         return [{ id: p.id, n: p.n, s: p.s, sn: p.sn, cn: p.cn, r: p.r, q: x.missing, a: todayDate(), f: x.need.foil ? (p.finishes.includes("foil") ? "foil" : "etched") : undefined }];
@@ -86,7 +87,8 @@ export function DeckCopies({ api, deck, priceOf, onClose }: { api: CollectionApi
             <section>
               <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                 <h3 className="font-semibold">Missing</h3>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
+                  <Link href={`/collection/order?deck=${encodeURIComponent(deck.id)}`} className={primaryBtn}><ShoppingCart className="w-4 h-4" aria-hidden /> Order them</Link>
                   <button type="button" onClick={() => void copy()} className={neutralBtn}><Copy className="w-4 h-4" aria-hidden /> {copied ? "Copied" : "Copy"}</button>
                   <button type="button" disabled={busy} onClick={() => void wish()} className={neutralBtn}>{busy ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden /> : <ListPlus className="w-4 h-4" aria-hidden />} Save as a list</button>
                 </div>

@@ -6,11 +6,11 @@ import * as z from "zod/v4";
 import type { BoxEv } from "@/lib/boxEv";
 import { costOf, fromDoc, newestOpening, packsOf, worthOf, type OpeningDoc, type Pull } from "@/lib/boxResults";
 import { BOX_COSTS } from "@/lib/boxTypes";
-import { cardKey } from "@/lib/deckText";
+import { askName, cardKey } from "@/lib/cardName";
 import { eventDay, eventTime, isOver, dollars, spotsLine } from "@/lib/events";
 import { byDeck, deckName, newestFirst, percent, type Game } from "@/lib/games";
 import { dayBefore, movers, ownedCards, priceKey, readHistory, startIndex, withTotals, worthOver, type GridDoc, type IndexDoc, type Mover } from "@/lib/priceHistory";
-import { MAX_WANTS, atTarget, byCloseness, oracleOf, priced, printsOf, utcDay, type Want } from "@/lib/wants";
+import { MAX_WANTS, atTarget, byCloseness, oracleOf, priced, printsOf, utcDay, whichSays, type Want } from "@/lib/wants";
 import { readCollection } from "../collection";
 import { listEvents } from "../events";
 import { commit, listDocs, type Write } from "../firestore";
@@ -21,7 +21,7 @@ import { OVERWRITE, READ, WRITE, deckSummaries, money, plural, scryfallPrintings
 const wantsOf = async (uid: string) => (await listDocs<Omit<Want, "id">>(`users/${uid}/wants`)).map(d => ({ ...d.data, id: d.id }) as Want);
 const inFinish = (f?: string) => (f === "etched" ? " etched foil" : f ? ` ${f}` : "");
 const wantLine = (w: Want) => [
-  `- ${w.q > 1 ? `${w.q} ` : ""}**${w.n}**${w.only ? `, only ${w.only.sn} (${w.only.s.toUpperCase()}) ${w.only.cn}` : ""}${w.f ? `, ${w.f} only` : ""}`,
+  `- ${w.q > 1 ? `${w.q} ` : ""}**${w.n}**${w.only ? `, only ${w.only.sn} (${w.only.s.toUpperCase()}) ${w.only.cn}` : w.some?.length || w.not?.length ? `, ${whichSays(w)}` : ""}${w.f ? `, ${w.f} only` : ""}`,
   w.now ? `now ${money(w.now.usd)} (${w.now.s.toUpperCase()} ${w.now.cn}${inFinish(w.now.f)})` : "no price",
   w.target !== undefined && `waiting for ${money(w.target)}${atTarget(w) ? ", AT THAT PRICE" : ""}`,
   w.low && `lowest ${money(w.low.usd)} on ${w.low.on}`,
@@ -141,7 +141,7 @@ export function registerTrackingEdits(server: McpServer, { uid }: Caller) {
     const prints = await printsOf(ids.map(p => oracleOf(p!)), search), today = utcDay(), said: string[] = [], next = new Map<string, Want>();
     cards.forEach((c, i) => {
       const p = ids[i]!, o = oracleOf(p), list = [...have.filter(w => !next.has(w.id)), ...next.values()];
-      const was = list.find(w => w.o === o && (c.set ? w.only?.id === p.id : !w.only)), target = c.target_price === undefined ? was?.target : c.target_price ?? undefined, f = c.finish ?? was?.f;
+      const was = list.find(w => w.o === o && (c.set ? w.only?.id === p.id : !w.only && !w.some?.length)), target = c.target_price === undefined ? was?.target : c.target_price ?? undefined, f = c.finish ?? was?.f;
       // A new price or finish starts over: what was said about the old one no longer counts
       const { hit, low, shop, ...kept } = was ?? { id: crypto.randomUUID(), a: today, n: p.name, o, img: p.id, q: 1, ...(c.set ? { only: { id: p.id, s: p.set, sn: p.set_name, cn: p.collector_number } } : {}) } as Want;
       const w = priced({ ...kept, q: c.quantity ?? kept.q, f, target, ...(f === was?.f ? { low, shop, ...(target === was?.target ? { hit } : {}) } : {}) }, prints.get(o) ?? [], today).want;
@@ -173,7 +173,7 @@ async function lookUp(ask: ({ name: string } | { set: string; collector_number: 
   for (let tries = 0; tries < 3 && !res?.ok; tries++) {
     if (tries) await new Promise(r => setTimeout(r, 2500 * tries));
     res = await fetch("https://api.scryfall.com/cards/collection", {
-      method: "POST", cache: "no-store", signal: AbortSignal.timeout(20_000), body: JSON.stringify({ identifiers: ask }),
+      method: "POST", cache: "no-store", signal: AbortSignal.timeout(20_000), body: JSON.stringify({ identifiers: ask.map(a => ("name" in a ? { name: askName(a.name) } : a)) }),
       headers: { "User-Agent": "CardcaptorStuart/1.0 (+https://ccs.stuartrampy.me)", Accept: "application/json", "Content-Type": "application/json" },
     }).catch(() => null);
   }

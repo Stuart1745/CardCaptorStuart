@@ -2,7 +2,7 @@ name: Refresh limited stats and pack contents
 
 # Rebuilds data/limited-stats/ from 17Lands' public datasets (CC BY 4.0) and
 # data/pack-contents/ from MTGJSON booster configs, and data/content-notes.json from
-# Scryfall's art tags, and public/build/ (card facts and precon lists).
+# Scryfall's art tags, and public/build/ (card facts, precon lists, and land and mana rock cycles).
 # Incremental: only sets whose 17Lands file changed are rebuilt, and new sets are picked up
 # automatically once 17Lands publishes them (~2 weeks after release). A commit to main
 # redeploys the app through Firebase App Hosting.
@@ -66,6 +66,10 @@ jobs:
       - name: Build card facts and precon lists for "What can I build?" (Scryfall, MTGJSON)
         if: ${{ !cancelled() }}
         run: python -I scripts/build_deck_ideas.py
+
+      - name: Build land and mana rock cycles (Scryfall)
+        if: ${{ !cancelled() }}
+        run: python -I scripts/build_cycles.py
 
       - name: Commit changes
         # Keep the sets that built even if another set failed (the build step still

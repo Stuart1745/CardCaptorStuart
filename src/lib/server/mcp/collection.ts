@@ -4,7 +4,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { CollectionError, CONDITIONS, LANGUAGES, isList, newBinderId, type CardChange, type CollectionBinder, type CollectionCard, type CollectionOp } from "@/lib/collection";
 import { binderNamed, describeCard, pickCards, type Picked } from "@/lib/collectionPicks";
-import { cardKey } from "@/lib/deckText";
+import { askName, cardKey } from "@/lib/cardName";
 import { readCollection } from "../collection";
 import { appChanges, changeAs, undoAppChange } from "../collectionHistory";
 import { forgetCollection } from "./cards";
@@ -23,7 +23,7 @@ const from = binder.optional().describe("Binder or deck they are in. Leave out t
 interface Print { id: string; name: string; set: string; set_name: string; collector_number: string; rarity: string; finishes: string[]; digital?: boolean; prices?: Record<string, string | null> }
 const RARITY: Record<string, string> = { common: "C", uncommon: "U", rare: "R", mythic: "M", special: "S", bonus: "B" };
 type Asked = { name: string; set?: string; collector_number?: string };
-const ident = (c: Asked) => (c.set && c.collector_number ? { set: c.set.toLowerCase(), collector_number: c.collector_number } : c.set ? { name: c.name, set: c.set.toLowerCase() } : { name: c.name });
+const ident = (c: Asked) => (c.set && c.collector_number ? { set: c.set.toLowerCase(), collector_number: c.collector_number } : c.set ? { name: askName(c.name), set: c.set.toLowerCase() } : { name: askName(c.name) });
 
 /** The printings some cards were asked for by. Says which can't be found, instead of leaving them out. */
 async function printings(cards: Asked[]): Promise<Print[]> {

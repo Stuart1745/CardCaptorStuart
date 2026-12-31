@@ -1,4 +1,5 @@
 // Deck Hub data model, decklist parsing and Scryfall lookups.
+import { askName, cardKey } from "./cardName";
 import { autoRoles } from "./cardRoles";
 import { gameChangerCategory, isGameChanger, isStillBanned } from "./gameChangers";
 // Decks live in Firestore `decks/{id}` (public read, admin write — see firestore.rules).
@@ -212,7 +213,7 @@ const frontImage = (c: ScryfallCard, kind: "normal" | "art_crop") =>
 
 const sameName = (card: ScryfallCard, name: string) => {
   const n = name.toLowerCase();
-  return card.name.toLowerCase() === n || card.card_faces?.some(f => f.name.toLowerCase() === n) === true;
+  return cardKey(card.name) === cardKey(name) || card.name.toLowerCase() === n || card.card_faces?.some(f => f.name.toLowerCase() === n) === true;
 };
 
 export interface ResolveResult {
@@ -244,7 +245,7 @@ export async function resolveDecklist(lines: ParsedLine[], coverName?: string): 
         method: "POST",
         headers: SCRYFALL_HEADERS,
         body: JSON.stringify({
-          identifiers: chunk.map(l => (byPrinting && l.set && l.number ? { set: l.set, collector_number: l.number } : { name: l.name })),
+          identifiers: chunk.map(l => (byPrinting && l.set && l.number ? { set: l.set, collector_number: l.number } : { name: askName(l.name) })),
         }),
       });
       if (!res.ok) throw new Error(`Scryfall lookup failed (HTTP ${res.status}). Try again in a minute.`);

@@ -3,11 +3,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowLeft, ExternalLink, ListPlus, Loader2, Plus } from "lucide-react";
+import { ArrowLeft, ExternalLink, ListPlus, Loader2, Plus, ShoppingCart } from "lucide-react";
 import { formatPrice } from "@/lib/cardPrices";
 import { countOf, isList } from "@/lib/collection";
+import { onTheWay, worstSays, type Order } from "@/lib/shopping";
 import type { Shop } from "@/lib/storeStock";
-import { MAX_WANTS, atTarget, byCloseness, priced, printsOf, utcDay, type Want, type WantPrint } from "@/lib/wants";
+import { MAX_WANTS, atTarget, byCloseness, priced, printsOf, sameWhich, utcDay, whichSays, type Want, type WantPrint } from "@/lib/wants";
 import { neutralBtn, primaryBtn, quietBtn } from "../formStyles";
 import { AddCardDialog } from "../collection/CardDialogs";
 import { toPrinting } from "../collection/PrintingPicker";
@@ -25,7 +26,7 @@ const soft = "text-paper-600 dark:text-paper-300";
 type Open = { kind: "add" } | { kind: "list" } | { kind: "edit"; want: Want } | { kind: "got"; want: Want; print: WantPrint; f?: "foil" | "etched" };
 
 /** Cards to buy, what they cost today, and the price to wait for. */
-export function WantsView({ api, cards }: { api: WantsApi; cards: CollectionApi }) {
+export function WantsView({ api, cards, orders }: { api: WantsApi; cards: CollectionApi; /** What was ordered */ orders?: () => Promise<Order[]> }) {
   const store = useCollection(cards), { binders, change } = store, from = useSearchParams().get("list");
   const [wants, setWants] = useState<Want[] | null>(null), [error, setError] = useState<string | null>(null), [open, setOpen] = useState<Open | null>(null);
   const [shop, setShop] = useState<Shop | null>();
@@ -56,6 +57,12 @@ export function WantsView({ api, cards }: { api: WantsApi; cards: CollectionApi 
     api.shop.load().then(s => { if (!gone) setShop(s); }, () => {});
     return () => { gone = true; };
   }, [api]);
+  const [coming, setComing] = useState<ReadonlyMap<string, number>>(new Map());
+  useEffect(() => {
+    let gone = false;
+    void orders?.().then(l => { if (!gone) setComing(onTheWay(l).want); }, () => {});
+    return () => { gone = true; };
+  }, [orders]);
   // Opened from a list in the collection: straight to adding it
   const lists = binders?.filter(isList) ?? [], fromList = from && lists.some(l => l.id === from) ? from : null;
   const [asked, setAsked] = useState(false);
@@ -83,7 +90,7 @@ export function WantsView({ api, cards }: { api: WantsApi; cards: CollectionApi 
     return null;
   };
   const saveOne = async (w: Want) => {
-    const twin = wants!.find(x => x.id !== w.id && x.o === w.o && x.only?.id === w.only?.id && x.f === w.f);
+    const twin = wants!.find(x => x.id !== w.id && x.o === w.o && sameWhich(x, w) && x.f === w.f);
     if (twin) return `${w.n} is on your want list already. Change that one instead.`;
     const isNew = !wants!.some(x => x.id === w.id);
     if (isNew && wants!.length >= MAX_WANTS) return `The want list holds ${MAX_WANTS} cards. Take some off first.`;
@@ -105,7 +112,7 @@ export function WantsView({ api, cards }: { api: WantsApi; cards: CollectionApi 
           <span className="flex-1 min-w-0">
             <span className="block font-medium break-words group-hover:text-sakura-700 dark:group-hover:text-sakura-300">{w.q > 1 && <span className="tabular-nums">{w.q}× </span>}{w.n}</span>
             <span className={`block text-xs ${soft}`}>
-              {[w.only ? `${w.only.s.toUpperCase()} #${w.only.cn}` : w.now ? `Cheapest: ${w.now.sn}` : "Any printing", f || (w.now?.f && finishName(w.now.f)), have > 0 && `you\u00a0own\u00a0${have}`].filter(Boolean).join(", ")}
+              {[w.only ? whichSays(w) : w.some || w.not ? `${whichSays(w)}${w.now ? `. Cheapest: ${w.now.sn}` : ""}`.replace(/^./, x => x.toUpperCase()) : w.now ? `Cheapest: ${w.now.sn}` : "Any printing", f || (w.now?.f && finishName(w.now.f)), w.c && worstSays(w.c), coming.has(w.id) && `${coming.get(w.id)}\u00a0on\u00a0the\u00a0way`, have > 0 && `you\u00a0own\u00a0${have}`].filter(Boolean).join(", ")}
             </span>
           </span>
           <span className="shrink-0 text-right tabular-nums">
@@ -136,6 +143,7 @@ export function WantsView({ api, cards }: { api: WantsApi; cards: CollectionApi 
         {wants && (
           <div className="flex flex-wrap gap-2">
             {lists.some(l => l.cards.length > 0) && <button type="button" onClick={() => setOpen({ kind: "list" })} className={neutralBtn}><ListPlus className="w-4 h-4" aria-hidden /> Add from a list</button>}
+            {wants.length > 0 && <Link href="/collection/order?wants" className={neutralBtn}><ShoppingCart className="w-4 h-4" aria-hidden /> Order cards</Link>}
             <button type="button" onClick={() => { setSaid(null); setOpen({ kind: "add" }); }} className={primaryBtn}><Plus className="w-4 h-4" aria-hidden /> Add a card</button>
           </div>
         )}

@@ -77,7 +77,9 @@ users/{uid}/openings/{id}     — packs that were opened and the cards in them (
 users/{uid}/games/{id}        — the game log (see Game log)
 users/{uid}/wants/{id}        — the want list, a card each (see Want list)
 users/{uid}/devices/{id}      — browsers that get price alerts: { token, name, at }
-users/{uid}/settings/shop     — the store watched for wanted cards: { name, domain, when }
+users/{uid}/settings/shop     — the owner's local store: { name, domain, when }
+users/{uid}/settings/buying   — store order, the worst condition to take (see Ordering cards)
+users/{uid}/orders/{id}       — what was ordered where, and what has come (see Ordering cards)
 users/{uid}/alerts/stock      — when the store was last looked at, and alerts still to send
 users/{uid}/alerts/state      — the last day the want list was checked, and alerts still to send
 priceOwners/{uid}             — whose prices are recorded each day (closed to browsers)
@@ -157,6 +159,8 @@ Play nights friends sign up for: `/events` (the list) and `/events/{id}` (one ev
 - **To gather** lists one copy of each to move to the staples binder: a binder with "staples" in its name, made on the first move. Cards in decks and the trade binder stay there.
 - **Looking for** adds to the want list, so price alerts work as for any other card.
 - Once there is a staples binder, Put away gives staples it doesn't have a pile of their own. It is never a set's home.
+- **Land cycles and Mana rocks** (`Cycles.tsx`): every cycle, how much of it is owned, and what the missing cards cost. Picking a deck's colors leaves only what it can play. A cycle can go on the want list, move to the staples binder, or count as staples whatever its cards' rank (`cycles` in the same setting). The point of the binder is having a new deck's base ready.
+- The cycles are `public/build/cycles.json`, made weekly by `scripts/build_cycles.py` (in `limited-stats.yml`): each is a Scryfall search or a list of names at the top of that script. A new cycle is added there. Scryfall refuses it faster than a search each half second.
 - Test: in `test:collection`.
 
 ### Value over time
@@ -195,17 +199,29 @@ Every morning, before prices are recorded, the whole collection is copied to `us
 
 Optional, turned on at the bottom of Value over time (`JumpPanel.tsx`; `users/{uid}/settings/jumps` exists while it is on). After each day's prices are recorded, `src/lib/server/jumps.ts` compares every owned card with a week before and sends one notification for those up by enough percent and dollars. A card is told about once, and again only when it goes up as much again or falls back first (`src/lib/jumps.ts`; state in `alerts/jumps`). It uses the devices turned on at the want list. Test: in `test:collection`.
 
-### Watching a local store
+### Which printings and condition
 
-**Paused 2026-12-27: it has never worked, and must not be turned on as it is.** The GitHub workflow `stock.yml` is disabled. Two reasons:
+A want or a line of an order takes any printing, only some, or any but some (`Which` in `src/lib/wants.ts`: `only` for one, `some`, `not`; picked in `PrintingsDialog.tsx`), a finish, and the worst condition that will do. `takes()` is the one place that decides whether a printing fits: prices, alerts and orders all ask it.
 
-1. The store's search refuses our signature (401 `key_not_found`), most likely because the site isn't registered as a web bot with Shopify (https://shopify.dev/docs/api/usage/web-bot-auth, step 2: needs a Shopify organization or store account). `mock.shop` doesn't check signatures, so it can't settle that.
-2. Shopify's usage guidelines (https://shopify.dev/docs/agents/catalog, for the single-store search and the shared catalog alike) rule out systematic or automated data collection and keeping prices or stock over 10 minutes. Four looks a day with saved prices is both. It needs the store's own consent (for instance a Storefront API token from the store), or to become a look that the owner asks for each time, with nothing kept.
+### Ordering cards
 
-As built: the want list also watches one store's online shelf (`ShopPanel.tsx`; which store is the owner's to fill in, in `users/{uid}/settings/shop`, never in this public repo) and sends an alert when a wanted card comes in, or drops to the wanted price.
+`/collection/order` (`src/components/order/`, rules in `src/lib/shopping.ts`): shares cards out over the stores in the owner's order: the local store, Card Kingdom, TCGplayer. The cards come from the want list, a deck's missing cards, a list in the collection, or pasted text (`?wants`, `?deck=`, `?list=`). **The site never buys anything**: it opens each store with the cards filled in, and the owner checks and pays there.
 
-- **How:** `src/lib/server/storeWatch.ts` asks the product search that every Shopify store offers to programs (`/api/ucp/mcp`, tool `search_catalog`; the store's `/agents.md` has its rules), a card a second, four times a day (`.github/workflows/stock.yml` calls `/api/alerts/stock`). It stops at the first refusal and tries again the next time. `src/lib/storeStock.ts` reads titles like `Meren (Extended Art) [CMM - 445]` and decides what is news: a card that sold out and came back within three days isn't.
-- **Signed requests:** those rules ask programs to identify themselves with Web Bot Auth (`src/lib/server/webBot.ts`). The private key is the Secret Manager secret `site-request-signing-key` (an Ed25519 key, PKCS8 PEM), read at runtime by the App Hosting service account, which needs `roles/secretmanager.secretAccessor` on it. Until it exists the watch is off and says so. The public half is served at `/.well-known/http-message-signatures-directory`, and what the site can do at `/ucp-agent.json`. That profile must list the key too (as `keys` and, for older checkers, `signing_keys`) and must have `payment_handlers`, though empty (without it Shopify calls it malformed). Try the search's arguments on Shopify's test shop, `mock.shop`, first. The signature must cover the whole request (method, host, path, body digest, content type, `UCP-Agent`): a store's product search calls anything less `signature_missing` (401).
+- **Order wins over price** unless the owner sets how much dearer is too much (`over`). A store without enough copies gives what it has; the rest goes on to the next.
+- **Card Kingdom:** prices and stock by condition from its public list (`/api/card-kingdom/stock`, read again after three hours). Its deck builder link takes names only, so the page says which edition and condition to pick, and links each exact card. Its robots.txt closes `/builder` to programs: it is only a link for the owner to open.
+- **TCGplayer:** Mass Entry links by product ID, so the printing is exact; finish and condition are chosen on its page, so cards are split into a link for each. Prices are Scryfall's market prices.
+- Both link formats come from other projects' write-ups, not from the stores' own documentation, and could change.
+- **The local store:** with its key (below) its shelf is searched and the link fills its cart. Without one, the owner opens each card in the store's own search and says what it has, or sends the store the list.
+- **I ordered these** saves an order. Its cards count as on the way, so they aren't ordered twice. **It came** adds them to a binder with what they cost, and takes them off the want list.
+- Test: in `test:collection`.
+
+### The local store's key
+
+The store is asked nothing by this site until it gives a key: a Storefront API **public** access token (in its Shopify admin: the Headless channel, a storefront, Storefront API; it needs only the product listings and product inventory permissions, both read-only). Save it as the Secret Manager secret `store-search-token` and give the App Hosting service account `roles/secretmanager.secretAccessor` on it. `src/lib/server/storeSearch.ts` reads it when needed; "Search its shelf" then shows on the order page. Never put it, or the store's name, in this repo.
+
+**The four-times-a-day watch** (`storeWatch.ts`, `/api/alerts/stock`, `stock.yml`) uses the same key and is off without it. The workflow is disabled in GitHub. Turn it on only if the store agrees to that too: Shopify's rules (https://shopify.dev/docs/agents/catalog) bar automated collection, and keeping prices or stock over 10 minutes. An earlier version signed its requests as a web bot (`webBot.ts`, its two `.well-known`/`ucp-agent.json` pages) and was refused with 401; nothing uses that now.
+
+- `src/lib/storeStock.ts` reads titles like `Meren (Extended Art) [CMM - 445]` and decides what is news: a card that sold out and came back within three days isn't.
 - **Never** point this at a store's buylist or anything that has turned programs away.
 
 ---
@@ -469,6 +485,8 @@ Currently "Draft / person" and "Sealed / person" costs use the stored **purchase
 ---
 
 ## Things to Know Before Touching Anything
+
+- **Split and two-faced cards:** Scryfall's `/cards/collection` knows "Fire", not "Fire // Ice". Ask with `askName()` and compare with `cardKey()` (`src/lib/cardName.ts`).
 
 1. **SSG guard in `firebase.ts`** — `db` and `auth` can be `undefined`. Always `if (!db)` guard before Firestore calls.
 2. **`export const dynamic = 'force-dynamic'`** — any page doing server-side auth/data needs this or it'll be statically generated without env vars.

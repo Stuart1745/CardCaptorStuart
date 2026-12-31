@@ -28,11 +28,11 @@ export function ShopPanel({ api, shop, onShop, inStock, checked, onChecked }: {
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         <Store className={`w-5 h-5 shrink-0 ${shop ? "text-sakura-700 dark:text-sakura-300" : "text-paper-500 dark:text-paper-400"}`} aria-hidden />
         <div className="flex-1 min-w-0 basis-60" aria-live="polite">
-          <h2 className="font-semibold">{shop ? `Watching ${shop.name}` : "Watch your local store"}</h2>
+          <h2 className="font-semibold">{shop ? shop.name : "Your local store"}</h2>
           <p className="text-sm text-paper-600 dark:text-paper-300">
-            {said ?? (!shop ? "Get an alert when its online store has a card you want."
+            {said ?? (!shop ? "Add it to look for cards there first when you order."
               : checked ? `${inStock ? plural(inStock, "wanted card") : "None of your cards"} in stock online. Last checked ${when(checked)}.`
-              : "Its online store is checked four times a day. The first check hasn't run yet.")}
+              : "Order cards looks here first. Alerts for cards that come in need the store's permission.")}
           </p>
         </div>
         {shop ? (
@@ -48,7 +48,7 @@ export function ShopPanel({ api, shop, onShop, inStock, checked, onChecked }: {
   );
 }
 
-function ShopDialog({ api, was, onDone, onClose }: { api: ShopApi; was: Shop | null; onDone: (s: Shop | null) => void; onClose: () => void }) {
+export function ShopDialog({ api, was, onDone, onClose }: { api: ShopApi; was: Shop | null; onDone: (s: Shop | null) => void; onClose: () => void }) {
   const [name, setName] = useState(was?.name ?? ""), [address, setAddress] = useState(was?.domain ?? ""), [tell, setTell] = useState<Shop["when"]>(was?.when ?? "any");
   const [saving, setSaving] = useState(false), [error, setError] = useState<string | null>(null);
   const put = async (s: Shop | null) => {
@@ -64,7 +64,7 @@ function ShopDialog({ api, was, onDone, onClose }: { api: ShopApi; was: Shop | n
   return (
     <Dialog title="Your local store" onClose={onClose} footer={
       <div className="flex flex-wrap items-center justify-between gap-2">
-        {was ? <button type="button" onClick={() => void put(null)} disabled={saving} className={dangerBtn}>Stop watching</button> : <button type="button" onClick={onClose} className={neutralBtn}>Cancel</button>}
+        {was ? <button type="button" onClick={() => void put(null)} disabled={saving} className={dangerBtn}>Remove it</button> : <button type="button" onClick={onClose} className={neutralBtn}>Cancel</button>}
         <button type="button" onClick={save} disabled={saving} className={primaryBtn}>{saving && <Loader2 className="w-4 h-4 animate-spin" aria-hidden />} Save</button>
       </div>
     }>
@@ -76,7 +76,7 @@ function ShopDialog({ api, was, onDone, onClose }: { api: ShopApi; was: Shop | n
           <p className="mt-2 text-sm text-paper-600 dark:text-paper-300">Works with stores that run on Shopify, as many game stores do.</p>
         </div>
         <fieldset>
-          <legend className={labelCls}>Tell me when a card I want is there</legend>
+          <legend className={labelCls}>Once it can be watched, tell me when a card I want is there</legend>
           {([["any", "At any price"], ["price", "Only at my price or less (cards without a price: any)"]] as const).map(([v, text]) => (
             <label key={v} className="flex items-center gap-3 min-h-11 cursor-pointer"><input type="radio" name="shop-when" checked={tell === v} onChange={() => setTell(v)} className="w-5 h-5 shrink-0 accent-sakura-600" /> {text}</label>
           ))}

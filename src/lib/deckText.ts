@@ -1,9 +1,9 @@
 // Change a pasted decklist in place: cut and add cards while leaving every other line, with its
 // printing, foil mark and tags, exactly as it was. The text stays what the Deck Editor shows.
+import { cardKey } from "./cardName";
 import { parseDecklist, type Board, type DeckCardEntry } from "./decks";
 
-/** "Front // Back" and "Front" are the same card. */
-export const cardKey = (name: string) => name.split(" // ")[0].trim().toLowerCase();
+export { cardKey } from "./cardName";
 
 export interface AddLine { qty: number; name: string; board: Exclude<Board, "commander">; set?: string; number?: string; foil?: boolean; roles?: string[] }
 

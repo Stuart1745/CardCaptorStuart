@@ -14,7 +14,7 @@ export async function POST(request: Request) {
     const owner = await ownerFromIdToken(sent);
     if (!owner) return no("Sign in with the owner's account.", 403);
     const r = await checkStock(owner.uid, { gap: 1 / 6, seconds: 40 });
-    if (r === "off") return no("The store can't be looked at yet: this site's signing key hasn't been set up.", 409);
+    if (r === "off") return no("This store can't be searched from here yet: it hasn't given this site a key. Look cards up from Order cards.", 409);
     if (r === "early") return no("The store was checked in the last ten minutes. Try again a little later.", 429);
     return Response.json(r, { headers });
   } catch (e) {

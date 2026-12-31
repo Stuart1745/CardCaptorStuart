@@ -103,6 +103,64 @@ try {
     ok("two piles for one new binder make it once", countOf([...two.values()].find(x => x.binder === "New one")!.cards) === 3 && !two.get("unsorted")!.cards.length);
   }
 
+  // --- Land and mana rock cycles ---
+  {
+    const { chosenStaples, cycleFor, readCycles, readStaples } = await import("../src/lib/staples");
+    const { readFileSync } = await import("node:fs");
+    const cycles = readCycles(JSON.parse(readFileSync("public/build/cycles.json", "utf8"))), of = (k: string) => cycles.find(c => c.k === k)!;
+    ok("the cycles are whole", cycles.length >= 50 && new Set(cycles.map(c => c.k)).size === cycles.length && cycles.every(c => c.cards.length >= 5 && c.about && c.cards.every(s => /^[0-9a-f-]{36}$/.test(s.o) && /^[0-9a-f-]{36}$/.test(s.id))));
+    const pairs = ["fetch", "shock", "dual", "surveil", "bond", "verge", "check", "slow", "fast", "pain", "filter", "filter2", "path", "snarl", "bike", "scry", "bounce", "restless", "signet", "talisman"];
+    ok("one land or rock for every pair of colors", pairs.every(k => of(k).cards.length === 10 && new Set(of(k).cards.map(s => s.colors)).size === 10 && of(k).cards.every(s => s.colors.length === 2)), pairs.filter(k => of(k).cards.length !== 10).join());
+    ok("for a deck's colors: what it can use, and no more", cycleFor(of("shock"), "GB").map(s => s.n).join() === "Overgrown Tomb" && cycleFor(of("shock"), "WUB").length === 3 && cycleFor(of("rock"), "W").length === of("rock").cards.length && cycleFor(of("medallion"), "R")[0].n === "Ruby Medallion");
+    const all = readStaples({ on: "", cards: ["Ring|||R|o1|p", `Steam Vents|UR|L||${of("shock").cards.find(s => s.n === "Steam Vents")!.o}|p`] }), got = chosenStaples(all, { top: 1, hide: [of("shock").cards[0].o], cycles: ["shock"] }, cycles);
+    ok("a cycle can count as staples, each card once, without what was left out", got.length === 10 && got[0].n === "Ring" && got.filter(s => s.n === "Steam Vents").length === 1 && got.find(s => s.n === "Steam Vents")!.rank === 2 && chosenStaples(all, { top: 1, hide: [] }, cycles).length === 1);
+  }
+
+  // --- Ordering: printings, stores in order, links, and what is on its way ---
+  {
+    const S = await import("../src/lib/shopping"), { asWhich, cheapest, sameWhich, takes, whichSays } = await import("../src/lib/wants");
+    type P = import("../src/lib/wants").WantPrint; type L = import("../src/lib/shopping").Line; type O = import("../src/lib/shopping").Offer;
+    const print = (k: number, set: string, cn: string, prices: P["prices"], more: Partial<P> = {}): P => ({ id: uuid(k), name: "Sol Ring", set, set_name: set.toUpperCase(), collector_number: cn, rarity: "uncommon", released_at: "2024-01-01", finishes: ["nonfoil", ...(prices.usd_foil ? ["foil"] : [])], tcgplayer_id: 1000 + k, prices, ...more });
+    const prints = [print(1, "cmm", "703", { usd: "2.00", usd_foil: "6.00" }), print(2, "c21", "263", { usd: "1.50" }), print(3, "sld", "1", { usd: "0.90" }), print(4, "wc99", "x", { usd: "0.10" }, { border_color: "gold" })];
+    const ref = (k: number) => { const p = prints[k - 1]; return { id: p.id, s: p.set, sn: p.set_name, cn: p.collector_number }; };
+    ok("any printing, only some, or any but some", cheapest({}, prints)?.id === uuid(3) && cheapest({ some: [ref(1), ref(2)] }, prints)?.id === uuid(2) && cheapest({ not: [ref(3)] }, prints)?.id === uuid(2) && cheapest({ not: [ref(3), ref(2)], f: "foil" }, prints)?.usd === 6 && !takes({ not: [ref(3)] }, prints[3]) && takes({ some: [ref(4), ref(1)] }, prints[3]));
+    ok("choices are kept as what they are", asWhich("only", [ref(1)]).only?.id === uuid(1) && asWhich("only", [ref(1), ref(2)]).some?.length === 2 && !asWhich("any", [ref(1)]).some && sameWhich({ some: [ref(1), ref(2)] }, { some: [ref(2), ref(1)] }) && !sameWhich({}, { not: [ref(1)] }) && whichSays({ not: [ref(3)] }) === "any printing but SLD");
+    const line = (more: Partial<L> = {}): L => ({ key: "a", n: "Sol Ring", o: uuid(9), q: 1, c: "LP", img: uuid(1), ...more });
+    const shelf = { [uuid(1)]: [["mtg/cmm/sol-ring", 2.49, 1, 1.99, 2, 1.5, 9, 1, 9], ["mtg/cmm/sol-ring-foil", 7, 0, 5, 1, 4, 0, 3, 0], null], [uuid(3)]: [["mtg/sld/sol-ring", 0.8, 0, 0.7, 0, 0.6, 4, 0.5, 0], null, null] } as import("../src/lib/shopping").KingdomShelf;
+    const at = (l: L) => S.offersFor(l, prints, shelf), ck = (l: L) => at(l).filter(o => o.store === "ck").map(o => `${o.c} ${o.usd}`).sort().join();
+    ok("only copies in stock, in the condition wanted or better", ck(line({ f: "normal" })) === "LP 1.99,NM 2.49" && ck(line({ c: "NM" })) === "NM 2.49" && ck(line({ c: "MP", not: [ref(1)] })) === "MP 0.6" && ck(line({ f: "foil" })) === "LP 5");
+    const rules = { ...S.START_BUYING }, plan = (l: L[], r = rules, more: (l: L) => O[] = () => []) => { const p = S.planOrder(l, x => [...more(x), ...at(x)], r); return [...S.STORES.flatMap(s => p.at[s].map(b => `${s} ${b.q}x${b.offer.usd ?? "?"}`)), ...p.short.map(x => `short ${x.q}`), ...p.out.map(() => "out")].join(); };
+    ok("the first store that has it, the cheapest first, the rest from the next", plan([line({ q: 5, f: "normal" })]) === "ck 2x1.99,ck 1x2.49,tcg 2x0.9", plan([line({ q: 5, f: "normal" })]));
+    ok("two lines never take the same copy", plan([line({ q: 2, f: "normal" }), line({ key: "b", q: 2, f: "normal" })]) === "ck 2x1.99,ck 1x2.49,tcg 1x0.9");
+    ok("stores in any order, or not at all", plan([line()], { ...rules, order: ["tcg", "ck", "local"] }) === "tcg 1x0.9" && plan([line()], { ...rules, off: ["ck"] }) === "tcg 1x0.9" && plan([line({ only: ref(4) })], { ...rules, off: ["tcg"] }) === "short 1" && plan([line({ at: "none" })]) === "out");
+    ok("a card can go to one store whatever the order", plan([line({ at: "tcg" })]) === "tcg 1x0.9");
+    ok("a store that asks far more can be passed over, but not for cents", plan([line({ f: "normal" })], { ...rules, over: 50 }) === "tcg 1x0.9" && plan([line({ only: ref(1), f: "normal" })], { ...rules, over: 10 }) === "ck 1x1.99" && plan([line({ c: "NM", only: ref(1), f: "normal" })], { ...rules, over: 10 }) === "ck 1x2.49");
+    const has = (l: L) => S.localOffers(l, prints, undefined, "shop.example.com");
+    ok("what I found at the local store comes first", plan([line({ q: 3, f: "normal", found: { q: 1, usd: 1 } })], rules, has) === "local 1x1,ck 2x1.99" && plan([line({ found: { q: 1 } })], rules, has) === "local 1x?" && plan([line({ found: { q: 0 } })], rules, has) === "ck 1x1.99");
+    const listing = (title: string, v: string, usd: number, q: number, grade = "Near Mint") => ({ title, handle: "h", variants: [{ id: v, q, title: grade, price: { amount: usd * 100, currency: "USD" }, availability: { available: q > 0 } }] });
+    const search = [listing("Sol Ring [CMM - 0703]", "11", 1.8, 2), listing("Sol Ring [CMM - 703]", "12", 1, 1, "Damaged"), listing("Sol Ring [SLD - 1]", "13", 0.5, 1), listing("Sol Ring (Extended Art) [XYZ - 5]", "14", 0.4, 0)];
+    const shelfOf = (l: L) => S.localOffers(l, prints, search, "shop.example.com");
+    ok("or what its search found, by printing and condition", shelfOf(line()).map(o => o.v).join() === "11,13" && shelfOf(line({ not: [ref(3)] })).map(o => `${o.v} ${o.id === uuid(1)}`).join() === "11 true" && shelfOf(line({ c: "DM" })).length === 3);
+    const picks = S.planOrder([line({ q: 3, not: [ref(3)] })], shelfOf, rules).at.local;
+    ok("its cart is filled in", S.cartLink("shop.example.com", picks) === "https://shop.example.com/cart/11:2" && S.cartLink("shop.example.com", S.planOrder([line({ found: { q: 1 } })], has, rules).at.local) === null);
+
+    const buy = (n: number, more: Partial<O> = {}, l: Partial<L> = {}) => ({ line: line({ key: String(n), n: `Card's ${n} // Back`, ...l }), q: 1, offer: { store: "tcg" as const, id: uuid(n), s: "cmm", sn: "CMM", cn: String(n), usd: 1, q: 99, t: 5000 + n, ...more } });
+    const mass = S.massEntries([buy(1), buy(1), buy(2), buy(3, { f: "foil" }), buy(4, {}, { c: "NM" }), buy(5, { t: undefined })]), urls = mass.flatMap(m => m.links.map(l => l.url));
+    ok("Mass Entry gets exact printings, a list for each finish and condition", mass.map(m => `${m.foil} ${m.c} ${m.cards}`).join() === "false NM 1,false LP 4,true LP 1" && urls[1] === "https://www.tcgplayer.com/massentry?productline=Magic&c=2-5001%7C%7C1-5002" && urls[2].endsWith("c=1%20Card%27s%205%20%5BCMM%5D"), urls.join("\n"));
+    const long = S.kingdomLinks(Array.from({ length: 400 }, (_, i) => buy(i, { store: "ck" })));
+    ok("the deck builder gets names, in as many links as it takes", long.length > 1 && long.every(l => l.url.length < 8000) && long.reduce((n, l) => n + l.lines, 0) === 400 && decodeURIComponent(long[0].url.split("?c=")[1]).startsWith("1 Card's 0\n1 Card's 1\n"));
+
+    const g = S.readGrades("1 Sol Ring (CMM) 703 NM\n2 Arcane Signet LP+\n1 Lim-Dul's Vault\n1 Mana Crypt [Moderately Played]\n1 Island *F* HP");
+    ok("a pasted line can say its condition", g.text.split("\n").map(x => x.trim()).join("|") === "1 Sol Ring (CMM) 703|2 Arcane Signet|1 Lim-Dul's Vault|1 Mana Crypt|1 Island *F*" && [...g.grades].join("|") === "0,NM|1,LP|3,MP|4,HP", JSON.stringify([g.text, [...g.grades]]));
+
+    const order = S.orderOf("ck", "Card Kingdom", [{ ...buy(1, { usd: 30, c: "LP", r: "R" }, { want: "w1" }), q: 2 }, buy(2, { usd: 15, c: "NM" })], "2026-12-31", "id1", 100, "Deck");
+    ok("shipping is shared out over the cards", order.lines[0].usd === 40 && order.lines[1].usd === 20 && order.lines[0].want === "w1");
+    const some = S.arrive(order, [1, 0], "2027-01-04"), rest = S.arrive(some.order, [5, 1], "2027-01-05"), way = S.onTheWay([some.order]);
+    ok("part of an order comes, then the rest", some.cards.length === 1 && some.cards[0].q === 1 && some.cards[0].p === 40 && some.cards[0].c === "light_played" && some.cards[0].r === "R" && S.isOpen(some.order) && rest.cards.map(c => c.q).join() === "1,1" && !S.isOpen(rest.order) && rest.order.done === "2027-01-05" && rest.wants.get("w1") === 1);
+    ok("what is on its way isn't bought twice", way.want.get("w1") === 1 && way.deck("Deck").get(uuid(9)) === 2 && S.onTheWay([rest.order]).want.size === 0 && S.onTheWay([{ ...some.order, done: "x" }]).want.size === 0);
+    ok("saved rules survive a new store or a bad one", S.readRules({ order: ["tcg", "nope" as never] }).order.join() === "tcg,local,ck" && S.readRules(null).c === "LP");
+  }
+
   // --- What other stores pay ---
   {
     const { NO_RATES, priceBy, storeOffer } = await import("../src/lib/storePrices");
@@ -114,13 +172,18 @@ try {
     ok("played below the lowest range isn't bought", pays({ c: "poor" }, 2)?.cash === 0);
     ok("bulk pays a flat amount", near(pays({ r: "C" }, 0.2)?.cash, 0.004) && near(pays({ r: "M", c: "poor" }, 0.2)?.credit, 0.15) && near(pays({ r: "C", f: "foil" }, 0.2)?.cash, 0.05) && pays({}, 0.99)!.bulk && !pays({}, 1)!.bulk);
     ok("no offer for a proxy or another language, none known without a price", pays({ proxy: true }, 50)?.cash === 0 && pays({ l: "de" }, 50)?.credit === 0 && near(pays({ l: "ja" }, 50)?.cash, 30) && pays({}, null) === null);
-    const entry = (id: number, more: object) => ({ id, sku: "x", scryfall_id: uuid(id), name: 'A "quoted" },{ name', variation: "", edition: "Foundations", is_foil: "false", price_retail: "2.00", qty_retail: 1, price_buy: "1.00", qty_buying: 3, condition_values: { nm_price: "2.00" }, ...more });
+    const entry = (id: number, more: object) => ({ id, sku: "x", scryfall_id: uuid(id), name: 'A "quoted" },{ name', variation: "", edition: "Foundations", is_foil: "false", price_retail: "2.00", qty_retail: 1, price_buy: "1.00", qty_buying: 3, condition_values: { nm_price: "2.00", nm_qty: 0, ex_price: "1.60", ex_qty: 4, vg_price: "1.20", vg_qty: 0, g_price: "0.80", g_qty: 0 }, url: `mtg/x-${id}`, ...more });
     const text = JSON.stringify({ meta: { created_at: "x" }, data: [entry(1, {}), entry(1, { is_foil: "true", price_retail: "5.00", price_buy: "2.50", qty_buying: 0 }), entry(1, { is_foil: "true", variation: "Foil Etched", price_retail: "7.00" }), entry(2, { edition: "Mystery Booster/The List", price_retail: "9.00" }), entry(2, {}), entry(3, { scryfall_id: null })] });
     for (const size of [1, 7, 100_000]) {
       const list = await readPriceList((async function* () { for (let i = 0; i < text.length; i += size) yield text.slice(i, i + size); })());
       ok(`reads Card Kingdom's list in pieces of ${size}`, list.size === 2 && JSON.stringify(list.get(uuid(1))) === "[2,5,7,1,0,1]" && list.get(uuid(2))![0] === 2);
       const rows = Object.fromEntries(list);
       if (size === 1) ok("a foil is priced as a foil, and only then", priceBy("kingdom", card(1, 1, { f: "foil" }), null, rows, null) === 5 && priceBy("kingdomPays", card(1, 1, { f: "foil" }), null, rows, null) === 0 && priceBy("kingdom", card(2, 1, { f: "foil" }), null, rows, null) === null && priceBy("cash", card(1, 1), null, rows, null) === null);
+    }
+    {
+      const { readShelf } = await import("../src/lib/server/cardKingdom"), shelf = new Map<string, string>(), about: { made?: string } = {};
+      await readPriceList((async function* () { for (let i = 0; i < text.length; i += 11) yield text.slice(i, i + 11); })(), shelf, about);
+      ok("and what it has in each condition", [...shelf.keys()].join() === `${uuid(1)}0,${uuid(1)}1,${uuid(1)}2,${uuid(2)}0` && JSON.stringify(readShelf(shelf.get(`${uuid(1)}0`)!)) === '["mtg/x-1",2,0,1.6,4,1.2,0,0.8,0]' && about.made === "x", JSON.stringify([...shelf]));
     }
     ok("a list cut short is refused", await readPriceList((async function* () { yield text.slice(0, -40); })()).then(() => false, () => true));
     const r = await fetch(`${SITE}/api/card-kingdom`, { method: "POST", body: JSON.stringify({ ids: [uuid(1)] }) });
@@ -314,7 +377,8 @@ try {
   // --- The store watch ---
   {
     const { hostOf, onShelf, readTitle, shelved, stockAlert } = await import("../src/lib/storeStock");
-    const { checkStock, readAnswer } = await import("../src/lib/server/storeWatch");
+    const { checkStock } = await import("../src/lib/server/storeWatch");
+    const { queryFor, searchStore } = await import("../src/lib/server/storeSearch");
     const { directory, keyFrom, signed } = await import("../src/lib/server/webBot");
     const { createHash, generateKeyPairSync, createPublicKey, verify } = await import("node:crypto");
     const { getDoc } = await import("../src/lib/server/firestore");
@@ -342,7 +406,21 @@ try {
     ok("a signed request can be checked against the published key", holds(body) && params.includes(`keyid="${jwk.kid}"`) && params.includes("created=1000;expires=1300") && h["Content-Digest"] === came(body)["content-digest"]);
     ok("it covers all that a store's search asks for", names.map(m => m[1]).sort().join() === Object.keys(came(body)).sort().join() && h["UCP-Agent"].includes("/ucp-agent.json") && !holds(body + " "));
     ok("and the private half isn't published", !("d" in jwk) && directory(null).keys.length === 0);
-    ok("reads the search's answer either way, and a refusal as one", readAnswer({ result: { structuredContent: { products: shelf } } }).length === 7 && readAnswer({ result: { content: [{ text: JSON.stringify({ products: [] }) }] } }).length === 0 && [{ error: { message: "no" } }, { result: { isError: true } }, { result: {} }].every(b => { try { readAnswer(b); return false; } catch { return true; } }));
+    {
+      const real = globalThis.fetch, sent: { url: string; key: string | null; body: { query: string; variables: Record<string, string> } }[] = [], names = Array.from({ length: 10 }, (_, i) => `Card "${i}"`);
+      const product = (n: string) => ({ title: `${n} [CMM - 1]`, handle: "h", onlineStoreUrl: null, variants: { nodes: [{ id: "gid://shopify/ProductVariant/77", title: "Near Mint", availableForSale: true, quantityAvailable: 3, price: { amount: "1.5", currencyCode: "USD" } }] } });
+      let answer = (b: { variables: Record<string, string> }): [object, number] => [{ data: Object.fromEntries(Object.entries(b.variables).map(([k, n]) => [k, { nodes: n.includes("9") ? [] : [product(n), {}] }])) }, 200];
+      globalThis.fetch = (async (url: string, o: RequestInit) => { const body = JSON.parse(String(o.body)); sent.push({ url, key: new Headers(o.headers).get("x-shopify-storefront-access-token"), body }); const [b, status] = answer(body); return new Response(JSON.stringify(b), { status }); }) as typeof fetch;
+      const found = await searchStore("shop.example.com", names, "key"), v = found['Card "0"'][0].variants![0];
+      ok("searches the store a few cards at a time, with the key it gave", sent.length === 2 && sent.every(x => x.url === "https://shop.example.com/api/2026-10/graphql.json" && x.key === "key") && Object.keys(found).length === 10 && found['Card "9"'].length === 0);
+      ok("a name is never part of the question itself", !sent[0].body.query.includes("Card") && queryFor(2).includes("$q1: String!") && sent[0].body.variables.q0 === 'Card "0"');
+      ok("reads what it has: number, copies and price", v.id === "77" && v.q === 3 && v.price?.amount === 150 && v.availability?.available === true);
+      const asked = sent.length; answer = () => [{}, 429];
+      ok("and stops at the first refusal", await searchStore("shop.example.com", names, "key").then(() => false, () => true) && sent.length === asked + 1);
+      globalThis.fetch = real;
+      const r = await Promise.all([fetch(`${SITE}/api/store-search`), fetch(`${SITE}/api/store-search`, { method: "POST", body: JSON.stringify({ names: ["Sol Ring"] }) }), fetch(`${SITE}/api/card-kingdom/stock`, { method: "POST", body: JSON.stringify({ ids: [uuid(1)] }) })]);
+      ok("strangers can't search it, or ask for Card Kingdom's stock", r.every(x => x.status === 403));
+    }
 
     const u = "stock1", asked: string[] = [], sent: { title: string; body: string }[] = [];
     let time = Date.parse("2026-02-01T15:00:00Z"), stock: Record<string, L[]> = {}, no: string | null = null;
@@ -703,6 +781,18 @@ try {
     for (let i = 0; i < N; i++) { const l = newHand(d).hand.filter(x => x.card.type.includes("Land")).length; if (l >= 2 && l <= 4) hits++; }
     ok("odds: 20,000 dealt hands agree", Math.abs(hits / N - chance(99, 38, 7, 2, 4)) < 0.015, `${hits / N} and ${chance(99, 38, 7, 2, 4)}`);
     ok("what the cards do, most first", jobsOf(d).map(j => `${j.job} ${j.cards}`).join() === "Ramp 61,Token 60");
+  }
+
+  // --- Names of split and two-faced cards ---
+  {
+    const { askName, cardKey } = await import("../src/lib/cardName");
+    ok("Scryfall is asked for the front of a split card, however it is written", ["Fire // Ice", "Fire / Ice", "Fire/Ice", "Fire", "Who // What // When"].map(askName).join() === "Fire,Fire,Fire,Fire,Who" && cardKey("Fire/Ice") === cardKey("Fire // Ice"));
+    ok("a name with slashes of its own stays whole", askName("SP//dr, Piloted by Peni") === "SP//dr, Piloted by Peni" && askName(" Sol Ring ") === "Sol Ring");
+    const { resolveDecklist, parseDecklist } = await import("../src/lib/decks"), real = globalThis.fetch;
+    // Like the real one, it only knows the front name
+    globalThis.fetch = (async (_: string, o: { body: string }) => ({ ok: true, json: async () => ({ data: JSON.parse(o.body).identifiers.filter((i: { name?: string }) => i.name === "Fire").map(() => ({ id: "f", name: "Fire // Ice", card_faces: [{ name: "Fire" }, { name: "Ice" }] })) }) })) as unknown as typeof fetch;
+    const r = await resolveDecklist(parseDecklist("1 Fire // Ice")).finally(() => { globalThis.fetch = real; });
+    ok("a decklist finds a split card by its full name", r.cards[0]?.name === "Fire // Ice" && !r.notFound.length, JSON.stringify(r.notFound));
   }
 
   // --- What can I build? ---

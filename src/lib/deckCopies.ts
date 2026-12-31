@@ -1,5 +1,6 @@
 // Which of the owner's cards could go in a deck, and what is missing.
 
+import { cardKey } from "./cardName";
 import { addTo, isList, rowKey, type CardPick, type CollectionBinder, type CollectionCard } from "./collection";
 
 /** A card the deck wants. `id` is the printing it was built with. */
@@ -20,7 +21,7 @@ export interface Copies {
 }
 
 /** Two-faced cards are sometimes listed by their front face only */
-const front = (name: string) => name.split(" // ")[0].trim().toLowerCase();
+const front = cardKey;
 const BASICS = new Set(["plains", "island", "swamp", "mountain", "forest", "wastes"].flatMap(n => [n, `snow-covered ${n}`]));
 export const isBasic = (name: string) => BASICS.has(front(name));
 

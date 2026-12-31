@@ -20,7 +20,7 @@ export interface PutAwayRules {
   staples?: StapleRules;
 }
 /** Commander staples (lib/staples.ts) */
-export interface StapleRules { /** How many of the list count as staples */ top: number; /** Oracle IDs of the ones the owner doesn't want */ hide: string[]; /** Their binder's ID */ binder?: string }
+export interface StapleRules { /** How many of the list count as staples */ top: number; /** Oracle IDs of the ones the owner doesn't want */ hide: string[]; /** Their binder's ID */ binder?: string; /** Cycles that count as staples too (lib/staples.ts), by key */ cycles?: string[] }
 export const START_RULES: PutAwayRules = { homes: {}, keep: 1, over: 2 };
 
 const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");

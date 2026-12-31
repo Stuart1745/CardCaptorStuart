@@ -5,6 +5,7 @@
 // request and returns TCGplayer market prices, updated once a day. Prices are kept in the
 // visitor's browser: asked for again after 12 hours, with the last known price shown meanwhile.
 
+import { askName } from "@/lib/cardName";
 import type { DeckCardEntry } from "@/lib/decks";
 
 type Ident = { id: string } | { set: string; collector_number: string } | { name: string };
@@ -68,7 +69,7 @@ export async function collectionCall<T = ScryfallPriced>(identifiers: Ident[]): 
       const res = await fetch("https://api.scryfall.com/cards/collection", {
         method: "POST",
         headers: { Accept: "application/json", "Content-Type": "application/json" },
-        body: JSON.stringify({ identifiers }),
+        body: JSON.stringify({ identifiers: identifiers.map(i => ("name" in i ? { ...i, name: askName(i.name) } : i)) }),
       });
       if (res.ok) return ((await res.json()) as { data: T[] }).data;
       if (res.status !== 429 && res.status < 500) throw new Error(`Scryfall answered ${res.status}`);

@@ -3,7 +3,10 @@
 import React, { useEffect, useState } from "react";
 import { ExternalLink, Loader2, PackageCheck, Trash2 } from "lucide-react";
 import { formatPrice, scryfallGet } from "@/lib/cardPrices";
-import { atTarget, cheapest, oracleOf, priced, printsOf, utcDay, type Search, type Want, type WantPrint } from "@/lib/wants";
+import { WORST } from "@/lib/shopping";
+import { GRADE_LABEL } from "@/lib/storePrices";
+import { atTarget, cheapest, oracleOf, priced, printsOf, sameWhich, utcDay, whichSays, type Search, type Want, type WantPrint, type Which } from "@/lib/wants";
+import { PrintingsDialog } from "./PrintingsDialog";
 import { dangerBtn, inputCls, labelCls, neutralBtn, primaryBtn } from "../formStyles";
 import { PrintingPicker } from "../collection/PrintingPicker";
 import { longDate } from "../collection/ValueChart";
@@ -16,8 +19,8 @@ export const finishName = (f?: "foil" | "etched") => (f === "etched" ? "etched f
 export function WantDialog({ was, start, onSave, onRemove, onGot, onClose }: {
   was?: Want; /** The card to add, when it is known already */ start?: Pick<Want, "n" | "o" | "img">; onSave: (w: Want) => Promise<string | null>; onRemove?: () => void; onGot?: (print: WantPrint, f?: "foil" | "etched") => void; onClose: () => void;
 }) {
-  const [card, setCard] = useState(was ? { n: was.n, o: was.o, img: was.img } : start), [only, setOnly] = useState(was?.only);
-  const [f, setF] = useState<Want["f"]>(was?.f), [q, setQ] = useState(was?.q ?? 1), [target, setTarget] = useState(was?.target === undefined ? "" : String(was.target));
+  const [card, setCard] = useState(was ? { n: was.n, o: was.o, img: was.img } : start), [which, setWhich] = useState<Which>({ only: was?.only, some: was?.some, not: was?.not }), { only } = which, [printings, setPrintings] = useState(false);
+  const [f, setF] = useState<Want["f"]>(was?.f), [c, setC] = useState(was?.c), [q, setQ] = useState(was?.q ?? 1), [target, setTarget] = useState(was?.target === undefined ? "" : String(was.target));
   const [picking, setPicking] = useState(!was && !start), [prints, setPrints] = useState<{ of: string; list: WantPrint[] | null } | null>(null);
   const [saving, setSaving] = useState(false), [error, setError] = useState<string | null>(null);
 
@@ -32,18 +35,19 @@ export function WantDialog({ was, start, onSave, onRemove, onGot, onClose }: {
   if (picking || !card) return (
     <Dialog title={was ? "Choose the printing" : "Add to your want list"} wide onClose={card ? () => setPicking(false) : onClose}>
       <PrintingPicker start={card?.n.split(" // ")[0]}
-        onAny={p => { setCard({ n: p.name, o: oracleOf(p), img: p.id }); setOnly(undefined); setPicking(false); }}
-        onPick={(p, print) => { setCard({ n: p.n, o: oracleOf(print), img: p.id }); setOnly({ id: p.id, s: p.s, sn: p.sn, cn: p.cn }); setPicking(false); }} />
+        onAny={p => { setCard({ n: p.name, o: oracleOf(p), img: p.id }); setWhich({}); setPicking(false); }}
+        onPick={(p, print) => { setCard({ n: p.n, o: oracleOf(print), img: p.id }); setWhich({ only: { id: p.id, s: p.s, sn: p.sn, cn: p.cn } }); setPicking(false); }} />
     </Dialog>
   );
 
-  const known = prints?.of === card.o ? prints.list : undefined, now = known ? cheapest({ only, f }, known) : undefined;
+  const known = prints?.of === card.o ? prints.list : undefined, now = known ? cheapest({ ...which, f }, known) : undefined;
+  if (printings && known) return <PrintingsDialog name={card.n} prints={known} f={f} value={which} onSave={w => { setWhich(w); setPrintings(false); setError(null); }} onClose={() => setPrintings(false)} />;
   const wish = readPaid(target), nothing = known && !now;
   const save = async () => {
     if (wish === null) return setError("Type your price as a number, like 4.50, or leave it empty.");
     if (!q) return setError("Type a quantity.");
-    const same = was && was.o === card.o && was.only?.id === only?.id && was.f === f;
-    let w: Want = { id: was?.id ?? crypto.randomUUID(), a: was?.a ?? todayDate(), ...card, q, only, f, target: wish, ...(same ? { on: was.on, now: was.now, low: was.low, shop: was.shop, hit: was.target === wish ? was.hit : undefined } : {}) };
+    const same = was && was.o === card.o && sameWhich(was, which) && was.f === f;
+    let w: Want = { id: was?.id ?? crypto.randomUUID(), a: was?.a ?? todayDate(), ...card, q, ...which, f, c, target: wish, ...(same ? { on: was.on, now: was.now, low: was.low, shop: was.shop, hit: was.target === wish ? was.hit : undefined } : {}) };
     // Already at the price: seen here, so there is no alert about it
     if (known) w = priced(w, known, utcDay()).want;
     else if (atTarget(w)) w.hit = utcDay();
@@ -67,7 +71,7 @@ export function WantDialog({ was, start, onSave, onRemove, onGot, onClose }: {
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={cardImage(only?.id ?? now?.id ?? card.img, "normal")} alt="" className="w-28 shrink-0 aspect-[488/680] rounded-[5%/3.5%] bg-paper-200 dark:bg-paper-800" />
           <div className="min-w-0 text-sm space-y-2" aria-live="polite">
-            <p className="font-medium">{only ? `${only.sn}, ${only.s.toUpperCase()} #${only.cn}` : "Any printing"}</p>
+            <p className="font-medium">{only ? `${only.sn}, ${only.s.toUpperCase()} #${only.cn}` : whichSays(which).replace(/^./, x => x.toUpperCase())}</p>
             {known === undefined ? <p className="flex items-center gap-2 text-paper-600 dark:text-paper-300"><Loader2 className="w-4 h-4 animate-spin" aria-hidden /> Getting today&apos;s price…</p>
               : known === null ? <Problem>Scryfall didn&apos;t answer, so today&apos;s price isn&apos;t known. You can still save.</Problem>
               : now ? <p><span className="text-lg font-bold tabular-nums">{formatPrice(now.usd)}</span> today{!only && <span className="block text-paper-600 dark:text-paper-300">{now.sn} #{now.cn}{now.f && `, ${finishName(now.f)}`}</span>}{only && now.f && `, ${finishName(now.f)}`}</p>
@@ -92,10 +96,14 @@ export function WantDialog({ was, start, onSave, onRemove, onGot, onClose }: {
             <label className={labelCls} htmlFor="want-q">Copies</label>
             <input id="want-q" type="number" inputMode="numeric" min={1} max={99} value={q || ""} onChange={e => setQ(Math.max(0, Math.min(99, Math.floor(Number(e.target.value)) || 0)))} className={inputCls} />
           </div>
+          <div className="col-span-2">
+            <label className={labelCls} htmlFor="want-c">Condition</label>
+            <select id="want-c" value={c ?? ""} onChange={e => setC((e.target.value || undefined) as Want["c"])} className={inputCls}><option value="">As set for orders</option>{WORST.map(g => <option key={g} value={g}>{g === "NM" ? "Near mint only" : `${GRADE_LABEL[g]} or better`}</option>)}</select>
+          </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => setPicking(true)} className={neutralBtn}>{only ? "Change printing" : "Choose a printing"}</button>
-          {only && <button type="button" onClick={() => setOnly(undefined)} className={neutralBtn}>Any printing will do</button>}
+          <button type="button" disabled={!known?.length} onClick={() => setPrintings(true)} className={`${neutralBtn} min-h-11`}>Choose printings</button>
+          <p className="basis-full text-sm text-paper-600 dark:text-paper-300">Pick the ones that will do, or rule out the ones you don&apos;t want.</p>
         </div>
         {error && <Problem>{error}</Problem>}
       </div>

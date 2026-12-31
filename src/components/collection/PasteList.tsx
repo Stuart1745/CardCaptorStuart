@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { Loader2 } from "lucide-react";
 import { countOf, isList, newBinderId, type CollectionBinder, type CollectionCard } from "@/lib/collection";
+import { cardKey } from "@/lib/cardName";
 import { collectionCall } from "@/lib/cardPrices";
 import { parseDecklist } from "@/lib/decks";
 import { inputCls, labelCls, primaryBtn } from "../formStyles";
@@ -26,7 +27,7 @@ export function PasteList({ binders, change, onDone }: { binders: CollectionBind
       const cards: CollectionCard[] = [], lost: string[] = [], wanted = binders.some(b => b.id === to && isList(b));
       for (let i = 0; i < lines.length; i += 75) {
         const part = lines.slice(i, i + 75), found = await collectionCall<ScryPrint>(part.map(l => (l.set && l.number ? { set: l.set, collector_number: l.number } : l.set ? { name: l.name, set: l.set } : { name: l.name })));
-        const same = (c: ScryPrint, name: string) => c.name.toLowerCase() === name.toLowerCase() || c.name.toLowerCase().split(" // ").includes(name.toLowerCase());
+        const same = (c: ScryPrint, name: string) => cardKey(c.name) === cardKey(name) || c.name.toLowerCase().split(" // ").includes(name.toLowerCase());
         for (const l of part) {
           const c = found.find(x => (l.set && l.number ? x.set === l.set && x.collector_number.toLowerCase() === l.number.toLowerCase() : same(x, l.name) && (!l.set || x.set === l.set)));
           if (!c) { lost.push(l.name); continue; }
