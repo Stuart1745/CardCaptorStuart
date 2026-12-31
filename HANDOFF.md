@@ -148,18 +148,19 @@ Play nights friends sign up for: `/events` (the list) and `/events/{id}` (one ev
 `/collection/put-away` (`PutAway.tsx`, rules in `src/lib/putAway.ts`): the cards of one binder, by default the first called "unsorted", as piles for the binders they go in.
 
 - **A set's binder** is read from the binders (`homes`): the one the owner chose, else one with the set's name or at least half made of it, then the same for the set it was made for (tokens, commander cards and bonus sheets go with their set), else the one that holds most of it. On 2026-12-29 that agreed with where 99% of 21,600 filed cards were. No binder: a new one is offered. Decks, lists and the trade binder are never a set's home.
-- **Choices** are in `users/{uid}/settings/putaway`: other homes by set, and what counts as worth trading. Kept in the browser as well, for when there is no connection.
-- **Trading is only suggested**: more copies than are kept (1), each worth enough ($2). Nothing goes in the trade binder without a tap.
+- **Choices** are in `users/{uid}/settings/putaway`: other homes by set. Kept in the browser as well, for when there is no connection.
+- **Nothing goes to trade by itself, and nothing is suggested** (the owner's decision, 2026-12-31). One card can be put up for trade from its own dialog, and the trade binder is never a set's home, even if a set was once sent there.
 - **Picking a binder** anywhere on the site is `BinderPicker.tsx` (`BinderField` in forms): search, likely binders for those cards, ones used lately, and set symbols. Sets' names, families and symbols come from Scryfall once a day (`useSets`).
 - Test: in `test:collection`.
 
-### Spares to sell or trade
+### Trade binder: selling and trading
 
-`/collection/spares` (`SparesView.tsx`, rules in `src/lib/spares.ts`): copies past what the owner keeps of each card, dearest first, with the market price, what Card Kingdom pays and what the local store pays.
+`/collection/sell` (`SellView.tsx`, `src/lib/sell.ts`): what is in the trade binder, dearest first, with the market price, what Card Kingdom pays and what the local store pays.
 
-- **What is spare** (`sparesOf`): copies in binders, by name over every printing, past the number kept (4). Decks that are together and decks being built keep theirs (`heldBy`, `inDecks`). Left out: basic lands, proxies, lists, and the trade binder, which has a tab of its own (`asideOf`). Copies in the staples binder are the last to go. The number kept, the least a spare is worth ($1), whether the cheapest or the dearest copies stay, and cards never to offer are in `settings/putaway` under `spares`.
+- **Only the owner picks cards** (their decision, 2026-12-31). There was a list of spares by rule, and Put away suggested trades; both are gone. Don't bring back a rule, a suggestion or an automatic move.
+- **Ways in**: Add cards (finds the owner's own cards by name, one copy a tap; cards that decks use aren't offered), the Trade button on cards selected in the collection, and a card's own dialog on Put away. The binder is the one with "trade" in its name, or a new one called Trade (`tradeOps`).
+- **Put back** moves picked cards to another binder.
 - **Card Kingdom** wants only so many of a printing (`qty_buying`, kept with its prices) and buys English cards (`kingdomTakes`). Its prices are for near mint; store credit is worth 30% more.
-- **Pull these** makes a pull list of what is picked and moves it to the trade binder, or another one. The picks stay in the browser (`ccs-spares-pull`).
 - **List for Card Kingdom** is a CSV for its own import page (title, edition as it calls it, foil as 0 or 1, quantity; 500 lines at a time). **The layout isn't confirmed**: its help page refuses programs, and its blog only says that those four are needed. It is a link for the owner to open; nothing is sent from here.
 - **Record a sale or trade** puts the picks on the owner's side of the Trade page (`startTrade.ts`), which takes them out of the collection when it is recorded.
 - Test: in `test:collection`.
@@ -330,7 +331,7 @@ Every save of a Deck Hub deck keeps the version before in `decks/{id}/history`, 
 `/collection/pull?brew={id}` or `?deck={id}` (`PullView.tsx`, `src/lib/pull.ts`): which copies to take out of which binder for a deck, ticked off while pulling, then moved into the deck in the collection together. It is linked from the builder, from "Save to Deck Hub" and from My copies.
 
 - **Which copies** (`planPull`): those ticked already, those the owner chose, the printings on the deck's list, then whatever means the fewest binders to open. Never one that another deck holds. The trade binder comes last.
-- **Order** is by binder, then set, then how the owner files (the same choice as on Put away). `PullBoard.tsx` is the list itself, also used for spares.
+- **Order** is by binder, then set, then how the owner files (the same choice as on Put away). `PullBoard.tsx` is the list itself.
 - "It isn't in there" goes around that copy; the collection isn't changed. Ticks and choices stay in the browser (`ccs-pull-{id}`) until the cards are moved.
 - Test: in `test:collection`.
 

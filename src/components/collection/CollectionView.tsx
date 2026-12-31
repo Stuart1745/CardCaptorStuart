@@ -6,7 +6,9 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Papa from "papaparse";
 import { ArrowLeft, ArrowLeftRight, BellPlus, ShoppingCart, ChartLine, ChevronRight, Copy, Crown, Download, FolderInput, FolderPlus, HandCoins, Heart, Inbox, Layers, Lightbulb, Loader2, Pencil, Plus, ScanLine, Search, SlidersHorizontal, Trash2, Upload } from "lucide-react";
 import { CONDITIONS, CONDITION_LABEL, LANGUAGES, countOf, isList, newBinderId, paidOf, rowKey, toLines, toManaBoxRows, type CardPick, type CollectionBinder, type CollectionCard } from "@/lib/collection";
-import { isPile, stapleBinder } from "@/lib/putAway";
+import { isPile, stapleBinder, tradeBinder } from "@/lib/putAway";
+import { tradeOps } from "@/lib/sell";
+import { knownRules } from "./putAwayApi";
 import { CARD_TYPES, formatPrice, knownPrintings, pricePrintings, scryfallGet, type PriceRows } from "@/lib/cardPrices";
 import type { PriceKind } from "@/lib/storePrices";
 import { dangerBtn, inputCls, labelCls, neutralBtn, primaryBtn, quietBtn } from "../formStyles";
@@ -163,6 +165,12 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
     if (!e) { setPicked(new Set()); setDialog(null); }
     return e;
   };
+  /** Only ever what the owner selected */
+  const forTrade = () => {
+    const { ops, name } = tradeOps(picks(), binders!, knownRules());
+    if (!ops.length) setPicked(new Set());
+    else if (!change(ops, `Moved ${plural(countOf(chosen.filter(c => c.from !== tradeBinder(binders!, knownRules())?.id)), "card")} to ${name}`)) setPicked(new Set());
+  };
   const exportCsv = (list: CollectionBinder[], name: string) => {
     const url = URL.createObjectURL(new Blob([Papa.unparse(toManaBoxRows(list))], { type: "text/csv" }));
     Object.assign(document.createElement("a"), { href: url, download: `${name}.csv` }).click();
@@ -226,7 +234,7 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
                 <Link href={`${path}/value`} className={neutralBtn}><ChartLine className="w-4 h-4" aria-hidden /> Value</Link>
                 <Link href={`${path}/sets`} className={neutralBtn}><Layers className="w-4 h-4" aria-hidden /> Sets</Link>
                 <Link href={`${path}/trade`} className={neutralBtn}><ArrowLeftRight className="w-4 h-4" aria-hidden /> Trade</Link>
-                <Link href={`${path}/spares`} className={neutralBtn}><HandCoins className="w-4 h-4" aria-hidden /> Spares</Link>
+                <Link href={`${path}/sell`} className={neutralBtn}><HandCoins className="w-4 h-4" aria-hidden /> Trade binder</Link>
                 <Link href={`${path}/staples`} className={neutralBtn}><Crown className="w-4 h-4" aria-hidden /> Staples</Link>
                 <Link href="/decks/build" className={neutralBtn}><Lightbulb className="w-4 h-4" aria-hidden /> What can I build?</Link>
               </>}
@@ -449,6 +457,7 @@ export function CollectionView({ api }: { api: CollectionApi | null }) {
                 <button type="button" onClick={() => { if (!change([{ op: "remove", picks: picks() }], `Removed ${plural(countOf(chosen), "card")}`)) setPicked(new Set()); }} className={dangerBtn}>Remove</button>
                 <button type="button" onClick={() => void copy(chosen)} className={quietBtn}><Copy className="w-4 h-4" aria-hidden /> {copied ? "Copied" : "Copy"}</button>
                 <button type="button" onClick={() => show("change")} className={quietBtn}><Pencil className="w-4 h-4" aria-hidden /> Edit</button>
+                {!(current && (isList(current) || current.id === tradeBinder(binders, knownRules())?.id)) && <button type="button" onClick={forTrade} className={quietBtn}><HandCoins className="w-4 h-4" aria-hidden /> Trade</button>}
                 <button type="button" onClick={() => show("move")} className={primaryBtn}><FolderInput className="w-4 h-4" aria-hidden /> Move</button>
               </div>
             </div>

@@ -1,9 +1,8 @@
-// Putting cards away: which binder each one goes in, and which might be worth trading.
+// Putting cards away: which binder each one goes in.
 //
 // Every set has a home: the binder its cards are already in. That is read from the binders themselves,
 // so there is nothing to set up. The owner can choose another home for a set, and that is remembered.
 
-import type { SpareRules } from "@/lib/spares";
 import { isList, newBinderId, rowKey, type CollectionBinder, type CollectionCard, type CollectionOp } from "@/lib/collection";
 
 /** Name, the set it was made for ("The Hobbit" for "The Hobbit Tokens"), and its symbol */
@@ -14,16 +13,13 @@ export type SetFacts = Record<string, SetFact>;
 export interface PutAwayRules {
   /** Set code to binder ID, where that isn't what the binders say */
   homes: Record<string, string>;
-  /** A card may be worth trading with more copies than this, each worth at least `over` dollars */
-  keep: number; over: number;
   /** The trade binder's ID */
   trade?: string;
   staples?: StapleRules;
-  spares?: SpareRules;
 }
 /** Commander staples (lib/staples.ts) */
 export interface StapleRules { /** How many of the list count as staples */ top: number; /** Oracle IDs of the ones the owner doesn't want */ hide: string[]; /** Their binder's ID */ binder?: string; /** Cycles that count as staples too (lib/staples.ts), by key */ cycles?: string[] }
-export const START_RULES: PutAwayRules = { homes: {}, keep: 1, over: 2 };
+export const START_RULES: PutAwayRules = { homes: {} };
 
 const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 /** Binders that cards only wait in */
@@ -61,7 +57,8 @@ export function mainSet(b: Pick<CollectionBinder, "cards">): string | undefined 
 export function homes(binders: CollectionBinder[], sets: SetFacts, rules: PutAwayRules, from: string[] = []): (set: string, setName?: string) => string | undefined {
   const trade = tradeBinder(binders, rules)?.id, staples = stapleBinder(binders, rules.staples)?.id;
   const shelf = binders.filter(b => b.kind === "binder" && b.id !== trade && b.id !== staples && !isPile(b) && !from.includes(b.id)).map(b => ({ b, name: plain(b.binder), n: counts(b), main: mainSet(b) }));
-  const chosen = (s: string) => { const id = rules.homes[s]; return id && !from.includes(id) && binders.some(b => b.id === id && !isList(b)) ? id : undefined; };
+  // Never the trade binder, not even when it was chosen: only the owner puts cards there, one time at a time
+  const chosen = (s: string) => { const id = rules.homes[s]; return id && id !== trade && !from.includes(id) && binders.some(b => b.id === id && !isList(b)) ? id : undefined; };
   const of = (s: string, name?: string) => {
     const full = sets[s]?.n ?? name;
     return shelf.find(x => full && x.name === plain(full))?.b.id ?? shelf.filter(x => x.main === s).sort((x, y) => y.n.get(s)! - x.n.get(s)!)[0]?.b.id;
@@ -82,21 +79,6 @@ export const newHomeName = (set: string, setName: string, sets: SetFacts) => { c
 /** A row waiting to be put away */
 export type PileRow = CollectionCard & { from: string; rk: string; key: string };
 export const rowsOf = (b: CollectionBinder): PileRow[] => b.cards.map(c => { const rk = rowKey(c); return { ...c, from: b.id, rk, key: `${b.id}/${rk}` }; });
-
-/**
- * Copies that could be traded: more than the owner keeps of that card, in any printing and any binder or
- * deck, and worth enough. Only ever a suggestion. Dearest first; by row, how many copies.
- */
-export function maybeTrade(rows: PileRow[], binders: CollectionBinder[], rules: PutAwayRules, price: (c: CollectionCard) => number | null): { row: PileRow; q: number }[] {
-  const own = new Map<string, number>(), traded = tradeBinder(binders, rules)?.id;
-  for (const b of binders) if (!isList(b) && b.id !== traded) for (const c of b.cards) if (!c.proxy) own.set(c.n, (own.get(c.n) ?? 0) + c.q);
-  return rows.filter(c => !c.proxy && (price(c) ?? 0) >= Math.max(rules.over, 0.01)).sort((a, b) => price(b)! - price(a)!).flatMap(row => {
-    const have = own.get(row.n) ?? 0, q = Math.min(row.q, have - rules.keep);
-    if (q <= 0) return [];
-    own.set(row.n, have - q);
-    return [{ row, q }];
-  });
-}
 
 /** Where cards go: a binder that is there (`id`), or one still to be made */
 export interface Dest { id?: string; name: string; kind?: string }

@@ -7,7 +7,7 @@ import { ArrowLeft, ArrowLeftRight, Check, ChevronDown, Crown, FolderInput, Fold
 import { countOf, isList, newBinderId, type CollectionCard } from "@/lib/collection";
 import { cardPrice, formatPrice, knownPrintings, pricePrintings, type PriceRows } from "@/lib/cardPrices";
 import { START_STAPLES, chosenStaples, stapleStates } from "@/lib/staples";
-import { FILE_ORDERS, fileOrder, homes, isPile, maybeTrade, newHomeName, pilesOf, putAwayOps, rowsOf, stapleBinder, tradeBinder, type Dest, type FileOrder, type Pile, type PileRow, type PutAwayRules } from "@/lib/putAway";
+import { FILE_ORDERS, fileOrder, homes, isPile, newHomeName, pilesOf, putAwayOps, rowsOf, stapleBinder, tradeBinder, type Dest, type FileOrder, type Pile, type PileRow, type PutAwayRules } from "@/lib/putAway";
 import { track } from "@/lib/usage";
 import { inputCls, labelCls, neutralBtn, primaryBtn, quietBtn } from "../formStyles";
 import { BinderField, BinderMark, BinderPicker, SetSymbol } from "./BinderPicker";
@@ -39,14 +39,14 @@ export function PutAway({ api, own }: { api: CollectionApi; own: PutAwayApi | nu
   const setRule = (r: Partial<PutAwayRules>) => { const n = { ...rules, ...r }; setRules(n); void own?.save(n).catch(() => setError("That choice is only remembered on this device: the site couldn't be reached.")); };
 
   const rows = useMemo(() => (from ? rowsOf(from) : NONE), [from]);
-  const [prices, setPrices] = useState<PriceRows | null>(null), [pricing, setPricing] = useState(true);
+  const [prices, setPrices] = useState<PriceRows | null>(null);
   const ids = useMemo(() => [...new Set(rows.map(c => c.id))].sort().join(), [rows]);
   useEffect(() => {
     if (!ids) return;
     const stop = new AbortController();
     // eslint-disable-next-line react-hooks/set-state-in-effect -- read from this browser's storage
     setPrices(knownPrintings());
-    pricePrintings(ids.split(","), undefined, stop.signal).then(r => { if (!stop.signal.aborted) { setPrices(r.rows); setPricing(false); } }).catch(() => { if (!stop.signal.aborted) setPricing(false); });
+    pricePrintings(ids.split(","), undefined, stop.signal).then(r => { if (!stop.signal.aborted) setPrices(r.rows); }, () => { /* shown without prices */ });
     return () => stop.abort();
   }, [ids]);
   const worth = (cards: CollectionCard[]) => cards.reduce((n, c) => n + (cardPrice(prices, c) ?? 0) * c.q, 0);
@@ -73,7 +73,6 @@ export function PutAway({ api, own }: { api: CollectionApi; own: PutAwayApi | nu
     };
     return pilesOf(rows, to, [{ why: "trade", to: tradeTo, q: trade }, ...(box ? [{ why: "staples" as const, to: { id: box.id, name: box.binder }, q: staples }] : [])]);
   }, [binders, from, sets, rules, rows, once, trade, tradeTo, box, staples]);
-  const maybe = useMemo(() => (binders ? maybeTrade(rows, binders, rules, c => cardPrice(prices, c)) : []), [rows, binders, rules, prices]);
   /** Copies in the binders and decks, not counting the ones being put away */
   const have = useMemo(() => {
     const n = new Map<string, number>();
@@ -96,7 +95,7 @@ export function PutAway({ api, own }: { api: CollectionApi; own: PutAwayApi | nu
   const send = (id: string) => {
     if (!moving) return;
     if ("row" in moving) setOnce(o => ({ ...o, rows: { ...o.rows, [moving.row.key]: id } }));
-    else if (always) { setRule({ homes: { ...rules.homes, [moving.set]: id } }); setOnce(o => { const s = { ...o.sets }; delete s[moving.set]; return { ...o, sets: s }; }); }
+    else if (always && id !== tradeTo.id) { setRule({ homes: { ...rules.homes, [moving.set]: id } }); setOnce(o => { const s = { ...o.sets }; delete s[moving.set]; return { ...o, sets: s }; }); }
     else setOnce(o => ({ ...o, sets: { ...o.sets, [moving.set]: id } }));
     setMoving(null);
   };
@@ -145,26 +144,6 @@ export function PutAway({ api, own }: { api: CollectionApi; own: PutAwayApi | nu
         <div>
           <p className="mb-6 text-lg font-semibold tabular-nums">{plural(count, "card")}{worth(rows) > 0 && `, ${formatPrice(worth(rows))}`}, going to {plural(piles.length, "binder")}</p>
 
-          {(maybe.length > 0 || !pricing) && (
-            <section aria-labelledby="maybe" className="mb-8 max-w-3xl">
-              <h2 id="maybe" className="text-lg font-semibold">{maybe.length ? `${plural(countOf(maybe), "card")} you might trade` : "Nothing here looks worth trading"}</h2>
-              <div className={`flex flex-wrap items-center gap-x-2 text-sm ${soft}`}>
-                <label htmlFor="keep">More than</label>
-                <select id="keep" value={rules.keep} onChange={e => setRule({ keep: Number(e.target.value) })} className={`${inputCls} !w-auto !py-1.5 my-1`}>{[1, 2, 3, 4].map(n => <option key={n} value={n}>{n}</option>)}</select>
-                <label htmlFor="over">{rules.keep === 1 ? "copy" : "copies"}, each at least</label>
-                <select id="over" value={rules.over} onChange={e => setRule({ over: Number(e.target.value) })} className={`${inputCls} !w-auto !py-1.5 my-1`}>{[0.5, 1, 2, 3, 5, 10, 20].map(n => <option key={n} value={n}>{n < 1 ? "50¢" : `$${n}`}</option>)}</select>
-              </div>
-              {maybe.length > 0 && <>
-                <p className={`text-sm ${soft}`}>They go with their set unless you tap Trade.</p>
-                <ul className="mt-2 divide-y divide-paper-200 dark:divide-paper-800">
-                  {maybe.map(({ row: c, q }) => {
-                    const on = !!trade[c.key];
-                    return line(c, q, <button type="button" aria-pressed={on} aria-label={`Trade ${c.n}`} onClick={() => setTrade(t => ({ ...t, [c.key]: on ? 0 : q }))} className={`${on ? primaryBtn : neutralBtn} !px-3 text-sm min-h-11 shrink-0`}>{on ? <Check className="w-4 h-4" aria-hidden /> : <ArrowLeftRight className="w-4 h-4" aria-hidden />} Trade</button>);
-                  })}
-                </ul>
-              </>}
-            </section>
-          )}
           {error && <div className="mb-4"><Problem>{error}</Problem></div>}
 
           <ul className="grid lg:grid-cols-2 gap-4 items-start">
@@ -211,8 +190,8 @@ export function PutAway({ api, own }: { api: CollectionApi; own: PutAwayApi | nu
 
       {moving && (
         <Dialog title={"row" in moving ? moving.row.n : moving.name} onClose={() => setMoving(null)}
-          footer={"row" in moving ? undefined : <label className="flex items-center gap-3 py-1 cursor-pointer"><input type="checkbox" className="w-5 h-5 shrink-0" checked={always} onChange={e => setAlways(e.target.checked)} /> Put this set there from now on</label>}>
-          <BinderPicker binders={binders.filter(b => b.id !== from!.id && !isList(b))} value={piles.find(p => p.why === "set" && p.cards.some(c => ("row" in moving ? c.key === moving.row.key : c.s === moving.set)))?.to.id ?? ""} onPick={send} onNew={name => make(name, send)} />
+          footer={"row" in moving ? <button type="button" onClick={() => { const { key } = moving.row; setTrade(t => ({ ...t, [key]: (t[key] ?? 0) + 1 })); setMoving(null); }} className={`${neutralBtn} min-h-11`}><ArrowLeftRight className="w-4 h-4" aria-hidden /> Put {moving.row.q > 1 ? "one" : "it"} up for trade</button> : <label className="flex items-center gap-3 py-1 cursor-pointer"><input type="checkbox" className="w-5 h-5 shrink-0" checked={always} onChange={e => setAlways(e.target.checked)} /> Put this set there from now on</label>}>
+          <BinderPicker binders={binders.filter(b => b.id !== from!.id && !isList(b) && !("set" in moving && always && b.id === tradeTo.id))} value={piles.find(p => p.why === "set" && p.cards.some(c => ("row" in moving ? c.key === moving.row.key : c.s === moving.set)))?.to.id ?? ""} onPick={send} onNew={name => make(name, send)} />
         </Dialog>
       )}
     </>

@@ -47,7 +47,7 @@ try {
 
   // --- Putting cards away: the binder each set goes in ---
   {
-    const { family, fileOrder, homes, isPile, mainSet, maybeTrade, newHomeName, pilesOf, putAwayOps, rowsOf, START_RULES } = await import("../src/lib/putAway");
+    const { family, fileOrder, homes, isPile, mainSet, newHomeName, pilesOf, putAwayOps, rowsOf, START_RULES } = await import("../src/lib/putAway");
     const sets = { hob: { n: "The Hobbit" }, thob: { n: "The Hobbit Tokens", p: "hob" }, fra: { n: "Reality Fracture" }, frc: { n: "Reality Fracture Commander", p: "fra" }, tfrc: { n: "Reality Fracture Commander Tokens", p: "frc" }, spg: { n: "Special Guests" }, dmr: { n: "Dominaria Remastered" }, dsk: { n: "Duskmourn: House of Horror" }, new: { n: "Brand New Set" }, anew: { n: "Brand New Set Art Series", p: "new" }, aaa: { n: "A", p: "bbb" }, bbb: { n: "B", p: "aaa" } };
     let k = 0;
     const c = (s: string, q: number, more: Partial<CollectionCard> = {}): CollectionCard => ({ ...card(500 + ++k, q), s, sn: (sets as Record<string, { n: string }>)[s]?.n ?? s, ...more });
@@ -63,13 +63,11 @@ try {
     ok("decks, lists and the trade binder are never a set's home", at("new") === undefined && at("nope", "Unheard of") === undefined);
     ok("sets that name each other don't hang it", family("aaa", sets).join() === "aaa,bbb" && at("aaa") === undefined);
     const mine = homes(list, sets, { ...START_RULES, homes: { frc: "deck", hob: "gone", dmr: "wants" } }, ["unsorted"]);
+    ok("a set never goes to the trade binder by itself, even if it was once sent there", homes(list, sets, { homes: { hob: "trade", new: "trade" } }, ["unsorted"])("hob") === "tolkien" && homes(list, sets, { homes: { new: "trade" } }, ["unsorted"])("new") === undefined);
     ok("the owner's choice comes first, unless that binder is gone or only a list", mine("frc") === "deck" && mine("tfrc") === "deck" && mine("fra") === "rf" && mine("hob") === "tolkien" && mine("dmr") === "random");
     ok("piles are told by name", isPile({ binder: ".unsorted", kind: "binder" }) && isPile({ binder: "Scanned", kind: "binder" }) && !isPile({ binder: "Unsorted", kind: "deck" }) && !isPile({ binder: "The Hobbit", kind: "binder" }));
 
-    const rows = rowsOf(list[0]), worth = (x: CollectionCard) => (x.n === "Smaug" ? 34 : x.n === "Sol Ring" ? 1.5 : x.n === "Overlord" ? 9 : null);
-    ok("only spare copies worth enough might be traded; wanted cards aren't owned", JSON.stringify(maybeTrade(rows, list, START_RULES, worth).map(m => [m.row.n, m.q])) === '[["Smaug",2]]');
-    ok("how many to keep and how dear can be set", JSON.stringify(maybeTrade(rows, list, { ...START_RULES, keep: 2, over: 1 }, worth).map(m => [m.row.n, m.q])) === '[["Smaug",2],["Sol Ring",2]]' && maybeTrade(rows, list, { ...START_RULES, keep: 11 }, worth).length === 0);
-
+    const rows = rowsOf(list[0]);
     const to = (x: CollectionCard) => { const id = at(x.s, x.sn); return id ? { id, name: list.find(y => y.id === id)!.binder } : { name: newHomeName(x.s, x.sn, sets) }; };
     const piles = pilesOf(rows, to, [{ why: "trade", to: { id: "trade", name: "Trade binder" }, q: { [rows[0].key]: 1 } }]);
     ok("each card is in one pile, split when a copy is traded", countOf(piles.flatMap(p => p.cards)) === countOf(waiting) && piles[0].why === "trade" && piles[0].cards[0].q === 1 && piles.find(p => p.to.id === "tolkien")!.cards.find(x => x.n === "Smaug")!.q === 1, JSON.stringify(piles.map(p => [p.to.name, countOf(p.cards)])));
@@ -983,27 +981,29 @@ try {
     ok("pull list: a maybeboard stays home, a sideboard comes along", pullable({ format: "Commander", cards: [c("A"), c("B", { board: "sideboard" })] } as never).length === 1 && pullable({ format: "Modern", cards: [c("A"), c("B", { board: "sideboard" })] } as never).length === 2);
   }
 
-  // --- Spares ---
+  // --- The trade binder: only what the owner put there ---
   {
-    const { asideOf, kingdomList, kingdomTakes, sparesOf } = await import("../src/lib/spares"), { kingdomBuys } = await import("../src/lib/storePrices"), { heldBy } = await import("../src/lib/deckPlaces");
+    const { findOwn, forSale, kingdomList, kingdomTakes, tradeOps } = await import("../src/lib/sell"), { kingdomBuys } = await import("../src/lib/storePrices"), { heldBy } = await import("../src/lib/deckPlaces");
     const bin = (id: string, kind: string, cards: CollectionCard[]): CollectionBinder => ({ id, binder: id, kind, cards, rev: 0 }), at = (n: string, id: number, q = 1, more: Partial<CollectionCard> = {}) => card(id, q, { n, ...more });
-    const usd: Record<string, number> = { [uuid(1)]: 10, [uuid(2)]: 3, [uuid(3)]: 0.1, [uuid(4)]: 50 }, price = (c: CollectionCard) => (c.id in usd ? usd[c.id] * (c.f ? 2 : 1) : null);
-    const shelves = [bin("Commander staples", "binder", [at("Bolt", 1)]), bin("Box", "binder", [at("Bolt", 1, 3), at("Bolt", 2, 4), at("Chaff", 3, 9), at("Odd", 5, 3), at("Forest", 4, 20), at("Fake", 4, 9, { proxy: true })]), bin("Trade", "binder", [at("Bolt", 1, 5), at("Chaff", 3)]), bin("Deck", "deck", [at("Bolt", 1, 9)]), bin("Wish", "list", [at("Bolt", 1, 9)])];
-    const rules = (spares: object) => ({ homes: {}, keep: 1, over: 2, spares: { keep: 2, over: 1, ...spares } }), show = (r: ReturnType<typeof sparesOf>) => r.list.map(x => `${x.q} at ${x.each} in ${x.from}`).join();
-    const r = sparesOf(shelves, rules({}), price);
-    ok("spares: past what is kept, dearest first, with decks, lists, proxies, basic lands and the trade binder left out", show(r) === "3 at 10 in Box,3 at 3 in Box" && r.list[0].loose === 8, show(r));
-    ok("spares: cheap ones and ones without a price are counted apart", r.small.q === 7 && Math.abs(r.small.usd - 0.7) < 1e-9 && r.unpriced === 1);
-    ok("spares: or the cheapest go, and the staples binder goes last", show(sparesOf(shelves, rules({ nice: true }), price)) === "2 at 10 in Box,4 at 3 in Box" && show(sparesOf(shelves, rules({ keep: 0 }), price)).includes("1 at 10 in Commander staples"));
-    ok("spares: a card that is always kept isn't offered", sparesOf(shelves, rules({ hide: ["bolt"] }), price).list.length === 0);
-    ok("spares: what is in the trade binder is put aside", asideOf(shelves, rules({}), price).map(x => `${x.q} ${x.card.n}`).join() === "5 Bolt,1 Chaff");
-    const rows = { [uuid(1)]: [12, null, null, 6, 0, 0, 4, 0, 0], [uuid(2)]: [4, 8, null, 1, 3, 0] };
-    const takes = kingdomTakes([...asideOf(shelves, rules({}), price), ...r.list, { ...r.list[1], at: "x", card: at("Bolt", 2, 1, { l: "ja" }) }], rows);
-    ok("spares: Card Kingdom takes only as many as it wants, and only English", [...takes.values()].map(t => `${t.q}x${t.each}`).join() === "4x6,3x1" && !takes.has("x"), JSON.stringify([...takes]));
-    ok("how many it wants is unknown in older prices", kingdomBuys(rows, at("Bolt", 1)) === 4 && kingdomBuys(rows, at("Bolt", 1, 1, { f: "foil" })) === 0 && kingdomBuys(rows, at("Bolt", 2)) === Infinity && kingdomBuys(null, at("Bolt", 1)) === 0);
-    const file = kingdomList(r.list, kingdomTakes(r.list, rows), { [uuid(1)]: 'Bolt, "Big"|Set, The' });
-    ok("spares: its list has its own names, quoted where needed", file.text === 'title,edition,foil,quantity\n"Bolt, ""Big""","Set, The",0,3\nBolt,Foundations,0,3' && file.lines === 2 && file.cards === 6 && file.left === 0, file.text);
+    const usd: Record<string, number> = { [uuid(1)]: 10, [uuid(2)]: 3, [uuid(3)]: 0.1 }, price = (c: CollectionCard) => (c.id in usd ? usd[c.id] : null), rules = { homes: {} };
+    const shelves = [bin("Box", "binder", [at("Bolt", 1, 30), at("Big Bolt", 2, 4), at("Chaff", 3, 90), at("Bolt", 4, 9, { proxy: true })]), bin("Trade", "binder", [at("Chaff", 3), at("Bolt", 1, 3), at("Bolt", 2, 3), at("Bolt", 4, 1, { proxy: true })]), bin("Deck", "deck", [at("Bolt", 1, 9)]), bin("Wish", "list", [at("Bolt", 1, 9)])];
+    const list = forSale(shelves, rules, price), show = (l: typeof list) => l.map(x => `${x.q} ${x.card.n} ${x.from}`).join();
+    ok("trade binder: only what is in it, dearest first, however many copies there are elsewhere", show(list) === "3 Bolt Trade,3 Bolt Trade,1 Chaff Trade" && list[0].each === 10, show(list));
+    ok("trade binder: nothing without one", forSale(shelves.filter(b => b.id !== "Trade"), rules, price).length === 0);
+    ok("trade binder: cards to add are found by name, not in decks, lists or the trade binder", show(findOwn(shelves, rules, "bolt")) === "30 Bolt Box,4 Big Bolt Box" && show(findOwn(shelves, rules, "bolt big")) === "4 Big Bolt Box" && findOwn(shelves, rules, "b").length === 0);
+    const one = findOwn(shelves, rules, "bolt")[0], put = tradeOps([{ from: one.from, key: one.key, q: 1 }, { from: "Trade", key: list[0].key, q: 1 }], shelves, rules), after = applyOps(shelves, put.ops), n = (m: Map<string, CollectionBinder>, id: string) => countOf(m.get(id)!.cards);
+    ok("trade binder: one tap moves one copy and nothing else", put.name === "Trade" && put.ops.length === 1 && n(after, "Trade") === 9 && n(after, "Box") === 132 && n(after, "Deck") === 9 && n(after, "Wish") === 9);
+    const bare = shelves.filter(b => b.id !== "Trade"), first = tradeOps([{ from: one.from, key: one.key, q: 2 }], bare, rules), made = applyOps(bare, first.ops);
+    ok("trade binder: the first card makes it", first.ops[0].op === "create" && [...made.values()].some(b => b.binder === "Trade" && countOf(b.cards) === 2));
+    ok("trade binder: nothing picked, nothing done", tradeOps([], shelves, rules).ops.length === 0 && tradeOps([{ from: "Trade", key: list[0].key, q: 1 }], shelves, rules).ops.length === 0);
+    const rows = { [uuid(1)]: [12, null, null, 6, 0, 0, 2, 0, 0], [uuid(2)]: [4, 8, null, 1, 3, 0] };
+    const takes = kingdomTakes([...list, { ...list[1], at: "x", card: at("Bolt", 2, 1, { l: "ja" }) }], rows);
+    ok("trade binder: Card Kingdom takes only as many as it wants, and only English", [...takes.values()].map(t => `${t.q}x${t.each}`).join() === "2x6,3x1" && !takes.has("x"), JSON.stringify([...takes]));
+    ok("how many it wants is unknown in older prices", kingdomBuys(rows, at("Bolt", 1)) === 2 && kingdomBuys(rows, at("Bolt", 1, 1, { f: "foil" })) === 0 && kingdomBuys(rows, at("Bolt", 2)) === Infinity && kingdomBuys(null, at("Bolt", 1)) === 0);
+    const file = kingdomList(list, kingdomTakes(list, rows), { [uuid(1)]: 'Bolt, "Big"|Set, The' });
+    ok("trade binder: its list has its own names, quoted where needed", file.text === 'title,edition,foil,quantity\n"Bolt, ""Big""","Set, The",0,2\nBolt,Foundations,0,3' && file.lines === 2 && file.cards === 5 && file.left === 0, file.text);
     const deck = (id: string, more: object = {}) => ({ id, name: id, format: "Commander", cards: [], thumbnail: "", colors: [], made: "", at: "", ...more }) as never;
-    ok("spares: a deck being built holds its cards, once", heldBy([deck("a"), deck("b", { apart: "2026-12-31" })], [deck("x", { deckId: "a" }), deck("y", { deckId: "b" }), deck("z")]).map(d => d.id).join() === "a,b,y,z");
+    ok("a deck being built holds its cards, once", heldBy([deck("a"), deck("b", { apart: "2026-12-31" })], [deck("x", { deckId: "a" }), deck("y", { deckId: "b" }), deck("z")]).map(d => d.id).join() === "a,b,y,z");
   }
 
   // --- A deck's cards ---
