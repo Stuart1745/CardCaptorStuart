@@ -11,6 +11,7 @@ import { formatPrice } from "@/lib/cardPrices";
 import { findCopies, isBasic } from "@/lib/deckCopies";
 import { DRAFT_GROUPS, allLeaders, buysFor, candidatesFor, commanderIdeas, draftFor, draftText, ideasFor, matchPrecons, poolOf, withBuys, type Facts, type Idea, type LandColors, type Mine, type PreconFile, type PreconMatch, type Short } from "@/lib/deckIdeas";
 import type { Deck } from "@/lib/decks";
+import { DECKS_FAILED, useInDecks } from "../brew/useInDecks";
 import { StoreNotice } from "../collection/StoreNotice";
 import { Dialog, Problem, cardImage, plural, todayDate } from "../collection/ui";
 import { useCollection, type CollectionApi, type CollectionStore } from "../collection/useCollection";
@@ -35,7 +36,7 @@ const asIs = <T,>(x: T) => x;
 
 /** What the owner's cards could make: decks around commanders they have, precons they are close to, and their own decks. */
 export function BuildView({ api, loadDecks }: { api: CollectionApi; loadDecks: () => Promise<Deck[]> }) {
-  const store = useCollection(api), { binders } = store;
+  const store = useCollection(api), { binders, decks, failed } = useInDecks(loadDecks, store.binders);
   const [tab, setTab] = useState<Tab>("commanders"), [otherDecks, setOtherDecks] = useState(false), [text, setText] = useState("");
   const pool = useMemo(() => (binders ? poolOf(binders, otherDecks) : null), [binders, otherDecks]);
   const cards = useFacts(tab === "commanders"), precons = useFile<PreconFile, PreconFile>("/build/precons.json", tab === "precons", asIs);
@@ -51,13 +52,14 @@ export function BuildView({ api, loadDecks }: { api: CollectionApi; loadDecks: (
         {TABS.map(([v, label]) => <button key={v} type="button" aria-pressed={tab === v} onClick={() => { setTab(v); setText(""); }} className={`flex-1 px-3 py-2 text-sm font-medium whitespace-nowrap rounded-md ${tab === v ? "bg-white dark:bg-paper-900 shadow-sm" : soft}`}>{label}</button>)}
       </div>
       <label className="flex w-fit items-center gap-2 py-2 mt-2 cursor-pointer"><input type="checkbox" className="w-5 h-5" checked={otherDecks} onChange={e => setOtherDecks(e.target.checked)} /> Use cards that are in decks</label>
+      {failed && tab !== "decks" && <Problem>{DECKS_FAILED}</Problem>}
       <div className="mt-3">
         {file?.failed ? <p role="alert" className="flex flex-wrap items-center gap-3">The card list couldn&apos;t be loaded. <button type="button" onClick={file.again} className={neutralBtn}>Try again</button></p>
-          : store.loadError && !binders ? <Problem>{store.loadError}</Problem>
+          : store.loadError && !store.binders ? <Problem>{store.loadError}</Problem>
           : !binders || !pool || (file && !file.data) || (tab === "commanders" && !lands.data && !lands.failed) ? <Wait>Looking through your cards…</Wait>
           : tab === "commanders" ? <Commanders facts={cards.data!} lands={lands.data ?? NO_LANDS} pool={pool} text={text} onText={setText} />
           : tab === "precons" ? <Precons file={precons.data!} pool={pool} store={store} text={text} onText={setText} />
-          : <MyDecks load={loadDecks} binders={binders} otherDecks={otherDecks} />}
+          : <MyDecks decks={decks} failed={failed} binders={binders} otherDecks={otherDecks} />}
       </div>
     </>
   );
@@ -234,9 +236,7 @@ function MissingDialog({ title, have, total, missing, store, onClose }: { title:
   );
 }
 
-function MyDecks({ load, binders, otherDecks }: { load: () => Promise<Deck[]>; binders: CollectionBinder[]; otherDecks: boolean }) {
-  const [decks, setDecks] = useState<Deck[] | null>(null), [failed, setFailed] = useState(false);
-  useEffect(() => { let gone = false; load().then(d => { if (!gone) setDecks(d); }, () => { if (!gone) setFailed(true); }); return () => { gone = true; }; }, [load]);
+function MyDecks({ decks, failed, binders, otherDecks }: { decks: Deck[] | null; failed: boolean; binders: CollectionBinder[]; otherDecks: boolean }) {
   const list = useMemo(() => (decks ?? []).filter(d => d.cards?.length).map(d => {
     const need = d.cards.filter(c => c.board !== "sideboard" && !isBasic(c.name)), total = need.reduce((n, c) => n + c.qty, 0);
     const missing = findCopies(need.map(c => ({ name: c.name, qty: c.qty, id: c.printing, foil: c.foil })), binders, d.name, { exact: false, otherDecks }).reduce((n, c) => n + c.missing, 0);

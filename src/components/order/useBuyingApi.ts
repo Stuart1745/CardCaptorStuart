@@ -16,7 +16,7 @@ export interface BuyingApi {
   orders: { load(): Promise<Order[]>; save(o: Order): Promise<void> };
   rules: { load(): Promise<BuyRules>; save(r: BuyRules): Promise<void> };
   /** The decks on the hub, and the ones being built */
-  decks(): Promise<(Deck & { building?: boolean })[]>;
+  decks(): Promise<(Deck & { building?: boolean; deckId?: string })[]>;
   /** What Card Kingdom has of these printings, and when it said so */
   kingdom(ids: string[]): Promise<{ made: string; shelf: KingdomShelf }>;
   /** What the local store has of these cards. `tell` hears how many are done. */
@@ -41,7 +41,7 @@ function buyingApi(user: User): BuyingApi {
     rules: { load: async () => readRules((await getDoc(mine("settings", "buying"))).data()), save: r => setDoc(mine("settings", "buying"), plain(r)) },
     decks: async () => {
       const [hub, brews] = await Promise.all([getDocs(collection(db!, "decks")), getDocs(collection(db!, "users", user.uid, "brews"))]);
-      return [...hub.docs.map(d => ({ ...d.data(), id: d.id }) as Deck), ...brews.docs.map(d => { const b = d.data() as { name: string; format: string; cards: string }; return { id: d.id, name: b.name, format: b.format, cards: unpackCards(b.cards), thumbnail: "", colors: [], building: true }; })]
+      return [...hub.docs.map(d => ({ ...d.data(), id: d.id }) as Deck), ...brews.docs.map(d => { const b = d.data() as { name: string; format: string; cards: string; deckId?: string }; return { id: d.id, deckId: b.deckId, name: b.name, format: b.format, cards: unpackCards(b.cards), thumbnail: "", colors: [], building: true }; })]
         .sort((a, b) => a.name.localeCompare(b.name));
     },
     kingdom: ids => call("/api/card-kingdom/stock", { ids }),

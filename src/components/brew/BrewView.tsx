@@ -31,6 +31,7 @@ import { ToBuy } from "./ToBuy";
 import { askedFor, cardsByName, fromHub, fromLines, knownCard, priceOf } from "./cardsByName";
 import { frontOf, panelCls, soft } from "./parts";
 import { dropBrew, useBrew } from "./useBrew";
+import { DECKS_FAILED, useInDecks } from "./useInDecks";
 import type { BrewApi } from "./useBrewApi";
 
 const TABS = [["deck", "Deck"], ["find", "Find cards"], ["ideas", "Suggestions"], ["packages", "Packages"], ["buy", "To buy"]] as const;
@@ -39,7 +40,7 @@ type Sheet = "more" | "hands" | "paste" | "publish" | "commander" | "delete";
 
 /** Build a deck: its cards on one side, ways to find more on the other. On a phone they take turns. */
 export function BrewView({ id, api, cards: cardsApi, wantsApi, buying }: { id: string; api: BrewApi; cards: CollectionApi; wantsApi: WantsApi; buying: BuyingApi }) {
-  const router = useRouter(), store = useBrew(api, id), { brew, change, edit } = store, { binders, loadError } = useCollection(cardsApi);
+  const router = useRouter(), store = useBrew(api, id), { brew, change, edit } = store, { binders: kept, loadError } = useCollection(cardsApi), placed = useInDecks(api.hub.load, kept, brew?.deckId), { binders } = placed;
   const [tab, setTab] = useState<Tab>("deck"), [view, setView] = useState<PaneView>(() => lastSeen<PaneView>("brew-view") ?? { by: "category", as: "list" }), [search, setSearch] = useState<Search>(NO_SEARCH);
   const [open, setOpen] = useState<{ name: string; board: BrewCard["board"] } | null>(null), [sheet, setSheet] = useState<Sheet | null>(null), [pack, setPack] = useState<BrewCard | null>(null);
   const [said, setSaid] = useState<{ text: string; undo: boolean; n: number } | null>(null), [missed, setMissed] = useState<string[]>([]);
@@ -148,7 +149,8 @@ export function BrewView({ id, api, cards: cardsApi, wantsApi, buying }: { id: s
       </header>
       {missed.length > 0 && <div role="alert" className={`mb-4 p-4 flex items-start justify-between gap-3 ${panelCls}`}><p className="text-sm"><strong>{plural(missed.length, "line")} couldn&apos;t be found and {missed.length === 1 ? "was" : "were"} left out:</strong> {missed.join(", ")}</p><button type="button" aria-label="Dismiss" onClick={() => setMissed([])} className="p-1"><X className="w-4 h-4" aria-hidden /></button></div>}
       {hub && hub.id === brew.deckId && hub.updatedAt !== brew.synced && <div className={`mb-4 p-4 flex flex-wrap items-center justify-between gap-3 ${panelCls}`}><p className="text-sm max-w-prose">The deck on your Deck Hub was changed after you last worked on it here.</p><div className="flex gap-2"><button type="button" disabled={pulling} onClick={() => void pull()} className={neutralBtn}>{pulling && <Loader2 className="w-4 h-4 animate-spin" aria-hidden />} Use the cards it has now</button><button type="button" onClick={() => edit({ synced: hub.updatedAt })} className={quietBtn}>Keep these</button></div></div>}
-      {loadError && !binders && <div className="mb-4"><Problem>Your collection couldn&apos;t be loaded, so this can&apos;t say what you have. {loadError}</Problem></div>}
+      {placed.failed && <div className="mb-4"><Problem>{DECKS_FAILED}</Problem></div>}
+      {loadError && !kept && <div className="mb-4"><Problem>Your collection couldn&apos;t be loaded, so this can&apos;t say what you have. {loadError}</Problem></div>}
 
       <div role="group" aria-label="Show" className="sticky top-0 md:top-16 z-20 -mx-4 px-4 md:mx-0 md:px-0 py-2 mb-3 bg-paper-50/95 dark:bg-paper-950/95 overflow-x-auto lg:w-[calc(50%-1rem)] lg:ml-auto">
         <div className="flex gap-1 w-max min-w-full">{TABS.map(([v, l]) => { const on = tab === v, wide = tab === "deck" && v === "find"; return <button key={v} type="button" aria-pressed={on} onClick={() => { setTab(v); window.scrollTo({ top: Math.min(window.scrollY, 180) }); }} className={`min-h-11 px-3 rounded-lg text-sm font-semibold whitespace-nowrap transition-colors ${v === "deck" ? "lg:hidden" : ""} ${on ? "bg-sakura-700 text-white dark:bg-sakura-300 dark:text-sakura-950" : wide ? "lg:bg-sakura-700 lg:text-white lg:dark:bg-sakura-300 lg:dark:text-sakura-950 text-paper-700 dark:text-paper-200" : "text-paper-700 dark:text-paper-200 hover:bg-paper-100 dark:hover:bg-paper-800"}`}>{l}{v === "deck" && ` ${t.size}`}{v === "buy" && none + busy > 0 && ` ${none + busy}`}</button>; })}</div>

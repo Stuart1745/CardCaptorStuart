@@ -855,6 +855,19 @@ try {
     ok("builder: free copies, this deck's own cards and basic lands count", ["Elf", "New", "Forest"].every(n => h.get(br.haveKey(bc(n)))!.missing === 0) && br.stockOf(shelf, "Elf")!.free === 1 && br.stockOf(shelf, "New")!.free === 1);
     ok("builder: lists, proxies and the maybeboard aren't missing cards to own", miss.none.map(x => x.card.name).sort().join() === "Dream,Fake" && !br.stockOf(shelf, "Dream"));
 
+    // Decks on the hub hold their cards, also when the collection doesn't say so
+    {
+      const { inDecks } = await import("../src/lib/deckPlaces");
+      const site = (id: string, name: string, cards: BC[], apart?: string) => ({ id, name, cards, ...(apart ? { apart } : {}) }), at = (n: string, id: number, q = 1, more: Partial<CollectionCard> = {}) => card(id, q, { n, ...more });
+      const shelves = [bin("Set", "binder", [at("Sol Ring", 1), at("Sol Ring", 2, 2), at("Twin", 3), at("Sword", 5, 1, { f: "foil" }), at("Sword", 5), at("Loose", 6), at("Copy", 7, 1, { proxy: true })]), bin("Old name", "deck", [at("Loose", 6)]), bin("Linked", "deck", [at("Bird", 8)]), bin("Wish", "list", [at("Twin", 3, 9)])];
+      const hub = [site("a", "Any", [bc("Sol Ring", { printing: uuid(99) }), bc("Twin", { printing: uuid(3) }), forest]), site("b", "Exact", [bc("Sol Ring", { printing: uuid(1) }), bc("Sword", { printing: uuid(5), foil: true }), bc("Loose", { printing: uuid(98) }), bc("Copy", { printing: uuid(7) }), bc("Twin", { printing: uuid(3), board: "sideboard" })]), site("c", "Linked", [bc("Sword", { printing: uuid(5) })]), site("d", "Gone", [bc("Sword", { printing: uuid(5) })], "2026-12-31")];
+      const after = inDecks(shelves, hub), show = (l: CollectionBinder[], name: string) => l.find(b => b.binder === name)?.cards.map(c => `${c.q} ${c.n} ${Number(c.id.slice(-3))}${c.f ? "f" : ""}`).join() ?? "none", free = (l: CollectionBinder[], n: string) => br.stockOf(br.shelfOf(l, "New deck"), n)?.free;
+      ok("decks on the hub hold their own printings first, then any copy", show(after, "Exact") === "1 Sol Ring 1,1 Sword 5f" && show(after, "Any") === "1 Twin 3,1 Sol Ring 2" && show(after, "Set") === "1 Sol Ring 2,1 Sword 5,1 Loose 6,1 Copy 7", JSON.stringify(after.map(b => [b.binder, show(after, b.binder)])));
+      ok("nothing is lost, and the collection itself isn't changed", countOf(after.filter(b => b.kind !== "list").flatMap(b => b.cards)) === countOf(shelves.filter(b => b.kind !== "list").flatMap(b => b.cards)) && show(shelves, "Set").startsWith("1 Sol Ring 1,2 Sol Ring 2") && show(after, "Wish") === "9 Twin 3");
+      ok("so they aren't free for a deck being built", free(after, "Sol Ring") === 1 && free(after, "Twin") === 0 && br.stockOf(br.shelfOf(after, "New deck"), "Twin")!.decks[0] === "Any" && free(after, "Sword") === 1);
+      ok("a deck that is taken apart, or worked on, holds nothing back", show(after, "Gone") === "none" && show(inDecks(shelves, hub, "a"), "Any") === "none" && free(inDecks(shelves, hub, "a"), "Twin") === 1 && inDecks(shelves, [hub[2], hub[3]]) === shelves);
+    }
+
     // Finding cards
     const from = br.startFind({ cards: deck, format: "Commander" }), q = (more: Partial<typeof from>) => br.findQuery({ ...from, ...more });
     ok("builder: a search starts in the commander's colors", q({}).startsWith("id<=wg legal:commander game:paper") && br.filtersOn(from, from) === 0 && !br.findQuery(br.startFind({ cards: [], format: "Casual" })).includes("legal:") && q({ ci: "" }).includes("id<=c") && !q({ ci: null }).includes("id<="), q({}));

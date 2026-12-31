@@ -40,14 +40,14 @@ export function TakeApart({ api, name, onMark, onClose }: { api: CollectionApi; 
     <Dialog title="Taken apart" onClose={onClose} footer={<div className="flex justify-end"><button type="button" onClick={onClose} disabled={store.saving} className={primaryBtn}>Done</button></div>}>
       {store.saving ? <p role="status" className="flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" aria-hidden /> Moving the cards…</p>
         : bad ? <Problem>The deck is marked as taken apart, but its cards weren&apos;t moved. {bad}</Problem>
-        : <p>{moved ? `${plural(moved, "card")} from ${name} ${moved === 1 ? "is" : "are"} free for other decks. ` : `${name} is marked as taken apart. `}It stays on your Deck Hub, and you can put it back together from its page.{moved > 0 && to === PILE && <> Sort them under <Link href="/collection/put-away" className="font-semibold underline underline-offset-2">Put away</Link>.</>}</p>}
+        : <p>{moved ? `${plural(moved, "card")} from ${name} ${moved === 1 ? "is" : "are"} free for other decks. ` : `${name} is marked as taken apart, and its cards are free for other decks. `}It stays on your Deck Hub, and you can put it back together from its page.{moved > 0 && to === PILE && <> Sort them under <Link href="/collection/put-away" className="font-semibold underline underline-offset-2">Put away</Link>.</>}</p>}
     </Dialog>
   );
   return (
     <Dialog title={`Take ${name} apart?`} onClose={onClose} footer={<div className="flex flex-wrap justify-end gap-2"><button type="button" onClick={onClose} className={neutralBtn}>Leave it together</button><button type="button" disabled={step === "busy" || !binders || (!!own && !sets)} onClick={() => void take()} className={primaryBtn}>{step === "busy" && <Loader2 className="w-4 h-4 animate-spin" aria-hidden />} Take it apart</button></div>}>
       {!binders ? (store.loadError ? <Problem>{store.loadError}</Problem> : <p role="status" className="flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" aria-hidden /> Looking for its cards…</p>) : (
         <div className="space-y-4">
-          <p>The deck stays on your Deck Hub with its list, marked as taken apart. {n ? `Its ${plural(n, "card")} go back to your binders and are free for other decks.` : "Its cards aren't kept as a deck in your collection, so nothing moves there."}</p>
+          <p>The deck stays on your Deck Hub with its list, marked as taken apart. {n ? `Its ${plural(n, "card")} go back to your binders and are free for other decks.` : "Its cards are in your binders already, so nothing moves. They become free for other decks."}</p>
           {n > 0 && (
             <>
               <BinderField label="Put its cards" title="Where its cards go" binders={binders.filter(b => b !== own && !isList(b) && b.kind !== "deck")} value={to} onPick={setTo} extra={[{ value: SETS, label: "Each in its set's binder" }, { value: PILE, label: "In Unsorted, to put away later" }]} />

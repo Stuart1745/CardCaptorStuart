@@ -77,7 +77,7 @@ export function DeckCopies({ api, deck, priceOf, onClose }: { api: CollectionApi
           {moving > 0 && (
             <div>
               <button type="button" onClick={gather} className={primaryBtn}><FolderInput className="w-4 h-4" aria-hidden /> Move {plural(moving, "card")} into this deck</button>
-              <p className="mt-1.5 text-sm text-paper-600 dark:text-paper-300">Takes them out of {[...new Set(movable.map(p => p.binder))].slice(0, 4).join(", ")}{new Set(movable.map(p => p.binder)).size > 4 ? " and others" : ""}. To take the deck apart later, delete it in your collection and choose where its cards go.</p>
+              <p className="mt-1.5 text-sm text-paper-600 dark:text-paper-300">Takes them out of {[...new Set(movable.map(p => p.binder))].slice(0, 4).join(", ")}{new Set(movable.map(p => p.binder)).size > 4 ? " and others" : ""}. Take apart on the deck&apos;s page puts them back in your binders.</p>
             </div>
           )}
           {error && <Problem>{error}</Problem>}

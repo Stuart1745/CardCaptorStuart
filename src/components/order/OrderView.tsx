@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { ArrowLeft, ExternalLink, Loader2, PackageCheck, ListChecks, PackageOpen, Search, Share2, ShoppingCart, SlidersHorizontal, Store } from "lucide-react";
 import { formatPrice } from "@/lib/cardPrices";
 import { isList } from "@/lib/collection";
+import { inDecks } from "@/lib/deckPlaces";
 import type { Deck } from "@/lib/decks";
 import {
   GRADE_SAYS, START_BUYING, WORST, arrive, cardsOf, cartLink, costOf, isOpen, kingdomLinks, lineSays, listText, localOffers, massEntries, offerSays, offersFor, orderOf, planOrder, waiting, worstSays,
@@ -34,7 +35,7 @@ export function OrderView({ api, cards, wantsApi }: { api: BuyingApi; cards: Col
   const params = useSearchParams(), asked = params.get("deck") ? `deck:${params.get("deck")}` : params.get("list") ? `list:${params.get("list")}` : params.has("wants") ? "wants" : undefined;
   const store = useCollection(cards), { binders, change } = store;
   const [draft, setDraft] = useState<Draft>(() => readDraft(asked)), [rules, setRules] = useState<BuyRules>(START_BUYING);
-  const [wants, setWants] = useState<Want[] | null>(null), [decks, setDecks] = useState<(Deck & { building?: boolean })[] | null>(null), [orders, setOrders] = useState<Order[]>([]), [shop, setShop] = useState<Shop | null>(null);
+  const [wants, setWants] = useState<Want[] | null>(null), [decks, setDecks] = useState<(Deck & { building?: boolean; deckId?: string })[] | null>(null), [orders, setOrders] = useState<Order[]>([]), [shop, setShop] = useState<Shop | null>(null);
   const [error, setError] = useState<string | null>(null), [said, setSaid] = useState<string | null>(null), [open, setOpen] = useState<Open | null>(null);
   /** What the local store's search found, by card name, and when */
   const [shelf, setShelf] = useState<{ found: Record<string, Listing[]>; at: number; /** Its cart was opened with these */ used?: boolean } | null>(null), [looking, setLooking] = useState<{ done: number; of: number } | null>(null);
@@ -51,7 +52,9 @@ export function OrderView({ api, cards, wantsApi }: { api: BuyingApi; cards: Col
     return () => { live = false; };
   }, [api, wantsApi]);
 
-  const cart = useCart(api, draft, rules, { wants, decks, binders, orders }), { lines, prints, deck } = cart;
+  // What is in a deck that is together isn't there for another one
+  const forDeck = decks?.find(d => `deck:${d.id}` === draft.from), placed = useMemo(() => (binders && decks && forDeck ? inDecks(binders, decks.filter(d => !d.building), forDeck.deckId) : binders), [binders, decks, forDeck]);
+  const cart = useCart(api, draft, rules, { wants, decks, binders: placed, orders }), { lines, prints, deck } = cart;
   const names: StoreNames = { local: shop?.name ?? "Your local store", ck: "Card Kingdom", tcg: "TCGplayer" };
   const stores = rules.order.filter(s => !rules.off.includes(s) && (s !== "local" || !!shop));
   const offers = useMemo(() => new Map((lines ?? []).map((l): [string, Offer[]] => { const p = prints.get(l.o) ?? []; return [l.key, [...(shop ? localOffers(l, p, shelf?.found[l.n], shop.domain) : []), ...offersFor(l, p, cart.shelf)]]; })), [lines, prints, cart.shelf, shop, shelf]);

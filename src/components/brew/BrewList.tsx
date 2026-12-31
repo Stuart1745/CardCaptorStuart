@@ -9,6 +9,7 @@ import { scryfallGet } from "@/lib/cardPrices";
 import type { Card } from "@/lib/cardSearch";
 import { rulesFor } from "@/lib/deckCheck";
 import { commanderIdeas, draftFor, draftText, poolOf } from "@/lib/deckIdeas";
+import { inDecks } from "@/lib/deckPlaces";
 import { DECK_FORMATS, newDeckId, parseDecklist, type Deck } from "@/lib/decks";
 import type { CollectionBinder } from "@/lib/collection";
 import { keepLast, lastSeen } from "@/lib/lastSeen";
@@ -23,6 +24,7 @@ import { openInBuilder } from "./openInBuilder";
 import { cardsByName, fromLines, learn } from "./cardsByName";
 import { Choices, frontOf, panelCls, soft } from "./parts";
 import { keepBrew } from "./useBrew";
+import { DECKS_FAILED, useInDecks } from "./useInDecks";
 import type { BrewApi } from "./useBrewApi";
 
 type Kept = Omit<Brew, "cards"> & { cards: string };
@@ -31,7 +33,7 @@ const readList = () => lastSeen<Kept[]>("brews")?.map(k => ({ ...k, cards: unpac
 
 /** Every deck being built, and the packages that go into them */
 export function BrewList({ api, cards }: { api: BrewApi; cards: CollectionApi }) {
-  const { binders } = useCollection(cards);
+  const { binders: kept } = useCollection(cards), placed = useInDecks(api.hub.load, kept), { binders, decks } = placed;
   const [brews, setBrews] = useState<Brew[] | null>(readList), [packages, setPackages] = useState<Package[] | null>(null), [failed, setFailed] = useState(false), [making, setMaking] = useState(false);
   useEffect(() => {
     let live = true;
@@ -40,9 +42,10 @@ export function BrewList({ api, cards }: { api: BrewApi; cards: CollectionApi })
     return () => { live = false; };
   }, [api]);
   const shown = useMemo(() => (brews ?? []).map(b => {
-    const m = binders ? missingOf(haves(b.cards, binders, b.name)) : null, n = (l: { missing: number }[]) => l.reduce((t, x) => t + x.missing, 0);
+    // Its own deck on the hub, under another name by now, doesn't keep its cards from it
+    const own = b.deckId && decks?.find(d => d.id === b.deckId), mine = binders && kept && decks && own && own.name.trim().toLowerCase() !== b.name.trim().toLowerCase() ? inDecks(kept, decks, own.id) : binders, m = mine ? missingOf(haves(b.cards, mine, b.name)) : null, n = (l: { missing: number }[]) => l.reduce((t, x) => t + x.missing, 0);
     return { b, size: tally(b.cards).size, none: m && n(m.none), busy: m && n(m.busy) };
-  }), [brews, binders]);
+  }), [brews, binders, decks, kept]);
 
   return (
     <>
@@ -51,6 +54,7 @@ export function BrewList({ api, cards }: { api: BrewApi; cards: CollectionApi })
         <h1 className="text-3xl font-brand font-bold"><span className="washi">Decks I&apos;m building</span></h1>
         <button type="button" onClick={() => setMaking(true)} className={primaryBtn}><Plus className="w-4 h-4" aria-hidden /> New deck</button>
       </div>
+      {placed.failed && <div className="mb-4"><Problem>{DECKS_FAILED}</Problem></div>}
       {failed && <div className="mb-4"><Problem>Your decks couldn&apos;t be loaded{brews ? ", so this is how they were last time" : ""}. Reload to try again.</Problem></div>}
       {!brews ? !failed && <p role="status" className="flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" aria-hidden /> Loading your decks…</p>
         : !brews.length ? <p className="max-w-prose">Nothing here yet. Start with a commander, a draft made from your cards, a list you have, or a deck from your Deck Hub.</p>
