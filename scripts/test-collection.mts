@@ -142,7 +142,7 @@ try {
     const shelfOf = (l: L) => S.localOffers(l, prints, search, "shop.example.com");
     ok("or what its search found, by printing and condition", shelfOf(line()).map(o => o.v).join() === "11,13" && shelfOf(line({ not: [ref(3)] })).map(o => `${o.v} ${o.id === uuid(1)}`).join() === "11 true" && shelfOf(line({ c: "DM" })).length === 3);
     const picks = S.planOrder([line({ q: 3, not: [ref(3)] })], shelfOf, rules).at.local;
-    ok("its cart is filled in", S.cartLink("shop.example.com", picks) === "https://shop.example.com/cart/11:2" && S.cartLink("shop.example.com", S.planOrder([line({ found: { q: 1 } })], has, rules).at.local) === null);
+    ok("its cart is filled in", S.cartLink("shop.example.com", picks) === "https://shop.example.com/cart/11:3" && S.cartLink("shop.example.com", S.planOrder([line({ found: { q: 1 } })], has, rules).at.local) === null);
 
     const buy = (n: number, more: Partial<O> = {}, l: Partial<L> = {}) => ({ line: line({ key: String(n), n: `Card's ${n} // Back`, ...l }), q: 1, offer: { store: "tcg" as const, id: uuid(n), s: "cmm", sn: "CMM", cn: String(n), usd: 1, q: 99, t: 5000 + n, ...more } });
     const mass = S.massEntries([buy(1), buy(1), buy(2), buy(3, { f: "foil" }), buy(4, {}, { c: "NM" }), buy(5, { t: undefined })]), urls = mass.flatMap(m => m.links.map(l => l.url));
@@ -374,77 +374,44 @@ try {
     ok("the service worker is served, and not kept", sw.status === 200 && /javascript/.test(sw.headers.get("content-type") ?? "") && /max-age=0/.test(sw.headers.get("cache-control") ?? ""), String(sw.headers.get("cache-control")));
   }
 
-  // --- The store watch ---
+  // --- The local store's shelf ---
   {
-    const { hostOf, onShelf, readTitle, shelved, stockAlert } = await import("../src/lib/storeStock");
-    const { checkStock } = await import("../src/lib/server/storeWatch");
-    const { queryFor, searchStore } = await import("../src/lib/server/storeSearch");
-    const { directory, keyFrom, signed } = await import("../src/lib/server/webBot");
-    const { createHash, generateKeyPairSync, createPublicKey, verify } = await import("node:crypto");
-    const { getDoc } = await import("../src/lib/server/firestore");
-    type L = Parameters<typeof onShelf>[1][number]; type W = import("../src/lib/wants").Want;
+    const { copiesOnShelf, hostOf, readTitle } = await import("../src/lib/storeStock");
+    const { searchStore, toListing } = await import("../src/lib/server/storeSearch");
+    type L = Parameters<typeof copiesOnShelf>[1][number]; type W = import("../src/lib/wants").Want;
     const item = (title: string, ...v: [string, number, boolean?][]): L => ({ title, handle: "h", url: `https://shop.example.com/products/h?x=1`, variants: v.map(([t, usd, available = true]) => ({ title: t, price: { amount: Math.round(usd * 100), currency: "USD" }, availability: { available } })) });
-    ok("reads a listing's title", JSON.stringify(readTitle("Azusa, Lost but Seeking (Foil Etched) [CMM - 554]")) === JSON.stringify({ name: "Azusa, Lost but Seeking", set: "CMM", number: "554", notes: "Foil Etched" }) && readTitle("Forest (0296) [TLA - 296]")?.name === "Forest" && readTitle("Ragnarok (100)") === null);
-    const shelf = [item("Sol Ring [CMM - 396]", ["Near Mint", 2, false], ["Lightly Played", 1.5]), item("Sol Ring (Surge Foil) [40K - 0249]", ["Near Mint", 1]), item("Sol Ring (Oversized) [XYZ - 1]", ["Near Mint", 0.1]), item("Sol Ring [CMM - 396]", ["Near Mint Foil", 1.2], ["Near Mint Japanese", 0.2]), item("Sol Ringer [CMM - 397]", ["Near Mint", 0.3]), item("Sol Ring playmat", ["Default Title", 0.5]), item("Sol Ring [LIST - 12]", ["Near Mint Non-Foil", 3])];
-    const find = (more: Partial<W>) => onShelf({ n: "Sol Ring", ...more }, shelf, "shop.example.com"), only = (s: string, cn: string) => ({ only: { id: "", s, sn: "", cn } });
-    ok("finds the cheapest that can be played and is in stock", find({})?.usd === 1 && find({})?.n === 4 && find({})?.u === "https://shop.example.com/products/h", JSON.stringify(find({})));
+    const best = (want: Parameters<typeof copiesOnShelf>[0], l: L[], domain: string) => { const all = copiesOnShelf(want, l, domain).sort((x, y) => x.usd - y.usd); return all[0] ? { ...all[0], n: all.length } : null; };
+    ok("reads a listing's title", JSON.stringify(readTitle("Azusa, Lost but Seeking (Foil Etched) [CMM - 554]")) === JSON.stringify({ name: "Azusa, Lost but Seeking", set: "CMM", number: "554", notes: "Foil Etched" }) && readTitle("Forest (0296) [TLA - 296]")?.name === "Forest" && readTitle("Ragnarok (100)") === null && JSON.stringify(readTitle("Sol Ring [3ED]")) === JSON.stringify({ name: "Sol Ring", set: "3ED", number: "", notes: "" }));
+    const shelf = [item("Sol Ring [CMM - 396]", ["Near Mint", 2, false], ["Lightly Played", 1.5]), item("Sol Ring (Surge Foil) [40K - 0249]", ["Near Mint", 1]), item("Sol Ring (Oversized) [XYZ - 1]", ["Near Mint", 0.1]), item("Sol Ring [CMM - 396]", ["Near Mint, Foil", 1.2], ["Near Mint Japanese", 0.2]), item("Sol Ringer [CMM - 397]", ["Near Mint", 0.3]), item("Sol Ring playmat", ["Default Title", 0.5]), item("Sol Ring [LIST - 12]", ["Near Mint Non-Foil", 3]), item("Sol Ring [3ED]", ["", 16])];
+    const find = (more: Partial<W>) => best({ n: "Sol Ring", ...more }, shelf, "shop.example.com"), only = (s: string, cn: string) => ({ only: { id: "", s, sn: "", cn } }), not = (s: string, cn: string) => ({ not: [{ id: "", s, sn: "", cn }] });
+    ok("finds the cheapest that can be played and is in stock", find({})?.usd === 1 && find({})?.n === 5 && find({})?.u === "https://shop.example.com/products/h?x=1", JSON.stringify(find({})));
     ok("in the finish wanted", find({ f: "normal" })?.t === "CMM #396, Lightly Played" && find({ f: "foil", ...only("cmm", "396") })?.usd === 1.2 && find({ f: "foil", ...only("plst", "CMD-12") }) === null);
     ok("or the printing wanted, however the store writes its number", find(only("40k", "249"))?.usd === 1 && find(only("plst", "CMD-12"))?.usd === 3 && find(only("c21", "263")) === null);
-    ok("both faces' names, accents and apostrophes", !!onShelf({ n: "Fire // Ice" }, [item("Fire // Ice [MH2 - 290]", ["Near Mint", 1])], "a.b") && !!onShelf({ n: "Brazen Borrower // Petty Theft" }, [item("Brazen Borrower [ELD - 39]", ["Near Mint", 1])], "a.b") && !!onShelf({ n: "Lim-D\u00fbl's Vault" }, [item("Lim-Dul\u2019s Vault [ALL - 107]", ["Near Mint", 1])], "a.b"));
-    ok("a link never leaves the store", onShelf({ n: "X" }, [{ ...item("X [A - 1]", ["", 1]), url: "javascript:alert(1)" }], "a.com")?.u === "https://a.com/products/h" && onShelf({ n: "X" }, [{ ...item("X [A - 1]", ["", 1]), url: "https://evil.com/p" }], "a.com")?.u === "https://a.com/products/h");
-    const run = (target: number | undefined, when: "any" | "price", days: (number | null)[]) => { let w: Pick<W, "target" | "shop"> = { target }; const said: number[] = []; days.forEach((usd, i) => { const r = shelved(w, usd === null ? null : { usd, t: "", u: "", n: 1 }, `2026-01-${String(i + 1).padStart(2, "0")}T12:00:00Z`, when); w = { target, shop: r.shop }; if (r.news) said.push(i + 1); }); return said.join(); };
-    ok("says so when it comes in, not while it stays, and not when it is gone for a moment", run(undefined, "any", [null, 5, null, 5, null, null, 6]) === "2,7", run(undefined, "any", [null, 5, null, 5, null, null, 6]));
-    ok("and when it drops to the wanted price", run(4, "any", [5, 5, 4, 4, 4.1, 4, 5, 3]) === "1,3,8" && run(4, "price", [5, 5, 4, null, null, null, 9, 3]) === "3,8", `${run(4, "any", [5, 5, 4, 4, 4.1, 4, 5, 3])} / ${run(4, "price", [5, 5, 4, null, null, null, 9, 3])}`);
-    ok("words for one and for many cards", stockAlert("Shop", [{ n: "Sol Ring", usd: 1, t: "CMM #1", target: 2 }]).body === "$1.00 (CMM #1). Your price is $2.00." && stockAlert("Shop", [1, 2, 3, 4].map(i => ({ n: `C${i}`, usd: i, t: "" }))).body === "C1 $1.00, C2 $2.00, C3 $3.00, and 1 more");
+    ok("a printing ruled out stays out, even when the store gives no number", find(not("40k", "249"))?.usd === 1.2 && find(not("3ed", "274"))?.n === 4);
+    ok("both faces' names, accents and apostrophes", !!best({ n: "Fire // Ice" }, [item("Fire // Ice [MH2 - 290]", ["Near Mint", 1])], "a.b") && !!best({ n: "Brazen Borrower // Petty Theft" }, [item("Brazen Borrower [ELD - 39]", ["Near Mint", 1])], "a.b") && !!best({ n: "Lim-D\u00fbl's Vault" }, [item("Lim-Dul\u2019s Vault [ALL - 107]", ["Near Mint", 1])], "a.b"));
+    ok("a link never leaves the store", ["javascript:alert(1)", "https://evil.com/p"].every(url => best({ n: "X" }, [{ ...item("X [A - 1]", ["", 1]), url }], "a.com")?.u === "https://a.com/products/h"));
     ok("only a site's address is one", hostOf(" https://www.Shop.com/collections/all?x ") === "www.shop.com" && ["localhost", "127.0.0.1", "a.internal", "shop.com:8080", "u@shop.com", "[::1]", "metadata.google.internal", ""].every(a => hostOf(a) === null), ["localhost", "127.0.0.1", "a.internal", "shop.com:8080", "u@shop.com", "[::1]", ""].map(hostOf).join());
 
-    // Checked the way a store does it: from the headers and body that arrive, and the key in the profile
-    const key = keyFrom(generateKeyPairSync("ed25519").privateKey.export({ format: "pem", type: "pkcs8" }) as string), body = '{"q":"Lim-D\u00fbl"}', h = signed("https://Shop.com/api/ucp/mcp", body, key, 1000), jwk = directory(key).keys[0];
-    const params = h["Signature-Input"].slice(5), names = [...params.slice(1, params.indexOf(")")).matchAll(/"([^"]+)"(;key="sig1")?/g)];
-    const came = (sentBody: string): Record<string, string> => ({ "@method": "POST", "@authority": "shop.com", "@path": "/api/ucp/mcp", "signature-agent": h["Signature-Agent"].slice(5), "ucp-agent": h["UCP-Agent"], "content-digest": `sha-256=:${createHash("sha256").update(sentBody).digest("base64")}:`, "content-type": h["Content-Type"] });
-    const holds = (sentBody: string) => verify(null, Buffer.from([...names.map(([, n, k]) => `"${n}"${k ?? ""}: ${came(sentBody)[n]}`), `"@signature-params": ${params}`].join("\n")), createPublicKey({ key: { kty: "OKP", crv: "Ed25519", x: jwk.x }, format: "jwk" }), Buffer.from(h.Signature.slice(6, -1), "base64"));
-    ok("a signed request can be checked against the published key", holds(body) && params.includes(`keyid="${jwk.kid}"`) && params.includes("created=1000;expires=1300") && h["Content-Digest"] === came(body)["content-digest"]);
-    ok("it covers all that a store's search asks for", names.map(m => m[1]).sort().join() === Object.keys(came(body)).sort().join() && h["UCP-Agent"].includes("/ucp-agent.json") && !holds(body + " "));
-    ok("and the private half isn't published", !("d" in jwk) && directory(null).keys.length === 0);
-    {
-      const real = globalThis.fetch, sent: { url: string; key: string | null; body: { query: string; variables: Record<string, string> } }[] = [], names = Array.from({ length: 10 }, (_, i) => `Card "${i}"`);
-      const product = (n: string) => ({ title: `${n} [CMM - 1]`, handle: "h", onlineStoreUrl: null, variants: { nodes: [{ id: "gid://shopify/ProductVariant/77", title: "Near Mint", availableForSale: true, quantityAvailable: 3, price: { amount: "1.5", currencyCode: "USD" } }] } });
-      let answer = (b: { variables: Record<string, string> }): [object, number] => [{ data: Object.fromEntries(Object.entries(b.variables).map(([k, n]) => [k, { nodes: n.includes("9") ? [] : [product(n), {}] }])) }, 200];
-      globalThis.fetch = (async (url: string, o: RequestInit) => { const body = JSON.parse(String(o.body)); sent.push({ url, key: new Headers(o.headers).get("x-shopify-storefront-access-token"), body }); const [b, status] = answer(body); return new Response(JSON.stringify(b), { status }); }) as typeof fetch;
-      const found = await searchStore("shop.example.com", names, "key"), v = found['Card "0"'][0].variants![0];
-      ok("searches the store a few cards at a time, with the key it gave", sent.length === 2 && sent.every(x => x.url === "https://shop.example.com/api/2026-10/graphql.json" && x.key === "key") && Object.keys(found).length === 10 && found['Card "9"'].length === 0);
-      ok("a name is never part of the question itself", !sent[0].body.query.includes("Card") && queryFor(2).includes("$q1: String!") && sent[0].body.variables.q0 === 'Card "0"');
-      ok("reads what it has: number, copies and price", v.id === "77" && v.q === 3 && v.price?.amount === 150 && v.availability?.available === true);
-      const asked = sent.length; answer = () => [{}, 429];
-      ok("and stops at the first refusal", await searchStore("shop.example.com", names, "key").then(() => false, () => true) && sent.length === asked + 1);
-      globalThis.fetch = real;
-      const r = await Promise.all([fetch(`${SITE}/api/store-search`), fetch(`${SITE}/api/store-search`, { method: "POST", body: JSON.stringify({ names: ["Sol Ring"] }) }), fetch(`${SITE}/api/card-kingdom/stock`, { method: "POST", body: JSON.stringify({ ids: [uuid(1)] }) })]);
-      ok("strangers can't search it, or ask for Card Kingdom's stock", r.every(x => x.status === 403));
-    }
-
-    const u = "stock1", asked: string[] = [], sent: { title: string; body: string }[] = [];
-    let time = Date.parse("2026-02-01T15:00:00Z"), stock: Record<string, L[]> = {}, no: string | null = null;
-    const ask = async (domain: string, name: string) => { if (name === no) throw new Error("429"); asked.push(`${domain} ${name}`); time += 1000; return stock[name] ?? []; };
-    const check = (more = {}) => checkStock(u, { ask, send: async (_, n) => { sent.push(n); return { sent: 1, gone: 0, failed: 0 }; }, now: () => new Date(time), ...more });
-    const putWant = (id: string, n: string) => put(`users/${u}/wants/${id}`, { n: { stringValue: n }, o: { stringValue: uuid(1) }, q: { integerValue: "1" }, a: { stringValue: "2026-01-01" }, img: { stringValue: uuid(1) } });
-    const read = async (id: string) => (await getDoc<W>(`users/${u}/wants/${id}`))?.data;
-    putWant("a", "Alpha"); putWant("b", "Beta"); putWant("c", "Gamma");
-    ok("no store, nothing asked", await check() === "off" && !asked.length);
-    put(`users/${u}/settings/shop`, { name: { stringValue: "Shop" }, domain: { stringValue: "shop.example.com" }, when: { stringValue: "any" } });
-    stock = { Beta: [item("Beta [AAA - 1]", ["Near Mint", 2])] };
-    ok("looks for each card, saves it, and tells once", JSON.stringify(await check()) === JSON.stringify({ looked: 3, left: 0, inStock: 1 }) && sent.length === 1 && sent[0].title === "Shop has Beta" && (await read("b"))?.shop?.usd === 2 && (await read("a"))?.shop?.usd === undefined && !!(await read("a"))?.shop?.at, JSON.stringify(sent));
-    ok("not again too soon", await check() === "early" && asked.length === 3);
-    time += 4 * 3_600_000; no = "Beta";
-    ok("stops at the first refusal, keeping what it learned", await check().then(() => false, () => true) && asked.length === 4 && sent.length === 1);
-    time += 4 * 3_600_000; no = null; asked.length = 0;
-    const part = await check({ seconds: 2 }) as { looked: number; left: number };
-    ok("and goes on from there, as far as time allows", asked.join() === "shop.example.com Beta,shop.example.com Gamma,shop.example.com Alpha".split(",").slice(0, asked.length).join() && part.left === 3 - part.looked && part.looked >= 1 && part.looked < 3 && sent.length === 1, asked.join());
-    time += 4 * 3_600_000; docs.delete(`users/${u}/wants/c`); await check({ ask: async (d: string, n: string) => { docs.delete(`users/${u}/wants/a`); return ask(d, n); } });
-    ok("a card taken off meanwhile stays off", !(await read("a")) && !!(await read("b"))?.shop);
-    const [strangers, listed, profile] = await Promise.all([fetch(`${SITE}/api/alerts/stock`, { method: "POST", headers: { authorization: "Bearer x" } }), fetch(`${SITE}/.well-known/http-message-signatures-directory`), fetch(`${SITE}/ucp-agent.json`)]);
-    const told = await profile.json();
-    ok("strangers can't ask for a look", strangers.status === 403);
-    ok("the public key and what the site can do are published", listed.status === 200 && listed.headers.get("content-type") === "application/http-message-signatures-directory+json" && Array.isArray((await listed.json()).keys) && Array.isArray(told.keys) && JSON.stringify(told.keys) === JSON.stringify(told.signing_keys) && JSON.stringify(told.ucp.payment_handlers) === "{}" && Object.keys(told.ucp.capabilities).every(c => c.startsWith("dev.ucp.shopping.catalog.")));
+    // As the catalog answers: a page at a time, other cards after the right ones
+    const real = globalThis.fetch, sent: { url: string; body: { params: { arguments: { catalog: { query: string; filters: { shops: string[] }; pagination: { cursor?: string } } } } } }[] = [];
+    const product = (title: string, ...options: string[]) => ({ title, handle: "h", variants: [{ id: "gid://shopify/ProductVariant/77", title, url: "https://shop.example.com/products/h?variant=77&utm_source=shopify", price: { amount: 150, currency: "USD" }, availability: { available: true }, options: options.map(label => ({ name: "x", label })) }] });
+    let pages: object[][] = [], status = 200, wrong: object | null = null;
+    globalThis.fetch = (async (url: string, o: RequestInit) => { const body = JSON.parse(String(o.body)); sent.push({ url, body }); const at = Number(body.params.arguments.catalog.pagination.cursor ?? 0); return new Response(JSON.stringify({ result: { structuredContent: { products: wrong ? undefined : pages[at], messages: wrong ? [wrong] : [], pagination: { has_next_page: at + 1 < pages.length, cursor: String(at + 1) } } } }), { status }); }) as typeof fetch;
+    pages = [[product("Sol Ring [CMM - 1]", "Near Mint", "English", "Normal"), product("Sol Ring [CMM - 2]", "Lightly Played", "Foil")], [product("Sol Ring [CMM - 3]"), product("Flickering Hound [FRA - 7]")], [product("Sol Ring [CMM - 4]")]];
+    const got = await searchStore("shop.example.com", "Sol Ring");
+    ok("asks the catalog about one store, and stops where the card stops", sent.length === 2 && sent.every(x => x.url === "https://catalog.shopify.com/api/ucp/mcp" && x.body.params.arguments.catalog.filters.shops.join() === "shop.example.com") && got.map(l => l.title.slice(-2, -1)).join("") === "123", JSON.stringify(got.map(l => l.title)));
+    const c = copiesOnShelf({ n: "Sol Ring" }, got, "shop.example.com");
+    ok("reads condition, finish, price and the number for the cart", c[0].t === "CMM #1, Near Mint" && c[0].c === "NM" && !c[0].foil && c[1].c === "LP" && c[1].foil && c[0].usd === 1.5 && c[0].v === "77" && c[0].u.endsWith("utm_source=shopify") && toListing({ title: "X" }).variants!.length === 0, JSON.stringify(c));
+    const asked = sent.length; pages = [[]]; await searchStore("shop.example.com", "Fire // Ice");
+    ok("a card it doesn't have is one question", sent.length === asked + 1 && sent.at(-1)!.body.params.arguments.catalog.query === "Fire Ice");
+    const no = () => searchStore("shop.example.com", "Sol Ring").then(() => "", (e: Error) => e.message);
+    wrong = { type: "error", content: "No such store" }; const said = await no(); wrong = null; status = 429;
+    ok("a refusal is one, and it stops there", said.includes("No such store") && (await no()).includes("429") && sent.length === asked + 3);
+    globalThis.fetch = real;
+    const r = await Promise.all([fetch(`${SITE}/api/store-search`, { method: "POST", body: JSON.stringify({ names: ["Sol Ring"] }) }), fetch(`${SITE}/api/card-kingdom/stock`, { method: "POST", body: JSON.stringify({ ids: [uuid(1)] }) })]);
+    ok("strangers can't search it, or ask for Card Kingdom's stock", r.every(x => x.status === 403));
+    const profile = await (await fetch(`${SITE}/ucp-agent.json`)).json();
+    ok("what the site can do is published: search, nothing else", JSON.stringify(profile.ucp.payment_handlers) === "{}" && Object.keys(profile.ucp.capabilities).every(k => k.includes(".catalog.")));
   }
 
   // --- Backups ---
@@ -819,6 +786,23 @@ try {
     ok("the draft reads back as a deck, tagged and with its printings", read.reduce((n, l) => n + l.qty, 0) === 100 && read[0].board === "commander" && read.find(l => l.name === "Ramp 0")?.tags?.[0] === "Ramp" && read.find(l => l.name === "Elf 0")?.set === "abc");
     const small = draftFor("Elf Boss", facts, poolOf([bin("binder", [own("Elf Boss"), own("Elf 0")])], false));
     ok("too few cards makes a short draft, not made-up cards", small.filter(c => c.group !== "Lands").length === 1 && small.reduce((n, c) => n + c.qty, 0) === 38);
+    {
+      const { allLeaders, buysFor, candidatesFor, ideasFor, landColors, withBuys } = await import("../src/lib/deckIdeas");
+      const size = (l: { qty: number }[]) => l.reduce((n, c) => n + c.qty, 0), price = (n: string) => (n === "Unowned 0" ? undefined : n === "Unowned 1" ? 40 : 1);
+      const none = poolOf([bin("binder", [own("Elf 0"), own("Ramp 0")])], false), all = allLeaders(facts), idea = ideasFor(["Elf Boss"], facts, none)[0];
+      ok("any commander: listed without owning it", all.map(l => `${l.name}:${l.asks.join("+")}`).join() === "Elf Boss:Tokens+Elves,Loner:" && idea.fits === 1 && !idea.copy && ideasFor(["Elf Boss"], facts, mine)[0].copy !== undefined, JSON.stringify([all, idea]));
+      const lands = landColors([{ kind: "land", cards: [{ n: "Dual", colors: "BG" }, { n: "Fetch", colors: "UB" }] }, { kind: "rock", cards: [{ n: "Rock", colors: "R" }] }]);
+      const f2 = readFacts({ kinds: { t: "Tokens" }, types: ["Elf", "Goblin"], cards: [...lines, spell("Fetch", "", "P", "", "L", 0), spell("Rhystic Study", "", "Dt")], commanders: ["Elf Boss|t|0"] });
+      ok("a land for other colors is no use, owned or to buy", !draftFor("Elf Boss", f2, poolOf([bin("binder", [own("Fetch"), own("Dual")])], false), lands).some(c => c.name === "Fetch") && draftFor("Elf Boss", f2, poolOf([bin("binder", [own("Fetch"), own("Dual")])], false), lands).some(c => c.name === "Dual"));
+      const start = draftFor("Elf Boss", f2, none, lands), can = candidatesFor("Elf Boss", f2, none, f2.names, lands);
+      ok("to buy: not what is owned, not other colors, no Game Changer unless asked", can.length > 50 && !can.some(c => /^(Elf 0|Ramp 0|Elf Boss|Fetch|Rhystic Study|Red .*|Forest)$/.test(c.name)) && can.some(c => c.name === "Dual" && c.slot === "Lands") && candidatesFor("Elf Boss", f2, none, f2.names, lands, true).some(c => c.name === "Rhystic Study"));
+      const buys = buysFor(start, can, price, 20, 2), full = withBuys(start, buys), rich = withBuys(start, buysFor(start, can, price, Infinity, 2));
+      ok("to buy: stays in the budget, never a card without a price", buys.length === 20 && buys.reduce((n, b) => n + b.price, 0) <= 20 && !buys.some(b => b.card.name === "Unowned 0") && new Set(buys.map(b => b.card.name)).size === 20);
+      ok("to buy: fills a short draft first, and never past 99", size(full) === size(start) + buys.filter(b => !b.out).length && size(rich) <= 99 && rich.filter(c => c.group === "Lands").reduce((n, c) => n + c.qty, 0) === 37, JSON.stringify([size(start), size(full), size(rich)]));
+      const whole = draftFor("Elf Boss", facts, mine), better = buysFor(whole, [{ name: "Great", group: "Fits the commander", slot: "theme", score: 9 }, { name: "Same", group: "Fits the commander", slot: "theme", score: 0.1 }], () => 1, 50, 2);
+      ok("to buy: in a full draft only a clearly better card, for the weakest one", better.length === 1 && better[0].card.name === "Great" && !!better[0].out && size(withBuys(whole, better)) === 99 && !withBuys(whole, better).some(c => c.name === better[0].out));
+      ok("the draft with cards to buy reads back as a deck", parseDecklist(draftText(idea, rich)).reduce((n, l) => n + l.qty, 0) === size(rich) + 1);
+    }
     const { readFileSync } = await import("node:fs");
     const real = JSON.parse(readFileSync("public/build/cards.json", "utf8")) as { cards: string[]; commanders: string[]; types: string[] }, pc = JSON.parse(readFileSync("public/build/precons.json", "utf8"));
     ok("the real card file is whole", real.cards.length > 30000 && real.cards.every(l => l.split("|").length === 7) && real.commanders.length > 3000 && matchPrecons(pc, new Map()).every(p => p.total === 100 || p.total === 101) && pc.decks.length > 150);

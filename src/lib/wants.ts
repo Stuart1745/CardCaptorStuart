@@ -3,7 +3,6 @@
 // (lib/server/wants.ts) writes what it costs and says when a price is met. Both price a card here.
 
 import type { Grade } from "@/lib/storePrices";
-import type { Shelf } from "@/lib/storeStock";
 
 /** A printing as Scryfall's search gives it */
 export interface WantPrint {
@@ -46,8 +45,6 @@ export interface Want extends Which {
   low?: { usd: number; on: string };
   /** Day the target was met and said so. Goes again once the price is clearly above it. */
   hit?: string;
-  /** What the watched store has of it (lib/server/storeWatch.ts) */
-  shop?: Shelf;
 }
 
 export const MAX_WANTS = 400;

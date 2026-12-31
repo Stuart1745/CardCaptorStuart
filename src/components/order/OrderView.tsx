@@ -11,7 +11,7 @@ import {
   GRADE_SAYS, START_BUYING, WORST, arrive, cardsOf, cartLink, costOf, isOpen, kingdomLinks, lineSays, listText, localOffers, massEntries, offerSays, offersFor, orderOf, planOrder, waiting, worstSays,
   type Buy, type BuyRules, type Line, type MassEntry, type Offer, type Order, type StoreId,
 } from "@/lib/shopping";
-import type { Listing, Shop } from "@/lib/storeStock";
+import { SHELF_MINUTES, type Listing, type Shop } from "@/lib/storeStock";
 import { track } from "@/lib/usage";
 import { atTarget, priced, sameWhich, utcDay, type Want } from "@/lib/wants";
 import { inputCls, labelCls, neutralBtn, primaryBtn, quietBtn } from "../formStyles";
@@ -34,10 +34,10 @@ export function OrderView({ api, cards, wantsApi }: { api: BuyingApi; cards: Col
   const params = useSearchParams(), asked = params.get("deck") ? `deck:${params.get("deck")}` : params.get("list") ? `list:${params.get("list")}` : params.has("wants") ? "wants" : undefined;
   const store = useCollection(cards), { binders, change } = store;
   const [draft, setDraft] = useState<Draft>(() => readDraft(asked)), [rules, setRules] = useState<BuyRules>(START_BUYING);
-  const [wants, setWants] = useState<Want[] | null>(null), [decks, setDecks] = useState<Deck[] | null>(null), [orders, setOrders] = useState<Order[]>([]), [shop, setShop] = useState<Shop | null>(null), [canSearch, setCanSearch] = useState(false);
+  const [wants, setWants] = useState<Want[] | null>(null), [decks, setDecks] = useState<Deck[] | null>(null), [orders, setOrders] = useState<Order[]>([]), [shop, setShop] = useState<Shop | null>(null);
   const [error, setError] = useState<string | null>(null), [said, setSaid] = useState<string | null>(null), [open, setOpen] = useState<Open | null>(null);
   /** What the local store's search found, by card name, and when */
-  const [shelf, setShelf] = useState<{ found: Record<string, Listing[]>; at: number } | null>(null), [looking, setLooking] = useState(false);
+  const [shelf, setShelf] = useState<{ found: Record<string, Listing[]>; at: number; /** Its cart was opened with these */ used?: boolean } | null>(null), [looking, setLooking] = useState<{ done: number; of: number } | null>(null);
 
   useEffect(() => keepDraft(draft), [draft]);
   useEffect(() => {
@@ -48,8 +48,6 @@ export function OrderView({ api, cards, wantsApi }: { api: BuyingApi; cards: Col
     void api.orders.load().then(l => { if (live) setOrders(l); }, bad);
     void api.rules.load().then(r => { if (live) setRules(r); }, bad);
     void wantsApi.shop.load().then(s => { if (live) setShop(s); }, bad);
-    // Without it, cards are looked up by hand
-    void api.store.ready().then(r => { if (live) setCanSearch(r); }, () => {});
     return () => { live = false; };
   }, [api, wantsApi]);
 
@@ -73,18 +71,35 @@ export function OrderView({ api, cards, wantsApi }: { api: BuyingApi; cards: Col
     if (l.q === was.q && sameWhich(l, was) && l.f === was.f && l.c === was.c) return;
     const next: Want = { ...w, q: w.q + l.q - was.q, only: l.only, some: l.some, not: l.not, f: l.f, c: l.c === rules.c && !w.c ? undefined : l.c }, day = utcDay(), p = prints.get(w.o);
     // The price shown and the lowest seen belong to the copies that would do before
-    const now = p && (!sameWhich(l, was) || l.f !== was.f) ? priced({ ...next, now: undefined, low: undefined, shop: undefined, hit: undefined }, p, day).want : next;
+    const now = p && (!sameWhich(l, was) || l.f !== was.f) ? priced({ ...next, now: undefined, low: undefined, hit: undefined }, p, day).want : next;
     setWants(x => (x ?? []).map(y => (y.id === w.id ? now : y)));
     await wantsApi.save([now]).catch(() => { setWants(x => (x ?? []).map(y => (y.id === w.id ? w : y))); setError(FAILED); });
   };
   const saveRules = (r: BuyRules) => { setRules(r); setOpen(null); void api.rules.save(r).catch(() => setError(FAILED)); };
 
   const searchShelf = async () => {
-    if (!lines) return;
-    setLooking(true); setError(null);
-    try { setShelf({ found: await api.store.search(lines.map(l => l.n)), at: Date.now() }); track("order store search", { cards: lines.length }); } catch (e) { setError(e instanceof Error ? e.message : FAILED); }
-    setLooking(false);
+    const ask = [...new Set((lines ?? []).filter(l => l.at !== "none").map(l => l.n))];
+    if (!ask.length || looking) return;
+    setLooking({ done: 0, of: ask.length }); setError(null); setSaid(null);
+    const at = Date.now();
+    try { setShelf({ found: await api.shelf(ask, done => setLooking({ done, of: ask.length })), at }); track("order store search", { cards: ask.length }); } catch (e) { setError(e instanceof Error ? e.message : FAILED); }
+    setLooking(null);
   };
+  // Prices and stock may only be shown for so long. A cart that was opened stays, so it can be marked as ordered.
+  useEffect(() => {
+    if (!shelf || shelf.used) return;
+    const t = setTimeout(() => { setShelf(null); setSaid(`What the store had was over ${SHELF_MINUTES} minutes old. Search its shelf again.`); }, Math.max(0, shelf.at + SHELF_MINUTES * 60_000 - Date.now()));
+    return () => clearTimeout(t);
+  }, [shelf]);
+  // From the want list's "Search its shelf": once, when the cards are in
+  const [due, setDue] = useState(() => params.has("search"));
+  const start = due && !!shop && !!lines && !cart.busy;
+  useEffect(() => {
+    if (!start) return;
+    const t = setTimeout(() => { setDue(false); window.history.replaceState(null, "", window.location.pathname); void searchShelf(); }, 0);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when there is something to search for
+  }, [start]);
   const share = async (l: Line[]) => {
     const text = listText(l);
     try {
@@ -139,7 +154,7 @@ export function OrderView({ api, cards, wantsApi }: { api: BuyingApi; cards: Col
     return <>There, set Printing to <b>{m.foil ? "Foil" : "Normal"}</b> and Condition to <b>{ok.join(", ")}</b>.</>;
   };
   const actions = (s: StoreId, picks: Buy[]) => {
-    const go = (url: string, text: string) => <a key={url} href={url} target="_blank" rel="noopener noreferrer" onClick={() => track("order open", { store: s, cards: cardsOf(picks) })} className={`${primaryBtn} min-h-11`}><ShoppingCart className="w-4 h-4" aria-hidden /> {text}</a>;
+    const go = (url: string, text: string) => <a key={url} href={url} target="_blank" rel="noopener noreferrer" onClick={() => { track("order open", { store: s, cards: cardsOf(picks) }); if (s === "local") setShelf(x => x && { ...x, used: true }); }} className={`${primaryBtn} min-h-11`}><ShoppingCart className="w-4 h-4" aria-hidden /> {text}</a>;
     if (s === "ck") { const l = kingdomLinks(picks); return <><div className="flex flex-wrap gap-2">{l.map((x, i) => go(x.url, l.length > 1 ? `Open the deck builder, part ${i + 1}` : "Open in its deck builder"))}</div><p className={`mt-2 text-sm ${soft}`}>Your cards are filled in. Pick the edition and condition listed here for each, then add them to your cart. The arrow next to a card opens that exact one.</p></>; }
     if (s === "tcg") return <div className="space-y-3">{massEntries(picks).map(m => <div key={`${m.foil}${m.c}`}><div className="flex flex-wrap gap-2">{m.links.map((x, i) => go(x.url, `Open ${m.foil ? "foils" : "cards"} in Mass Entry${m.links.length > 1 ? `, part ${i + 1}` : ` (${m.cards})`}`))}</div><p className={`mt-1.5 text-sm ${soft}`}>{massSays(m)}</p></div>)}</div>;
     const link = shop && cartLink(shop.domain, picks);
@@ -156,10 +171,10 @@ export function OrderView({ api, cards, wantsApi }: { api: BuyingApi; cards: Col
         <div className="px-4 pt-2 pb-4">
           {s === "local" && shop && (
             <div className={picks.length ? "mb-4" : ""}>
-              <p className={`text-sm ${soft}`}>{shelf ? `Searched at ${new Date(shelf.at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}. ` : ""}{open2 ? `${plural(unlooked.length, "card")} not looked up yet, so ${unlooked.length === 1 ? "it is" : "they are"} planned at your next store.` : lines?.length ? "Every card has been looked up." : ""}</p>
+              <p className={`text-sm ${soft}`}>{shelf ? `Searched at ${new Date(shelf.at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}. ` : ""}{open2 ? `${plural(unlooked.length, "card")} not looked up there yet, so ${unlooked.length === 1 ? "it is" : "they are"} planned at your next store.` : lines?.length ? "Every card has been looked up." : ""}</p>
               <div className="flex flex-wrap gap-2 mt-2">
-                {canSearch && lines && lines.length > 0 && <button type="button" disabled={looking} onClick={() => void searchShelf()} className={`${primaryBtn} min-h-11`}>{looking ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden /> : <Search className="w-4 h-4" aria-hidden />} {looking ? "Searching…" : shelf ? "Search again" : "Search its shelf"}</button>}
-                {lines && lines.length > 0 && <button type="button" onClick={() => setOpen({ kind: "look" })} className={`${canSearch ? neutralBtn : primaryBtn} min-h-11`}>Look cards up</button>}
+                {lines && lines.length > 0 && <button type="button" disabled={!!looking || !!cart.busy} onClick={() => void searchShelf()} className={`${shelf ? neutralBtn : primaryBtn} min-h-11`}>{looking ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden /> : <Search className="w-4 h-4" aria-hidden />} {looking ? `Searching, ${looking.done} of ${looking.of}…` : shelf ? "Search again" : "Search its shelf"}</button>}
+                {lines && lines.length > 0 && <button type="button" onClick={() => setOpen({ kind: "look" })} className={`${neutralBtn} min-h-11`}>Look up by hand</button>}
                 {lines && lines.length > 0 && <button type="button" onClick={() => void share(unlooked.length ? unlooked : lines)} className={`${neutralBtn} min-h-11`}><Share2 className="w-4 h-4" aria-hidden /> Send them the list</button>}
               </div>
             </div>
@@ -249,7 +264,7 @@ export function OrderView({ api, cards, wantsApi }: { api: BuyingApi; cards: Col
             {!cart.busy && others("Nobody has these", "No store above has a copy that would do. Try another condition or printing.", plan.short)}
             {others("Left out", "Tap one to put it back.", plan.out.map(line => ({ line, q: line.q })))}
           </div>
-          <p className={`mt-6 text-xs max-w-prose ${soft}`}>You check the cart and pay at each store; this site never buys anything. Card Kingdom&apos;s prices and stock are from its own list{cart.made && `, made ${longDate(cart.made.slice(0, 10))}`}, so a card can have sold since. TCGplayer&apos;s are market prices: sellers&apos; prices and shipping differ.</p>
+          <p className={`mt-6 text-xs max-w-prose ${soft}`}>You check the cart and pay at each store; this site never buys anything. Card Kingdom&apos;s prices and stock are from its own list{cart.made && `, made ${longDate(cart.made.slice(0, 10))}`}, so a card can have sold since. {shelf && `${names.local} doesn’t say how many copies it has, so its cart can end up with fewer. `}TCGplayer&apos;s are market prices: sellers&apos; prices and shipping differ.</p>
         </>
       )}
 

@@ -77,10 +77,9 @@ users/{uid}/openings/{id}     — packs that were opened and the cards in them (
 users/{uid}/games/{id}        — the game log (see Game log)
 users/{uid}/wants/{id}        — the want list, a card each (see Want list)
 users/{uid}/devices/{id}      — browsers that get price alerts: { token, name, at }
-users/{uid}/settings/shop     — the owner's local store: { name, domain, when }
+users/{uid}/settings/shop     — the owner's local store: { name, domain }
 users/{uid}/settings/buying   — store order, the worst condition to take (see Ordering cards)
 users/{uid}/orders/{id}       — what was ordered where, and what has come (see Ordering cards)
-users/{uid}/alerts/stock      — when the store was last looked at, and alerts still to send
 users/{uid}/alerts/state      — the last day the want list was checked, and alerts still to send
 priceOwners/{uid}             — whose prices are recorded each day (closed to browsers)
 ```
@@ -211,17 +210,18 @@ A want or a line of an order takes any printing, only some, or any but some (`Wh
 - **Card Kingdom:** prices and stock by condition from its public list (`/api/card-kingdom/stock`, read again after three hours). Its deck builder link takes names only, so the page says which edition and condition to pick, and links each exact card. Its robots.txt closes `/builder` to programs: it is only a link for the owner to open.
 - **TCGplayer:** Mass Entry links by product ID, so the printing is exact; finish and condition are chosen on its page, so cards are split into a link for each. Prices are Scryfall's market prices.
 - Both link formats come from other projects' write-ups, not from the stores' own documentation, and could change.
-- **The local store:** with its key (below) its shelf is searched and the link fills its cart. Without one, the owner opens each card in the store's own search and says what it has, or sends the store the list.
+- **The local store:** its shelf is searched (below) and a link fills its cart. The owner can also look cards up by hand, or send the store the list.
 - **I ordered these** saves an order. Its cards count as on the way, so they aren't ordered twice. **It came** adds them to a binder with what they cost, and takes them off the want list.
 - Test: in `test:collection`.
 
-### The local store's key
+### Searching the local store's shelf
 
-The store is asked nothing by this site until it gives a key: a Storefront API **public** access token (in its Shopify admin: the Headless channel, a storefront, Storefront API; it needs only the product listings and product inventory permissions, both read-only). Save it as the Secret Manager secret `store-search-token` and give the App Hosting service account `roles/secretmanager.secretAccessor` on it. `src/lib/server/storeSearch.ts` reads it when needed; "Search its shelf" then shows on the order page. Never put it, or the store's name, in this repo.
+`src/lib/server/storeSearch.ts` asks **Shopify's own catalog** (`catalog.shopify.com`, https://shopify.dev/docs/agents/catalog/global-catalog) for a card, limited to the owner's store (`users/{uid}/settings/shop`; never put its name in this repo). It needs no key from the store, and the store's own site is never asked. The request names our profile, `/ucp-agent.json`.
 
-**The four-times-a-day watch** (`storeWatch.ts`, `/api/alerts/stock`, `stock.yml`) uses the same key and is off without it. The workflow is disabled in GitHub. Turn it on only if the store agrees to that too: Shopify's rules (https://shopify.dev/docs/agents/catalog) bar automated collection, and keeping prices or stock over 10 minutes. An earlier version signed its requests as a web bot (`webBot.ts`, its two `.well-known`/`ucp-agent.json` pages) and was refused with 401; nothing uses that now.
-
-- `src/lib/storeStock.ts` reads titles like `Meren (Extended Art) [CMM - 445]` and decides what is news: a card that sold out and came back within three days isn't.
+- **Only when the owner presses the button.** The catalog's rules bar automated or scheduled lookups, and keeping prices or stock over 10 minutes. So nothing is saved, the page forgets the results after `SHELF_MINUTES`, and there is no watch and no alert for the store. Don't add one: written consent from Shopify or the store would be needed.
+- Without an account it gives 10 listings at a time and says in stock or running low, not how many. A card is asked for up to three pages, and only while the listings are still that card.
+- `src/lib/storeStock.ts` reads titles like `Meren (Extended Art) [CMM - 445]` or `Sol Ring [3ED]`; condition and finish come from the listing's options. Product links are used exactly as given (another of its rules).
+- An earlier version asked the store itself, signed as a web bot, and was refused (401); then one waited for a key from the store. Both are gone (2026-12-31). The Secret Manager secret `site-request-signing-key` is left over and unused.
 - **Never** point this at a store's buylist or anything that has turned programs away.
 
 ---
@@ -274,6 +274,8 @@ On every deck page, for everyone who opens it, and in the MCP tool `check_deck` 
 
 - **Card facts** are in `public/build/cards.json` and precons in `public/build/precons.json`, made by `scripts/build_deck_ideas.py` every Monday (`limited-stats.yml`). What a card "does" and a commander "wants" are the patterns in `KINDS` there; change them there only.
 - **A guess, and the page says so.** A want few cards meet (Goblins) counts for more than a common one (artifacts). Ramp, draw and removal are picked mostly by how much they are played.
+- **Any commander** (`allLeaders`, `ideasFor`) lists all of them, owned or not. **Buy cards to make it better** (`candidatesFor`, `buysFor`): cards that aren't owned, each instead of the weakest card doing the same job, the most help for the money first. Game Changers only when asked for. "Add it, then order" saves the deck and opens Order cards with what it is missing.
+- A land only counts for a deck that has the colors it is for (`landColors`, from the land cycles): Polluted Delta has no color identity.
 - Cards in decks are left out unless the box is ticked; proxies and lists never count; basic lands always do.
 - Prices for missing cards: one search for 20 names at the cheapest printing (`cheapest.ts`).
 - Test: in `test:collection`.

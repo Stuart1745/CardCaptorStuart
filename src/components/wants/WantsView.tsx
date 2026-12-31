@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowLeft, ExternalLink, ListPlus, Loader2, Plus, ShoppingCart } from "lucide-react";
+import { ArrowLeft, ListPlus, Loader2, Plus, ShoppingCart } from "lucide-react";
 import { formatPrice } from "@/lib/cardPrices";
 import { countOf, isList } from "@/lib/collection";
 import { onTheWay, worstSays, type Order } from "@/lib/shopping";
@@ -75,13 +75,9 @@ export function WantsView({ api, cards, orders }: { api: WantsApi; cards: Collec
     return m;
   }, [binders]);
   const sorted = useMemo(() => [...(wants ?? [])].sort(byCloseness), [wants]);
-  const cost = (l: Want[]) => l.reduce((n, w) => n + (w.now?.usd ?? 0) * w.q, 0), [seen] = useState(() => Date.now());
-  /** In stock at the store that is watched, as of the last three days */
-  const shelved = (w: Want) => !!shop && w.shop?.usd !== undefined && seen - Date.parse(w.shop.at) < 3 * 86_400_000;
-  const inShop = sorted.filter(shelved), there = sorted.filter(w => atTarget(w) && !shelved(w)), rest = sorted.filter(w => !atTarget(w) && !shelved(w)), met = sorted.filter(atTarget).length;
+  const cost = (l: Want[]) => l.reduce((n, w) => n + (w.now?.usd ?? 0) * w.q, 0);
+  const there = sorted.filter(atTarget), rest = sorted.filter(w => !atTarget(w)), met = there.length;
   const checked = sorted.reduce((d, w) => (w.on && w.on > d ? w.on : d), "");
-
-  const lookedAt = sorted.reduce((d, w) => (w.shop && w.shop.at > d ? w.shop.at : d), "");
 
   const put = (l: Want[]) => setWants(now => [...(now ?? []).filter(w => !l.some(x => x.id === w.id)), ...l]);
   const save = async (l: Want[], text: string): Promise<string | null> => {
@@ -120,11 +116,6 @@ export function WantsView({ api, cards, orders }: { api: WantsApi; cards: Collec
             <span className={`block text-xs ${soft}`}>{w.target === undefined ? "No alert" : `Your price ${formatPrice(w.target)}`}</span>
           </span>
         </button>
-        {shelved(w) && (
-          <a href={w.shop!.u} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 -mt-1 pl-[4.5rem] sm:pl-[4.75rem] pr-3 pb-2.5 pt-1 text-sm font-medium text-sakura-700 dark:text-sakura-300 hover:underline underline-offset-2">
-            <span className="min-w-0"><span className="tabular-nums">{formatPrice(w.shop!.usd!)}</span> at {shop!.name} <span className={`font-normal ${soft}`}>({w.shop!.t})</span></span> <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden />
-          </a>
-        )}
       </li>
     );
   };
@@ -149,7 +140,7 @@ export function WantsView({ api, cards, orders }: { api: WantsApi; cards: Collec
         )}
       </div>
       <AlertsPanel api={api.devices} />
-      {shop !== undefined && wants && <ShopPanel api={api.shop} shop={shop} onShop={setShop} inStock={inShop.length} checked={shop ? lookedAt : ""} onChecked={async () => { const l = await load(); if (l) setWants(l); }} />}
+      {shop !== undefined && wants && <ShopPanel api={api.shop} shop={shop} onShop={setShop} wants={wants.length} />}
       {error && <div className="space-y-3"><Problem>{error}</Problem><button type="button" onClick={() => void load().then(l => l && setWants(l))} className={neutralBtn}>Try again</button></div>}
       {!wants && !error && <p role="status" className={`flex items-center gap-2 ${soft}`}><Loader2 className="w-4 h-4 animate-spin" aria-hidden /> Loading your want list…</p>}
       {problem && <div className="mb-5"><Problem>{problem}</Problem></div>}
@@ -158,9 +149,8 @@ export function WantsView({ api, cards, orders }: { api: WantsApi; cards: Collec
       {wants && wants.length > 0 && (
         <>
           <p className="mb-5 tabular-nums">{plural(countOf(wants), "card")} for {whole(cost(wants))} at today&apos;s cheapest prices{met > 0 && `, ${met} at your price`}.</p>
-          {shop && section(`In stock at ${shop.name}`, inShop)}
           {section("At your price", there)}
-          {section(there.length || inShop.length ? "Still waiting" : "Waiting", rest)}
+          {section(there.length ? "Still waiting" : "Waiting", rest)}
           <p className={`text-xs max-w-prose ${soft}`}>
             Prices are TCGplayer&apos;s market price from Scryfall{checked && `, last checked ${longDate(checked)}`}: what copies have been selling for, so a listing can be a little more or less. &ldquo;Any printing&rdquo; leaves out cards that can&apos;t be played, like World Championship decks, and other languages.
           </p>

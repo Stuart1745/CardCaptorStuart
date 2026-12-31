@@ -3,14 +3,15 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Copy, ListPlus, Loader2, Plus } from "lucide-react";
+import { ArrowLeft, Copy, ListPlus, Loader2, Plus, ShoppingCart } from "lucide-react";
 import { DeckEditor } from "@/components/DeckEditor";
 import { ManaIcon } from "@/components/ManaIcon";
 import { newBinderId, type CollectionBinder, type CollectionCard } from "@/lib/collection";
 import { formatPrice } from "@/lib/cardPrices";
 import { findCopies, isBasic } from "@/lib/deckCopies";
-import { DRAFT_GROUPS, commanderIdeas, draftFor, draftText, matchPrecons, poolOf, readFacts, type CardsFile, type Facts, type Idea, type Mine, type PreconFile, type PreconMatch, type Short } from "@/lib/deckIdeas";
+import { DRAFT_GROUPS, allLeaders, buysFor, candidatesFor, commanderIdeas, draftFor, draftText, ideasFor, landColors, matchPrecons, poolOf, readFacts, withBuys, type CardsFile, type Facts, type Idea, type LandColors, type Mine, type PreconFile, type PreconMatch, type Short } from "@/lib/deckIdeas";
 import type { Deck } from "@/lib/decks";
+import { readCycles, type CycleFile } from "@/lib/staples";
 import { StoreNotice } from "../collection/StoreNotice";
 import { Dialog, Problem, cardImage, plural, todayDate } from "../collection/ui";
 import { useCollection, type CollectionApi, type CollectionStore } from "../collection/useCollection";
@@ -41,7 +42,7 @@ function useFile<T, R>(url: string, wanted: boolean, read: (file: T) => R): { da
   }, [asking, url, tries, read]);
   return { data, failed, again: () => { setFailed(false); setTries(n => n + 1); } };
 }
-const asIs = <T,>(x: T) => x;
+const asIs = <T,>(x: T) => x, readLands = (f: CycleFile) => landColors(readCycles(f)), NO_LANDS: LandColors = new Map();
 
 /** What the owner's cards could make: decks around commanders they have, precons they are close to, and their own decks. */
 export function BuildView({ api, loadDecks }: { api: CollectionApi; loadDecks: () => Promise<Deck[]> }) {
@@ -49,6 +50,8 @@ export function BuildView({ api, loadDecks }: { api: CollectionApi; loadDecks: (
   const [tab, setTab] = useState<Tab>("commanders"), [otherDecks, setOtherDecks] = useState(false), [text, setText] = useState("");
   const pool = useMemo(() => (binders ? poolOf(binders, otherDecks) : null), [binders, otherDecks]);
   const cards = useFile<CardsFile, Facts>("/build/cards.json", tab === "commanders", readFacts), precons = useFile<PreconFile, PreconFile>("/build/precons.json", tab === "precons", asIs);
+  // A draft without it only knows less about lands
+  const lands = useFile<CycleFile, LandColors>("/build/cycles.json", tab === "commanders", readLands);
   const file = tab === "commanders" ? cards : tab === "precons" ? precons : null;
 
   return (
@@ -56,14 +59,14 @@ export function BuildView({ api, loadDecks }: { api: CollectionApi; loadDecks: (
       <Link href="/collection" className={`${quietBtn} -ml-3`}><ArrowLeft className="w-4 h-4" aria-hidden /> Collection</Link>
       <h1 className="text-3xl font-brand font-bold mb-5"><span className="washi">What can I build?</span></h1>
       <div role="group" aria-label="Show" className="flex w-full sm:inline-flex sm:w-auto rounded-lg border border-paper-200 dark:border-paper-700 p-0.5 bg-paper-50 dark:bg-paper-800">
-        {TABS.map(([v, label]) => <button key={v} type="button" aria-pressed={tab === v} onClick={() => { setTab(v); setText(""); }} className={`flex-1 px-3 py-2 text-sm font-medium rounded-md ${tab === v ? "bg-white dark:bg-paper-900 shadow-sm" : soft}`}>{label}</button>)}
+        {TABS.map(([v, label]) => <button key={v} type="button" aria-pressed={tab === v} onClick={() => { setTab(v); setText(""); }} className={`flex-1 px-3 py-2 text-sm font-medium whitespace-nowrap rounded-md ${tab === v ? "bg-white dark:bg-paper-900 shadow-sm" : soft}`}>{label}</button>)}
       </div>
       <label className="flex w-fit items-center gap-2 py-2 mt-2 cursor-pointer"><input type="checkbox" className="w-5 h-5" checked={otherDecks} onChange={e => setOtherDecks(e.target.checked)} /> Use cards that are in decks</label>
       <div className="mt-3">
         {file?.failed ? <p role="alert" className="flex flex-wrap items-center gap-3">The card list couldn&apos;t be loaded. <button type="button" onClick={file.again} className={neutralBtn}>Try again</button></p>
           : store.loadError && !binders ? <Problem>{store.loadError}</Problem>
-          : !binders || !pool || (file && !file.data) ? <Wait>Looking through your cards…</Wait>
-          : tab === "commanders" ? <Commanders facts={cards.data!} pool={pool} text={text} onText={setText} />
+          : !binders || !pool || (file && !file.data) || (tab === "commanders" && !lands.data && !lands.failed) ? <Wait>Looking through your cards…</Wait>
+          : tab === "commanders" ? <Commanders facts={cards.data!} lands={lands.data ?? NO_LANDS} pool={pool} text={text} onText={setText} />
           : tab === "precons" ? <Precons file={precons.data!} pool={pool} store={store} text={text} onText={setText} />
           : <MyDecks load={loadDecks} binders={binders} otherDecks={otherDecks} />}
       </div>
@@ -71,40 +74,55 @@ export function BuildView({ api, loadDecks }: { api: CollectionApi; loadDecks: (
   );
 }
 
-function Commanders({ facts, pool, text, onText }: { facts: Facts; pool: Map<string, Mine>; text: string; onText: (s: string) => void }) {
+function Commanders({ facts, lands, pool, text, onText }: { facts: Facts; lands: LandColors; pool: Map<string, Mine>; text: string; onText: (s: string) => void }) {
   const ideas = useMemo(() => commanderIdeas(facts, pool), [facts, pool]);
-  const [colors, setColors] = useState<string[]>([]), [most, setMost] = useState(PAGE), [open, setOpen] = useState<Idea | null>(null);
+  const [any, setAny] = useState(!ideas.length), [colors, setColors] = useState<string[]>([]), [most, setMost] = useState(PAGE), [open, setOpen] = useState<Idea | null>(null);
   const q = text.trim().toLowerCase();
   // Picked colors are the deck's colors exactly
-  const list = ideas.filter(i => (!q || i.name.toLowerCase().includes(q) || i.reasons.some(r => r.label.toLowerCase().includes(q))) && (!colors.length || (i.colors.length === colors.length && colors.every(c => i.colors.includes(c)))));
-  if (!ideas.length) return <p>None of your cards can be a commander{pool.size ? "" : ", because your collection is empty"}.</p>;
+  const inColor = (c: string) => !colors.length || (c.length === colors.length && colors.every(x => c.includes(x)));
+  const everyone = useMemo(() => (any ? allLeaders(facts) : []), [any, facts]);
+  const list = any ? [] : ideas.filter(i => (!q || i.name.toLowerCase().includes(q) || i.reasons.some(r => r.label.toLowerCase().includes(q))) && inColor(i.colors));
+  const found = everyone.filter(l => (!q || l.name.toLowerCase().includes(q) || l.asks.some(a => a.toLowerCase().includes(q))) && inColor(l.colors)), total = any ? found.length : list.length;
+  const names = found.slice(0, most).map(l => l.name).join("|"), anyIdeas = names ? ideasFor(names.split("|"), facts, pool) : [], shown = any ? anyIdeas : list.slice(0, most);
+
+  // Pictures and prices of the commanders that aren't owned
+  const [offers, setOffers] = useState<Map<string, Offer>>(new Map()), ask = anyIdeas.filter(i => !i.copy).map(i => i.name).join("|");
+  useEffect(() => {
+    if (!ask) return;
+    const stop = new AbortController(), t = setTimeout(() => void cheapest(ask.split("|"), stop.signal).then(o => { if (!stop.signal.aborted) setOffers(m => new Map([...m, ...o])); }, () => {}), 400);
+    return () => { clearTimeout(t); stop.abort(); };
+  }, [ask]);
+
   return (
     <>
-      <p className={`max-w-prose mb-4 ${soft}`}>The commanders you own, the ones your other cards support best first. Which cards fit is a guess from what they say.</p>
+      <div role="group" aria-label="Which commanders" className="flex flex-wrap gap-2 mb-3">
+        {([[false, "Commanders I own"], [true, "Any commander"]] as const).map(([v, label]) => <button key={label} type="button" aria-pressed={any === v} onClick={() => { setAny(v); setMost(PAGE); }} className={`min-h-11 px-4 rounded-full border text-sm font-medium ${any === v ? "border-sakura-500 bg-sakura-100 dark:bg-sakura-900/40" : "border-paper-200 dark:border-paper-700"}`}>{label}</button>)}
+      </div>
+      <p className={`max-w-prose mb-4 ${soft}`}>{any ? "Every commander, the most played first. Open one for a deck from your cards, and what to buy to make it better." : "The commanders you own, the ones your other cards support best first."} Which cards fit is a guess from what they say.</p>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3 mb-4">
         <input type="search" aria-label="Find a commander or a theme" value={text} onChange={e => { onText(e.target.value); setMost(PAGE); }} placeholder="A name, or a theme like Goblins" className={`${inputCls} max-w-xs`} />
         <div role="group" aria-label="Deck colors" className="flex gap-1">
           {COLORS.map(c => { const on = colors.includes(c); return <button key={c} type="button" aria-pressed={on} onClick={() => { setColors(l => (on ? l.filter(x => x !== c) : [...l, c])); setMost(PAGE); }} className={`p-1.5 rounded-full transition-opacity ${on ? "ring-2 ring-sakura-500" : colors.length ? "opacity-50" : ""}`}><ManaIcon symbol={c} size={28} /></button>; })}
         </div>
       </div>
-      {!list.length && <p className={soft}>None of your commanders match.</p>}
+      {!total && <p className={soft}>{any ? "No commander matches." : !ideas.length ? "None of your cards can be a commander." : "None of your commanders match."}{!any && <> Try <button type="button" onClick={() => setAny(true)} className="font-semibold underline underline-offset-2">any commander</button>.</>}</p>}
       <ul className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        {list.slice(0, most).map(i => (
+        {shown.map(i => { const o = offers.get(i.name); return (
           <li key={i.name}>
             <button type="button" onClick={() => setOpen(i)} className={tile}>
-              <Picture id={i.copy.id} />
+              <Picture id={i.copy?.id ?? o?.print.id} />
               <span className="min-w-0">
                 <span className="block font-semibold leading-snug">{i.name.split(" // ")[0]}</span>
                 <span className="flex gap-1 my-1">{COLORS.filter(c => i.colors.includes(c)).map(c => <ManaIcon key={c} symbol={c} size={18} />)}</span>
-                <span className="block text-sm tabular-nums">{plural(i.fits, "card")} fit</span>
+                <span className="block text-sm tabular-nums">{plural(i.fits, "card")} fit{any && (i.copy ? ", and you have it" : o?.price !== undefined ? `, costs ${formatPrice(o.price)}` : "")}</span>
                 <span className={`block text-sm tabular-nums ${soft}`}>{i.reasons.slice(0, 3).map(r => `${r.label}\u00a0${r.cards}`).join(", ")}</span>
               </span>
             </button>
           </li>
-        ))}
+        ); })}
       </ul>
-      {list.length > most && <button type="button" onClick={() => setMost(n => n + PAGE)} className={`${neutralBtn} mt-5`}>Show more ({list.length - most} left)</button>}
-      {open && <DraftDialog idea={open} facts={facts} pool={pool} onClose={() => setOpen(null)} />}
+      {total > most && <button type="button" onClick={() => setMost(n => n + PAGE)} className={`${neutralBtn} mt-5`}>Show more ({total - most} left)</button>}
+      {open && <DraftDialog key={open.name} idea={open} facts={facts} lands={lands} pool={pool} onClose={() => setOpen(null)} />}
     </>
   );
 }
@@ -114,20 +132,54 @@ function CopyButton({ text, label = "Copy the list" }: { text: string; label?: s
   return <button type="button" onClick={() => void navigator.clipboard.writeText(text).then(() => setDone("yes"), () => setDone("no")).finally(() => setTimeout(() => setDone(null), 2000))} className={neutralBtn}><Copy className="w-4 h-4" aria-hidden /> {done === "yes" ? "Copied" : done === "no" ? "Couldn't copy" : label}</button>;
 }
 
-function DraftDialog({ idea, facts, pool, onClose }: { idea: Idea; facts: Facts; pool: Map<string, Mine>; onClose: () => void }) {
-  const router = useRouter(), [making, setMaking] = useState(false);
-  const [cards] = useState(() => draftFor(idea.name, facts, pool)), text = draftText(idea, cards);
-  const total = cards.reduce((n, c) => n + c.qty, 0) + 1, short = idea.name.split(" // ")[0].split(",")[0];
-  if (making) return <DeckEditor draft={{ name: short, commander: idea.name, decklist: text }} onClose={() => setMaking(false)} onSaved={d => router.push(`/decks/${d.id}`)} />;
+const BUDGETS: [number, string][] = [[0, "Nothing, only my cards"], [25, "Up to $25"], [50, "Up to $50"], [100, "Up to $100"], [200, "Up to $200"], [Infinity, "No limit"]];
+
+function DraftDialog({ idea, facts, lands, pool, onClose }: { idea: Idea; facts: Facts; lands: LandColors; pool: Map<string, Mine>; onClose: () => void }) {
+  const router = useRouter(), [making, setMaking] = useState<"deck" | "order" | null>(null);
+  const [draft] = useState(() => draftFor(idea.name, facts, pool, lands)), own = draft.reduce((n, c) => n + c.qty, 0);
+  const [budget, setBudget] = useState(idea.copy && own === 99 ? 0 : 50), [changers, setChangers] = useState(false), [offers, setOffers] = useState<Map<string, Offer> | null>(null), [failed, setFailed] = useState(false), [tries, setTries] = useState(0);
+  const candidates = useMemo(() => candidatesFor(idea.name, facts, pool, facts.names, lands, changers), [idea.name, facts, pool, lands, changers]);
+  const buying = budget > 0, ask = [...(idea.copy ? [] : [idea.name]), ...(buying ? new Set(candidates.map(c => c.name)) : [])].join("|");
+  useEffect(() => {
+    if (!ask) return;
+    const stop = new AbortController();
+    cheapest(ask.split("|"), stop.signal).then(o => { if (!stop.signal.aborted) { setOffers(o); setFailed(false); } }).catch(() => { if (!stop.signal.aborted) setFailed(true); });
+    return () => stop.abort();
+  }, [ask, tries]);
+
+  const lead = idea.copy ? 0 : offers?.get(idea.name)?.price ?? 0;
+  const swaps = useMemo(() => (budget && offers ? buysFor(draft, candidates, n => offers.get(n)?.price, Math.max(0, budget - lead), idea.colors.length) : []), [draft, candidates, offers, budget, lead, idea.colors]);
+  const cards = useMemo(() => withBuys(draft, swaps), [draft, swaps]), text = draftText(idea, cards), cost = lead + swaps.reduce((n, s) => n + s.price, 0), toBuy = swaps.length + (idea.copy ? 0 : 1);
+  const total = cards.reduce((n, c) => n + c.qty, 0) + 1, short = idea.name.split(" // ")[0].split(",")[0], link = (n: string) => <a href={`https://scryfall.com/search?q=${encodeURIComponent(`!"${n}"`)}`} target="_blank" rel="noopener noreferrer" className="hover:underline underline-offset-2">{n}</a>;
+  if (making) return <DeckEditor draft={{ name: short, commander: idea.name, decklist: text }} onClose={() => setMaking(null)} onSaved={d => router.push(making === "order" ? `/collection/order?deck=${encodeURIComponent(d.id)}` : `/decks/${d.id}`)} />;
   return (
-    <Dialog title={idea.name.split(" // ")[0]} wide onClose={onClose} footer={<div className="flex flex-wrap justify-end gap-2"><CopyButton text={text} /><button type="button" onClick={() => setMaking(true)} className={primaryBtn}><Plus className="w-4 h-4" aria-hidden /> Add to Deck Hub</button></div>}>
+    <Dialog title={idea.name.split(" // ")[0]} wide onClose={onClose} footer={<div className="flex flex-wrap justify-end gap-2"><CopyButton text={text} /><button type="button" onClick={() => setMaking("deck")} className={toBuy ? neutralBtn : primaryBtn}><Plus className="w-4 h-4" aria-hidden /> Add to Deck Hub</button>{toBuy > 0 && <button type="button" onClick={() => setMaking("order")} className={primaryBtn}><ShoppingCart className="w-4 h-4" aria-hidden /> Add it, then order</button>}</div>}>
       <p className="text-lg font-semibold">A first draft from your cards</p>
-      <p className={`max-w-prose ${soft}`}>{total < 100 ? `Your cards only fill ${total} of 100.` : "100 cards, all yours except for basic lands you may need."} It hasn&apos;t been tried, so go through it before you play.</p>
-      <div className="mt-4 sm:columns-2 gap-8">
+      <p className={`max-w-prose ${soft}`}>{total < 100 ? `This only fills ${total} of 100.` : toBuy ? `100 cards, ${toBuy} of them to buy.` : "100 cards, all yours except for basic lands you may need."} It hasn&apos;t been tried, so go through it before you play.</p>
+      <div className="mt-4 flex flex-wrap items-end gap-x-6 gap-y-2">
+        <label className="block"><span className="block text-sm font-semibold mb-1.5">Buy cards to make it better</span><select value={String(budget)} onChange={e => setBudget(Number(e.target.value))} className={`${inputCls} min-h-11 w-auto`}>{BUDGETS.map(([n, label]) => <option key={label} value={String(n)}>{label}</option>)}</select></label>
+        {buying && <label className="flex items-center gap-2 min-h-11 cursor-pointer"><input type="checkbox" className="w-5 h-5" checked={changers} onChange={e => setChangers(e.target.checked)} /> Suggest Game Changers too</label>}
+      </div>
+      {(buying || !idea.copy) && (
+        <section aria-live="polite" className="mt-4 rounded-2xl border border-paper-200 dark:border-paper-800 p-4">
+          {failed && !offers ? <p className="flex flex-wrap items-center gap-3">Scryfall didn&apos;t answer, so there are no prices to go by. <button type="button" onClick={() => { setFailed(false); setTries(n => n + 1); }} className={neutralBtn}>Try again</button></p>
+            : !offers ? <Wait>Looking up prices…</Wait>
+            : <>
+                <h3 className="font-semibold tabular-nums">{toBuy ? `Buy ${plural(toBuy, "card")}, about ${formatPrice(cost)}` : "Nothing in that budget would clearly make it better."}</h3>
+                {!idea.copy && budget > 0 && lead > budget && <p className={`text-sm ${soft}`}>The commander alone is over your budget.</p>}
+                <ul className="mt-1 divide-y divide-paper-100 dark:divide-paper-800">
+                  {!idea.copy && <li className="flex justify-between gap-3 py-1.5"><span className="min-w-0">{link(idea.name)}<span className={`block text-xs ${soft}`}>The commander</span></span><span className="shrink-0 tabular-nums">{lead ? formatPrice(lead) : "No price"}</span></li>}
+                  {[...swaps].sort((a, b) => b.price - a.price).map(s => <li key={s.card.name} className="flex justify-between gap-3 py-1.5"><span className="min-w-0">{link(s.card.name)}<span className={`block text-xs ${soft}`}>{s.card.group}{s.out && `, instead of ${isBasic(s.out) ? `a ${s.out}` : s.out}`}</span></span><span className="shrink-0 tabular-nums">{formatPrice(s.price)}</span></li>)}
+                </ul>
+                {toBuy > 0 && <p className={`mt-2 text-xs ${soft}`}>At the cheapest printing of each on TCGplayer. Order cards works out where to buy them.</p>}
+              </>}
+        </section>
+      )}
+      <div className="mt-5 sm:columns-2 gap-8">
         {DRAFT_GROUPS.map(g => { const l = cards.filter(c => c.group === g); return l.length > 0 && (
           <section key={g} className="mb-5 break-inside-avoid-column">
             <h3 className="font-semibold">{g} <span className={`font-normal tabular-nums ${soft}`}>({l.reduce((n, c) => n + c.qty, 0)})</span></h3>
-            <ul className="text-sm mt-1 space-y-0.5">{l.map(c => <li key={c.name}><a href={`https://scryfall.com/search?q=${encodeURIComponent(`!"${c.name}"`)}`} target="_blank" rel="noopener noreferrer" className="hover:underline underline-offset-2">{c.qty > 1 && `${c.qty} `}{c.name}</a></li>)}</ul>
+            <ul className="text-sm mt-1 space-y-0.5">{l.map(c => <li key={c.name}>{c.qty > 1 && `${c.qty} `}{link(c.name)}{c.buy !== undefined && <span className="ml-1.5 px-1.5 py-0.5 rounded text-xs font-medium bg-sakura-100 dark:bg-sakura-900/40">Buy</span>}</li>)}</ul>
           </section>
         ); })}
       </div>

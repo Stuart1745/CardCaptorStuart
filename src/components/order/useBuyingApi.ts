@@ -17,8 +17,8 @@ export interface BuyingApi {
   decks(): Promise<Deck[]>;
   /** What Card Kingdom has of these printings, and when it said so */
   kingdom(ids: string[]): Promise<{ made: string; shelf: KingdomShelf }>;
-  /** The local store's own search, once it has given this site a key */
-  store: { ready(): Promise<boolean>; search(names: string[]): Promise<Record<string, Listing[]>> };
+  /** What the local store has of these cards. `tell` hears how many are done. */
+  shelf(names: string[], tell: (done: number) => void): Promise<Record<string, Listing[]>>;
 }
 
 function buyingApi(user: User): BuyingApi {
@@ -39,13 +39,10 @@ function buyingApi(user: User): BuyingApi {
     rules: { load: async () => readRules((await getDoc(mine("settings", "buying"))).data()), save: r => setDoc(mine("settings", "buying"), plain(r)) },
     decks: async () => (await getDocs(collection(db!, "decks"))).docs.map(d => ({ ...d.data(), id: d.id }) as Deck).sort((a, b) => a.name.localeCompare(b.name)),
     kingdom: ids => call("/api/card-kingdom/stock", { ids }),
-    store: {
-      ready: async () => (await call<{ ready: boolean }>("/api/store-search")).ready,
-      search: async names => {
-        const all = [...new Set(names)], found: Record<string, Listing[]> = {};
-        for (let i = 0; i < all.length; i += 100) Object.assign(found, (await call<{ found: Record<string, Listing[]> }>("/api/store-search", { names: all.slice(i, i + 100) })).found);
-        return found;
-      },
+    shelf: async (names, tell) => {
+      const found: Record<string, Listing[]> = {};
+      for (let i = 0; i < names.length; i += 5) { Object.assign(found, (await call<{ found: Record<string, Listing[]> }>("/api/store-search", { names: names.slice(i, i + 5) })).found); tell(Math.min(names.length, i + 5)); }
+      return found;
     },
   };
 }

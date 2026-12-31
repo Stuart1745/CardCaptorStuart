@@ -11,12 +11,10 @@ import type { Shop } from "@/lib/storeStock";
 import type { Want } from "@/lib/wants";
 import type { DeviceDoc, DevicesApi } from "./usePush";
 
-/** The store that is watched for wanted cards */
+/** The owner's local store */
 export interface ShopApi {
   load(): Promise<Shop | null>;
   save(shop: Shop | null): Promise<void>;
-  /** Look now, instead of at the next time of the day */
-  look(): Promise<{ looked: number; left: number }>;
 }
 
 /** Where the want list is kept, and the devices that hear about it */
@@ -59,7 +57,6 @@ function wantsApi(user: User): WantsApi {
     shop: {
       load: async () => ((await getDoc(shopAt)).data() as Shop | undefined) ?? null,
       save: s => (s ? setDoc(shopAt, s) : deleteDoc(shopAt)),
-      look: async () => await post("/api/alerts/stock", {}, "The store couldn't be checked. Try again later.") as { looked: number; left: number },
     },
     jumps: {
       load: async () => ((await getDoc(jumpsAt)).data() as JumpRule | undefined) ?? null,

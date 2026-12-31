@@ -25,7 +25,6 @@ const wantLine = (w: Want) => [
   w.now ? `now ${money(w.now.usd)} (${w.now.s.toUpperCase()} ${w.now.cn}${inFinish(w.now.f)})` : "no price",
   w.target !== undefined && `waiting for ${money(w.target)}${atTarget(w) ? ", AT THAT PRICE" : ""}`,
   w.low && `lowest ${money(w.low.usd)} on ${w.low.on}`,
-  w.shop?.usd !== undefined && `local store has it at ${money(w.shop.usd)}${w.shop.t ? ` (${w.shop.t})` : ""}`,
 ].filter(Boolean).join(" · ");
 const LOCAL = { ...READ, openWorldHint: false };
 
@@ -143,8 +142,8 @@ export function registerTrackingEdits(server: McpServer, { uid }: Caller) {
       const p = ids[i]!, o = oracleOf(p), list = [...have.filter(w => !next.has(w.id)), ...next.values()];
       const was = list.find(w => w.o === o && (c.set ? w.only?.id === p.id : !w.only && !w.some?.length)), target = c.target_price === undefined ? was?.target : c.target_price ?? undefined, f = c.finish ?? was?.f;
       // A new price or finish starts over: what was said about the old one no longer counts
-      const { hit, low, shop, ...kept } = was ?? { id: crypto.randomUUID(), a: today, n: p.name, o, img: p.id, q: 1, ...(c.set ? { only: { id: p.id, s: p.set, sn: p.set_name, cn: p.collector_number } } : {}) } as Want;
-      const w = priced({ ...kept, q: c.quantity ?? kept.q, f, target, ...(f === was?.f ? { low, shop, ...(target === was?.target ? { hit } : {}) } : {}) }, prints.get(o) ?? [], today).want;
+      const { hit, low, ...kept } = was ?? { id: crypto.randomUUID(), a: today, n: p.name, o, img: p.id, q: 1, ...(c.set ? { only: { id: p.id, s: p.set, sn: p.set_name, cn: p.collector_number } } : {}) } as Want;
+      const w = priced({ ...kept, q: c.quantity ?? kept.q, f, target, ...(f === was?.f ? { low, ...(target === was?.target ? { hit } : {}) } : {}) }, prints.get(o) ?? [], today).want;
       next.set(w.id, w); said.push(`${was ? "Changed" : "Added"}:\n${wantLine(w)}`);
     });
     const total = new Set([...have.map(w => w.id), ...next.keys()]).size;
