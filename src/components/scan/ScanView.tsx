@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Flashlight, Loader2, Settings2, Volume2, VolumeX } from "lucide-react";
+import { ChartLine, Flashlight, Loader2, Settings2, Volume2, VolumeX } from "lucide-react";
 import { isPile } from "@/lib/putAway";
 import { CONDITIONS, CONDITION_LABEL, countOf, isList, newBinderId, type CardChange, type CollectionCard, type CollectionOp } from "@/lib/collection";
 import { cardPrice, formatPrice, pricePrintings, printingPrice, type PriceRows } from "@/lib/cardPrices";
@@ -13,11 +13,12 @@ import { PrintingPicker } from "../collection/PrintingPicker";
 import { BulkDialog, CopyFields, Dialog, Languages, NEW_COPY, Problem, cardImage, copyOf, detailsOf, plural, readPaid, todayDate, type CopyDetails } from "../collection/ui";
 import { useCollection, type CollectionApi } from "../collection/useCollection";
 import type { Got } from "@/lib/trade";
-import { NO_GROUP, shareCost, type GroupInfo, type SavedGroup } from "@/lib/scan/groups";
+import { NO_GROUP, costGroup, shareCost, type GroupInfo, type SavedGroup } from "@/lib/scan/groups";
 import { GUIDE } from "@/lib/scan/matcher";
 import { pickNames, releases, type Release } from "@/lib/scan/sets";
 import type { GroupsApi } from "./groupsApi";
 import { ReviewScans } from "./ReviewScans";
+import { useCostGroups } from "../collection/useCostGroups";
 import { DayCost, GroupFields, SavedGroups } from "./ScanGroups";
 import { ScanRow } from "./ScanRow";
 import { SetFilter } from "./SetFilter";
@@ -288,6 +289,12 @@ export function ScanView({ api, keep, into, groups }: { api: CollectionApi | nul
   const flip = (x: Scanned) => edit(x.key, { f: x.f ? undefined : foilOf(x.card), by: "tap" });
   const row = (x: Scanned) => ({ scan: x, price: priceOf(x), have: have(x.card.name), onDetails: () => setDialog({ details: x.key }), onFix: () => setDialog({ fix: x.key }), onMore: (n: number) => more(x, n), onFinish: () => flip(x), onRemove: () => remove(x), onSure: () => { track("scan sure", { key: x.key }); edit(x.key, { unsure: false, doubt: false }); }, onAgain: (two: boolean) => sameOrTwo(x, two) });
 
+  const suggested = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const s of tray) n.set(s.card.setName, (n.get(s.card.setName) ?? 0) + s.q);
+    return `${[...n].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "Scans"}, ${new Date().toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
+  }, [tray]);
+  const { note, takeBack } = useCostGroups(api?.costs);
   const save = () => {
     if ((!binders && !into) || !tray.length) return;
     const cost = into ? undefined : readPaid(group.cost), wanted = !!to && isList(to);
@@ -306,6 +313,7 @@ export function ScanView({ api, keep, into, groups }: { api: CollectionApi | nul
     const e = change(ops, `Added ${plural(count, "card")} to ${to?.binder ?? "Scanned"}`);
     if (e) return setError(e);
     track("scan save", { group: !!group.id, cost: cost !== undefined, cards: tray.map(s => ({ key: s.key, id: s.card.id, name: s.card.name, f: s.f, by: s.by, q: s.q, unsure: s.unsure, again: s.again })) });
+    note(cost === undefined || wanted ? null : costGroup({ id: crypto.randomUUID(), name: group.name.trim() || suggested, cost, on: todayDate(), to: id }, cards));
     sent.current = { tray, group };
     // In the collection now. If that is refused, the scans come back here.
     if (group.id) { const { id } = group; setPutAway(l => l.filter(g => g.id !== id)); void groups?.remove(id).catch(() => {}); }
@@ -314,11 +322,6 @@ export function ScanView({ api, keep, into, groups }: { api: CollectionApi | nul
   const clear = () => { newest.current = null; setError(null); setUndo(null); setReviewing(false); setSaid(null); setCosting(false); update(() => []); nameGroup({ ...NO_GROUP, id: undefined }); };
 
   // --- Groups ---
-  const suggested = useMemo(() => {
-    const n = new Map<string, number>();
-    for (const s of tray) n.set(s.card.setName, (n.get(s.card.setName) ?? 0) + s.q);
-    return `${[...n].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "Scans"}, ${new Date().toLocaleDateString("en-US", { month: "short", day: "numeric" })}`;
-  }, [tray]);
   /** Put the scans away. False when that didn't work: then they are still here. */
   const putDown = async (): Promise<boolean> => {
     if (!groups || !tray.length) return true;
@@ -366,9 +369,11 @@ export function ScanView({ api, keep, into, groups }: { api: CollectionApi | nul
     if (!notice || saving || waiting || notice.late || !sent.current) return;
     const { tray: back, group: was } = sent.current;
     sent.current = null;
-    if (notice.bad) { update(t => [...t, ...back]); setGroup(g => { const n = g.name || g.cost || g.id ? g : { ...was, id: undefined }; remember(GROUP, n); return n; }); }
+    if (notice.bad) { void takeBack(); update(t => [...t, ...back]); setGroup(g => { const n = g.name || g.cost || g.id ? g : { ...was, id: undefined }; remember(GROUP, n); return n; }); }
     else setPhotos(p => { const n = { ...p }; for (const { key } of back) if (n[key]) { URL.revokeObjectURL(n[key]); delete n[key]; } return n; });
-  }, [notice, saving, waiting, update]);
+  }, [notice, saving, waiting, update, takeBack]);
+  // The same for what earlier cards cost
+  useEffect(() => { if (costing && notice?.bad && !notice.late) void takeBack(); }, [costing, notice, takeBack]);
 
   const others = putAway.filter(g => !tray.length || g.id !== group.id);
   const fields = (id: string, put: boolean) => !into && <GroupFields id={id} group={group} onChange={nameGroup} worth={worth} suggested={suggested} onLater={put && groups ? () => void later() : undefined} busy={moving} />;
@@ -442,9 +447,10 @@ export function ScanView({ api, keep, into, groups }: { api: CollectionApi | nul
         {tray.length > 0 && fields("scan", true)}
         {error && <Problem>{error}</Problem>}
         {waiting > 0 && <p role="status" className="mb-3 text-sm font-medium">No connection. What you added is kept on this device and saved when you&apos;re back online.</p>}
-        {(saving || notice) && <p role="status" className={`mb-3 text-sm font-medium ${notice?.bad ? "text-red-700 dark:text-red-300" : "text-emerald-700 dark:text-emerald-400"}`}>{saving ? "Saving…" : <>{notice!.text}. {to && isPile(to) && to.cards.length > 0 ? <Link href={`/collection/put-away?from=${encodeURIComponent(to.id)}`} className="underline underline-offset-2">Put them away</Link> : <Link href="/collection" className="underline underline-offset-2">See your binders</Link>}{notice!.undo && costing && <> <button type="button" onClick={() => { setCosting(false); change(notice!.undo!, "Undone", false); }} className="underline underline-offset-2">Undo</button></>}</>}</p>}
+        {(saving || notice) && <p role="status" className={`mb-3 text-sm font-medium ${notice?.bad ? "text-red-700 dark:text-red-300" : "text-emerald-700 dark:text-emerald-400"}`}>{saving ? "Saving…" : <>{notice!.text}. {to && isPile(to) && to.cards.length > 0 ? <Link href={`/collection/put-away?from=${encodeURIComponent(to.id)}`} className="underline underline-offset-2">Put them away</Link> : <Link href="/collection" className="underline underline-offset-2">See your binders</Link>}{notice!.undo && costing && <> <button type="button" onClick={() => { setCosting(false); void takeBack(); change(notice!.undo!, "Undone", false); }} className="underline underline-offset-2">Undo</button></>}</>}</p>}
         {!into && !tray.length && others.length > 0 && <section className="mb-4"><h3 className="font-semibold">Saved for later</h3><SavedGroups groups={others} busy={moving} onResume={g => void resume(g)} onDelete={drop} /></section>}
-        {!into && !tray.length && !!binders?.some(b => b.cards.length) && <button type="button" onClick={() => setDialog("cost")} className={`${neutralBtn} min-h-11`}>Set what earlier cards cost</button>}
+        {!into && !tray.length && !!binders?.some(b => b.cards.length) && <button type="button" onClick={() => setDialog("cost")} className={`${neutralBtn} min-h-11 mr-2 mb-2`}>Set what earlier cards cost</button>}
+        {!into && !tray.length && api?.costs && <Link href="/collection/groups" className={`${neutralBtn} min-h-11 mb-2`}><ChartLine className="w-4 h-4" aria-hidden /> Profit by group</Link>}
         <ul className="divide-y divide-paper-200 dark:divide-paper-800">
           {tray.map(s => <ScanRow key={s.key} {...row(s)} />)}
         </ul>
@@ -476,7 +482,7 @@ export function ScanView({ api, keep, into, groups }: { api: CollectionApi | nul
         </Dialog>
       )}
       {dialog === "groups" && <Dialog title="Saved for later" onClose={() => setDialog(null)}><p className="text-sm text-paper-600 dark:text-paper-300">Your current scans are saved for later when you carry on with another group.</p>{error && <Problem>{error}</Problem>}<SavedGroups groups={others} busy={moving} onResume={g => void resume(g)} onDelete={drop} /></Dialog>}
-      {dialog === "cost" && binders && <DayCost binders={binders} onClose={() => setDialog(null)} onSave={(ops, done) => { track("scan cost", { ops: ops.length }); setCosting(true); return change(ops, done); }} />}
+      {dialog === "cost" && binders && <DayCost binders={binders} onClose={() => setDialog(null)} onSave={(ops, done, g) => { track("scan cost", { ops: ops.length }); const wrong = ops.length ? change(ops, done) : null; if (!wrong) { setCosting(true); note(g, true); } return wrong; }} />}
       {dialog === "settings" && (
         <Dialog title="Scanning settings" onClose={() => setDialog(null)} footer={<div className="flex justify-end"><button type="button" onClick={() => setDialog(null)} className={primaryBtn}>Done</button></div>}>
           <div className="space-y-4">

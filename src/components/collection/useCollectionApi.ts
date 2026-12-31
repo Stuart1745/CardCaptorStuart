@@ -9,6 +9,7 @@ import { isAdminUser } from "@/lib/admin";
 import { db } from "@/lib/firebase";
 import type { KingdomRows, StoreRates } from "@/lib/storePrices";
 import type { PastTrade } from "@/lib/trade";
+import type { CostGroup } from "@/lib/scan/groups";
 import type { GridDoc, IndexDoc } from "@/lib/priceHistory";
 import { CollectionError, type CollectionBinder } from "@/lib/collection";
 import { OfflineError, keepPages, keeperFor } from "@/lib/offline";
@@ -31,9 +32,14 @@ export function collectionApi(user: User): CollectionApi {
     const message = data?.error ?? "Something went wrong. Try again in a minute.";
     throw res.status >= 400 && res.status < 500 ? new CollectionError(message) : new Error(message);
   };
-  const HELD = `ccs-trades-waiting-${user.uid}`;
-  const heldTrades = (): PastTrade[] => { try { return JSON.parse(localStorage.getItem(HELD) ?? "[]"); } catch { return []; } };
-  const holdTrades = (l: PastTrade[]) => { try { if (l.length) localStorage.setItem(HELD, JSON.stringify(l)); else localStorage.removeItem(HELD); } catch { /* private mode */ } };
+  /** What was recorded and may not have reached the site yet, kept in this browser so that closing the page can't lose it */
+  const waitingRoom = <T,>(key: string) => ({
+    get: (): T[] => { try { return JSON.parse(localStorage.getItem(key) ?? "[]"); } catch { return []; } },
+    set: (l: T[]) => { try { if (l.length) localStorage.setItem(key, JSON.stringify(l)); else localStorage.removeItem(key); } catch { /* private mode */ } },
+  });
+  const { get: heldTrades, set: holdTrades } = waitingRoom<PastTrade>(`ccs-trades-waiting-${user.uid}`);
+  const costsWaiting = waitingRoom<CostGroup>(`ccs-costs-waiting-${user.uid}`), costAt = (id: string) => doc(db!, "users", user.uid, "costGroups", id);
+  const sendCost = async ({ id, cards, ...g }: CostGroup) => { await setDoc(costAt(id), { ...g, cards: JSON.stringify(cards) }); costsWaiting.set(costsWaiting.get().filter(h => h.id !== id)); };
   const sendTrade = async ({ id, ...t }: PastTrade) => { await setDoc(doc(db!, "users", user.uid, "trades", id), t); holdTrades(heldTrades().filter(h => h.id !== id)); };
   return {
     offline: keeperFor(user.uid),
@@ -67,6 +73,16 @@ export function collectionApi(user: User): CollectionApi {
       load: async () => (await call<{ share: TradeShare | null }>(undefined, "/api/collection/share")).share,
       save: async s => (await call<{ share: TradeShare }>(s, "/api/collection/share")).share,
       stop: async () => { await call({}, "/api/collection/share", "DELETE"); },
+    },
+    costs: {
+      load: async () => {
+        const held = costsWaiting.get();
+        for (const g of held) void sendCost(g).catch(() => {});
+        const kept = (await getDocs(collection(db!, "users", user.uid, "costGroups"))).docs.map(d => { const g = d.data() as Omit<CostGroup, "id" | "cards"> & { cards: string }; return { ...g, id: d.id, cards: JSON.parse(g.cards) } as CostGroup; });
+        return [...held, ...kept.filter(k => !held.some(h => h.id === k.id))].sort((a, b) => b.on.localeCompare(a.on) || b.at.localeCompare(a.at));
+      },
+      save: g => { costsWaiting.set([...costsWaiting.get().filter(h => h.id !== g.id), g]); return sendCost(g); },
+      remove: id => { costsWaiting.set(costsWaiting.get().filter(h => h.id !== id)); return deleteDoc(costAt(id)); },
     },
     trades: {
       load: async () => {

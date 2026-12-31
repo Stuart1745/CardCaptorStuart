@@ -116,6 +116,8 @@ export function useCart(api: BuyingApi, draft: Draft, rules: BuyRules, { wants, 
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the keys say when there is something new to ask
   }, [askKey, oracleKey, tries, from]);
 
+  // The server takes a few seconds to read the price list, and so do the printings here: at the same time
+  useEffect(() => { void api.kingdom([]).catch(() => { /* it is asked again below, and says so then */ }); }, [api]);
   const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
   const ids = useMemo(() => [...prints.values()].flat().map(p => p.id).filter(i => !asked.has(i)), [prints, asked]), idKey = `${ids.length}|${ids[0] ?? ""}`;
   useEffect(() => {

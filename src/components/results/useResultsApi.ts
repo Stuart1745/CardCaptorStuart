@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import type { User } from "firebase/auth";
 import { collection, doc, getDocs, increment, writeBatch } from "firebase/firestore";
-import type { MarketPrice } from "@/app/api/market-price/route";
+import type { MarketPrice } from "@/lib/marketPrice";
 import { useAuth } from "@/components/AuthProvider";
 import { isAdminUser } from "@/lib/admin";
 import type { BoxEv } from "@/lib/boxEv";

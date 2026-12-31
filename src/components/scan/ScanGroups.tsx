@@ -4,12 +4,12 @@ import React, { useMemo, useState } from "react";
 import { Archive, Trash2 } from "lucide-react";
 import { cardPrice, formatPrice, pricePrintings } from "@/lib/cardPrices";
 import type { CollectionBinder, CollectionOp } from "@/lib/collection";
-import { addedDays, costOps, type GroupInfo, type SavedGroup } from "@/lib/scan/groups";
+import { addedDays, costGroup, costOps, shareDay, type CostGroup, type GroupInfo, type SavedGroup } from "@/lib/scan/groups";
 import { inputCls, labelCls, neutralBtn, primaryBtn } from "../formStyles";
 import { Dialog, Problem, downCls, plural, readPaid, signed, upCls } from "../collection/ui";
 import type { Scanned } from "./ScanView";
 
-const dayName = (on: string) => new Date(on.length > 10 ? on : `${on}T12:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", ...(on.slice(0, 4) === String(new Date().getFullYear()) ? {} : { year: "numeric" }) });
+export const dayName = (on: string) => new Date(on.length > 10 ? on : `${on}T12:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", ...(on.slice(0, 4) === String(new Date().getFullYear()) ? {} : { year: "numeric" }) });
 
 /** What the scans being worked on cost together, their name, and putting them away for later. */
 export function GroupFields({ id, group, onChange, worth, suggested, onLater, busy }: {
@@ -57,10 +57,11 @@ export function SavedGroups({ groups, onResume, onDelete, busy }: { groups: Save
 }
 
 /** What cards that are already in the collection cost together, by the day they were added. */
-export function DayCost({ binders, onSave, onClose }: { binders: CollectionBinder[]; onSave: (ops: CollectionOp[], done: string) => string | null; onClose: () => void }) {
+export function DayCost({ binders, onSave, onClose }: { binders: CollectionBinder[]; /** Without `ops` every card had its share already */ onSave: (ops: CollectionOp[], done: string, group: CostGroup) => string | null; onClose: () => void }) {
   const days = useMemo(() => addedDays(binders), [binders]);
   const [key, setKey] = useState(days[0]?.key ?? ""), [cost, setCost] = useState(""), [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
-  const day = days.find(d => d.key === key);
+  const [name, setName] = useState("");
+  const day = days.find(d => d.key === key), suggested = day ? `${day.sets[0] ?? "Cards"}, ${dayName(day.on)}` : "";
   const save = async () => {
     const total = readPaid(cost);
     if (!day) return;
@@ -68,8 +69,9 @@ export function DayCost({ binders, onSave, onClose }: { binders: CollectionBinde
     setBusy(true); setError(null);
     try {
       const { rows } = await pricePrintings([...new Set(day.cards.map(c => c.id))]);
-      const ops = costOps(day, total, c => cardPrice(rows, c));
-      const problem = ops.length ? onSave(ops, `${plural(day.count, "card")} from ${dayName(day.on)} now cost ${formatPrice(total)} together`) : null;
+      const each = shareDay(day, total, c => cardPrice(rows, c));
+      const problem = onSave(costOps(day, each), `${plural(day.count, "card")} from ${dayName(day.on)} now cost ${formatPrice(total)} together`,
+        costGroup({ id: `day-${day.on}-${day.from}`, name: name.trim() || suggested, cost: total, on: day.on, to: day.from }, day.cards.map((c, i) => ({ ...c, p: each[i] }))));
       if (problem) setError(problem); else onClose();
     } catch { setError("Today's prices couldn't be loaded, so the cost can't be shared out. Try again in a minute."); }
     setBusy(false);
@@ -77,7 +79,10 @@ export function DayCost({ binders, onSave, onClose }: { binders: CollectionBinde
   return (
     <Dialog title="What did they cost?" onClose={onClose} footer={<div className="flex justify-end"><button type="button" onClick={() => void save()} disabled={busy || !day} className={primaryBtn}>{busy ? "Saving…" : "Save the cost"}</button></div>}>
       <p className="text-sm text-paper-600 dark:text-paper-300">For cards already in your collection. This replaces what is recorded as paid for each of them.</p>
-      <div className="mt-4"><label className={labelCls} htmlFor="day-cost">Cost of all ($)</label><input id="day-cost" inputMode="decimal" value={cost} onChange={e => setCost(e.target.value)} className={inputCls} /></div>
+      <div className="mt-4 grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3">
+        <div><label className={labelCls} htmlFor="day-cost">Cost of all ($)</label><input id="day-cost" inputMode="decimal" value={cost} onChange={e => setCost(e.target.value)} className={inputCls} /></div>
+        <div><label className={labelCls} htmlFor="day-name">Group name</label><input id="day-name" value={name} maxLength={60} onChange={e => setName(e.target.value)} placeholder={suggested} className={inputCls} /></div>
+      </div>
       {error && <div className="mt-3"><Problem>{error}</Problem></div>}
       <fieldset className="mt-4"><legend className={labelCls}>Added on</legend>
         <ul className="divide-y divide-paper-200 dark:divide-paper-800">

@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { TrendingUp, Loader2 } from "lucide-react";
 import type { BoxEv, EvCard } from "@/lib/boxEv";
-import type { MarketPrice } from "@/app/api/market-price/route";
+import type { MarketPrice } from "@/lib/marketPrice";
 
 const money = (n: number) => `$${n.toFixed(2)}`;
 const wholeMoney = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;

@@ -16,7 +16,7 @@ export function useStorePrices(api: CollectionApi | null, ids: string, market: P
     if (!api?.kingdom || !ids) return;
     let on = true;
     const ask = api.kingdom;
-    kingdomPrices(ids.split(","), ask).then(r => { if (on) { setKingdom(r); setFailed(false); } }).catch(() => { if (on) setFailed(true); });
+    kingdomPrices(ids.split(","), ask, r => { if (on) { setKingdom(r); setFailed(false); } }).catch(() => { if (on) setFailed(true); });
     return () => { on = false; };
   }, [api, ids, retry]);
   useEffect(() => { let on = true; void api?.rates?.load().then(r => { if (on) setRates(r); }).catch(() => {}); return () => { on = false; }; }, [api]);

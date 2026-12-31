@@ -1,5 +1,6 @@
 // Scan groups: cards scanned together, with what they cost all together. One can be put away and
-// carried on with later (users/{uid}/scanGroups), and what it cost is shared out over its cards.
+// carried on with later (users/{uid}/scanGroups), and what it cost is shared out over its cards. What a
+// group cost and what was in it is noted too (users/{uid}/costGroups), to see how it did since.
 
 import type { CollectionBinder, CollectionCard, CollectionOp } from "@/lib/collection";
 import { rowKey } from "@/lib/collection";
@@ -57,9 +58,31 @@ export function addedDays(binders: CollectionBinder[], most = 20): AddedDay[] {
   });
 }
 
-/** The changes that share out what a day's cards cost together */
-export function costOps(day: AddedDay, total: number, value: (c: CollectionCard) => number | null): CollectionOp[] {
-  const each = shareCost(day.cards.map(c => ({ q: c.q, value: value(c) })), total), by = new Map<number, CollectionCard[]>();
+/** What each of a day's cards cost, when they cost `total` together */
+export const shareDay = (day: AddedDay, total: number, value: (c: CollectionCard) => number | null): number[] => shareCost(day.cards.map(c => ({ q: c.q, value: value(c) })), total);
+
+/** The changes that write those down */
+export function costOps(day: AddedDay, each: number[]): CollectionOp[] {
+  const by = new Map<number, CollectionCard[]>();
   day.cards.forEach((c, i) => { if (c.p !== each[i]) by.set(each[i], [...(by.get(each[i]) ?? []), c]); });
   return [...by].map(([p, cards]) => ({ op: "change", picks: cards.map(c => ({ from: day.from, key: rowKey(c), q: c.q })), set: { p } }));
+}
+
+// --- How a group did ---
+
+/** A card as it was in the group, and what its copy cost (its share) */
+export type GroupCard = Pick<CollectionCard, "id" | "n" | "q" | "f" | "p" | "proxy">;
+/** Cards that cost an amount together. What was in it stays as it was, whatever happens to the cards. */
+export interface CostGroup { id: string; name: string; cost: number; /** The day they came in, YYYY-MM-DD */ on: string; /** The binder they went to */ to: string; /** When it was noted (ISO) */ at: string; count: number; cards: GroupCard[] }
+
+export const costGroup = (g: Omit<CostGroup, "at" | "count" | "cards">, cards: CollectionCard[]): CostGroup => ({
+  ...g, at: new Date().toISOString(), count: cards.reduce((n, c) => n + c.q, 0),
+  cards: cards.map(({ id, n, q, f, p, proxy }) => ({ id, n, q, ...(f ? { f } : {}), ...(p === undefined ? {} : { p }), ...(proxy ? { proxy } : {}) })),
+});
+
+export interface GroupResult { worth: number; gain: number; /** Copies without a price today; they count as nothing */ unpriced: number; /** Worth the most first */ cards: (GroupCard & { worth: number | null })[] }
+/** What a group is worth at today's prices, against what it cost */
+export function groupResult(g: CostGroup, value: (c: GroupCard) => number | null): GroupResult {
+  const cards = g.cards.map(c => ({ ...c, worth: value(c) })), worth = cards.reduce((n, c) => n + (c.worth ?? 0) * c.q, 0);
+  return { worth, gain: worth - g.cost, unpriced: cards.reduce((n, c) => n + (c.worth === null ? c.q : 0), 0), cards: cards.sort((a, b) => (b.worth ?? 0) * b.q - (a.worth ?? 0) * a.q) };
 }

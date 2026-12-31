@@ -30,7 +30,7 @@ try {
 
   // --- Scan groups: what cards cost together, shared out over them ---
   {
-    const { addedDays, costOps, shareCost } = await import("../src/lib/scan/groups"), { applyOps } = await import("../src/lib/collection");
+    const { addedDays, costGroup, costOps, groupResult, shareCost, shareDay } = await import("../src/lib/scan/groups"), { applyOps } = await import("../src/lib/collection");
     const sum = (q: number[], each: number[]) => Math.round(q.reduce((n, x, i) => n + x * each[i], 0) * 100) / 100;
     ok("a group's cost is shared by worth", JSON.stringify(shareCost([{ q: 1, value: 30 }, { q: 2, value: 5 }], 20)) === "[15,2.5]");
     const many = Array.from({ length: 87 }, (_, i) => ({ q: 1 + (i % 9 === 0 ? 1 : 0), value: i % 7 ? 0.03 + i / 10 : null })), each = shareCost(many, 41);
@@ -38,8 +38,11 @@ try {
     ok("a price filled in by hand stays, and the rest share what is left", JSON.stringify(shareCost([{ q: 1, value: 30, paid: 12 }, { q: 1, value: 1 }, { q: 1, value: 3 }], 20)) === "[12,2,6]" && JSON.stringify(shareCost([{ q: 1, value: 1, paid: 50 }, { q: 1, value: 1 }], 20)) === "[50,0]");
     ok("without any prices it is shared evenly, and free is free", JSON.stringify(shareCost([{ q: 1, value: null }, { q: 1, value: null }], 5)) === "[2.5,2.5]" && shareCost([{ q: 3, value: 9 }], 0)[0] === 0);
     const card = (n: string, a: string, p: number, q = 1): CollectionCard => ({ n, s: "hob", sn: "The Hobbit", cn: n, r: "C", q, id: `00000000-0000-4000-8000-00000000000${n}`, a, p }), was = [{ id: "u", binder: "Unsorted", kind: "binder", rev: 1, cards: [card("1", "2026-12-28", 3), card("2", "2026-12-28", 1, 2), card("3", "2026-12-01", 7)] }, { id: "w", binder: "Wanted", kind: "list", rev: 1, cards: [card("4", "2026-12-28", 1)] }] as CollectionBinder[];
-    const days = addedDays(was), after = applyOps(was, costOps(days[0], 10, c => (c.n === "1" ? 6 : 2))).get("u")!.cards;
+    const days = addedDays(was), dayShares = shareDay(days[0], 10, c => (c.n === "1" ? 6 : 2)), after = applyOps(was, costOps(days[0], dayShares)).get("u")!.cards;
     ok("cards already added can be given a cost, a day at a time", days.length === 2 && days[0].count === 3 && days[0].sets[0] === "The Hobbit" && after.find(c => c.n === "1")!.p === 6 && after.find(c => c.n === "2")!.p === 2 && after.find(c => c.n === "3")!.p === 7, JSON.stringify(after.map(c => [c.n, c.p])));
+    const noted = costGroup({ id: "g", name: "Trip", cost: 10, on: "2026-12-28", to: "u" }, [{ ...days[0].cards[0], q: 2, p: 4 }, { ...days[0].cards[0], id: "x", q: 1, p: 2, f: "foil" }, { ...days[0].cards[0], id: "y", q: 1, p: 0, proxy: true }]);
+    const did = groupResult(noted, c => (c.proxy ? 0 : c.f ? null : 7.5));
+    ok("a group is worth today's prices against its cost", noted.count === 4 && did.worth === 15 && did.gain === 5 && did.unpriced === 1 && did.cards[0].q === 2 && !("a" in noted.cards[0]), JSON.stringify(did));
   }
 
   // --- Putting cards away: the binder each set goes in ---
@@ -265,6 +268,26 @@ try {
   }
 
   // --- Price history ---
+  // --- Answers worked out ahead of time ---
+  {
+    const now = { integerValue: String(Date.now()) }, ready = (is: unknown) => ({ at: now, json: { stringValue: JSON.stringify(is) } });
+    put("ready/boxes", ready({ "ZZZ|Play Booster Box": { price: { is: { set: "ZZZ", marketPrice: 123 } }, ev: { none: "MTGJSON has no set ZZZ" } } }));
+    put("ready/sets", ready([{ code: "zzz", name: "Test Set", set_type: "expansion", released_at: "2026-01-02", card_count: 300, digital: false }]));
+    const get = async (p: string) => { const r = await fetch(`${SITE}${p}`); return { status: r.status, cache: r.headers.get("cache-control") ?? "", is: await r.json() as Record<string, unknown> }; };
+    const [price, ev, sets, codes] = await Promise.all([get("/api/market-price?set=zzz&type=Play%20Booster%20Box"), get("/api/box-ev?set=ZZZ,SPG&type=Play%20Booster%20Box"), get("/api/sets"), get("/api/sets?codes=ZZZ")]);
+    ok("a box's price is ready", price.status === 200 && price.is.marketPrice === 123 && /s-maxage/.test(price.cache), JSON.stringify(price));
+    ok("and so is that there is none, which is remembered too", ev.status === 404 && /no set ZZZ/.test(String(ev.is.error)) && /s-maxage/.test(ev.cache), JSON.stringify(ev));
+    ok("the sets are ready", (sets.is.sets as { code: string }[])?.[0]?.code === "ZZZ" && /s-maxage/.test(sets.cache) && (codes.is.releases as Record<string, string>).ZZZ === "2026-01-02", JSON.stringify([sets, codes]));
+
+    const { kingdomPrices } = await import("../src/lib/storePrices"), kept = new Map<string, string>(), KEY = "ccs-card-kingdom-v1";
+    Object.assign(globalThis, { localStorage: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) } });
+    const run = async (ids: string[]) => { const asked: string[][] = [], shown: unknown[] = []; await kingdomPrices(ids, async a => { asked.push(a); return { a: [2] }; }, r => shown.push(structuredClone(r))); return JSON.stringify([asked, shown]); };
+    ok("Card Kingdom is asked the first time", await run(["a", "b"]) === '[[["a","b"]],[{"a":[2],"b":[]}]]');
+    ok("then remembered", await run(["a", "b"]) === '[[],[{"a":[2],"b":[]}]]' && await run(["a", "c"]) === '[[["c"]],[{"a":[2],"b":[]},{"a":[2],"b":[],"c":[]}]]');
+    kept.set(KEY, JSON.stringify({ at: 5, rows: { a: [1], z: [9] } }));
+    ok("old prices are shown while new ones are asked for", await run(["a"]) === '[[["a","z"]],[{"a":[1],"z":[9]},{"a":[2],"z":[]}]]' && JSON.parse(kept.get(KEY)!).at > 5, kept.get(KEY));
+  }
+
   {
     const { halfOf, movers, packGrid, packKeys, packPrice, readHistory, unpackGrid, unpackKeys, unpackPrice, withTotals, worthOver } = await import("../src/lib/priceHistory");
     const { recordPrices } = await import("../src/lib/server/priceHistory");
@@ -307,7 +330,7 @@ try {
     const both = await Promise.all([recordPrices(u, date(51), at(60)), recordPrices(u, date(51), at(60))]);
     ok("asked twice at once, it is recorded once", both.filter(Boolean).length === 1, both.join());
     const r = await fetch(`${SITE}/api/prices/record`, { method: "POST" }), t = await r.text();
-    ok("anyone may ask for the day to be recorded, and learns nothing", r.status === 200 && t === '{"recorded":false}', `${r.status} ${t}`);
+    ok("anyone may ask for the day to be recorded, and learns nothing", r.status === 200 && t === '{"recorded":false,"ready":false}', `${r.status} ${t}`);
     ok("but only the owner can start a record", (await fetch(`${SITE}/api/prices/record`, { method: "POST", headers: { Authorization: "Bearer x.y.z" } })).status === 403 && ![...docs.keys()].some(k => k.startsWith("priceOwners/")));
   }
 

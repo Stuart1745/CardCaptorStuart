@@ -29,7 +29,7 @@ export async function readPriceList(pieces: AsyncIterable<string>, shelf: Shelf 
     const v = e.condition_values, k = ["nm", "ex", "vg", "g"].flatMap(c => [Number(v?.[`${c}_price`] ?? 0), Number(v?.[`${c}_qty`] ?? 0)]);
     if (e.url && k.some((n, i) => i % 2 && n > 0)) shelf.set(`${id}${at}`, [e.url, ...k].join("|")); else shelf.delete(`${id}${at}`);
   };
-  const START = '{"id":';
+  const START = '{"id":', NEXT = `},${START}`;
   let text = "", open = false;
   for await (const p of pieces) {
     text += p;
@@ -39,7 +39,10 @@ export async function readPriceList(pieces: AsyncIterable<string>, shelf: Shelf 
       about.made = /"created_at":"([^"]+)"/.exec(text.slice(0, i))?.[1];
       text = text.slice(i + 8); open = true;
     }
-    for (let i; (i = text.indexOf(`},${START}`)) >= 0;) { add(text.slice(0, i + 1)); text = text.slice(i + 2); }
+    // Keeps its place and cuts the text once a piece: cutting it after every card made this a third slower
+    let from = 0;
+    for (let i; (i = text.indexOf(NEXT, from)) >= 0; from = i + 2) add(text.slice(from, i + 1));
+    text = text.slice(from);
   }
   const end = text.lastIndexOf("}]");
   if (!open || end < 0) throw new Error("Card Kingdom's price list wasn't complete.");

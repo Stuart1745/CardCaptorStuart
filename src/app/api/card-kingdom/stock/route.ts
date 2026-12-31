@@ -3,8 +3,9 @@ import { kingdomShelf } from "@/lib/server/cardKingdom";
 import { ownerFromIdToken } from "@/lib/server/oauth";
 
 // What Card Kingdom has of these printings, in each finish and condition. POST { ids: Scryfall IDs }.
+// With no IDs it only gets the list ready, so that it is there by the time the page knows what to ask.
 const headers = { "Cache-Control": "private, no-store" };
-const Body = z.strictObject({ ids: z.array(z.uuid()).min(1).max(30_000) });
+const Body = z.strictObject({ ids: z.array(z.uuid()).max(30_000) });
 
 export async function POST(request: Request) {
   if (!(await ownerFromIdToken(request.headers.get("authorization")))) return Response.json({ error: "Sign in with the owner's account." }, { status: 403, headers });

@@ -92,7 +92,7 @@ export function ValueView({ api }: { api: CollectionApi }) {
   return (
     <>
       <Link href={chosen ? `/collection?binder=${encodeURIComponent(chosen.id)}` : "/collection"} className={`${quietBtn} -ml-3`}><ArrowLeft className="w-4 h-4" aria-hidden /> {chosen?.binder ?? "Collection"}</Link>
-      <h1 className="text-3xl font-brand font-bold mb-5"><span className="washi">Value over time</span></h1>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 mb-5"><h1 className="text-3xl font-brand font-bold"><span className="washi">Value over time</span></h1>{!chosen && api.costs && <Link href="/collection/groups" className={neutralBtn}>Profit by group</Link>}</div>
       {error && <div className="mb-5 space-y-3"><Problem>{error}</Problem>{history !== "none" && <button type="button" onClick={() => void load()} className={neutralBtn}>Try again</button>}</div>}
       {waiting && <p role="status" className="flex items-center gap-2 text-paper-600 dark:text-paper-300"><Loader2 className="w-4 h-4 animate-spin" aria-hidden /> Loading past prices…</p>}
       {history === "none" && (

@@ -9,7 +9,7 @@ import { isAdminUser } from "@/lib/admin";
 import { db } from "@/lib/firebase";
 import { LAST_BOXES } from "@/lib/offline";
 import { collection, getDocs, addDoc, doc, setDoc, writeBatch } from "firebase/firestore";
-import type { MarketPrice } from "@/app/api/market-price/route";
+import type { MarketPrice } from "@/lib/marketPrice";
 import type { BoxEv } from "@/lib/boxEv";
 import { BOX_COSTS, DRAFT_PACKS, SEALED_PACKS, isReusableBox, newBoxData, type BoxCost } from "@/lib/boxTypes";
 

@@ -1,22 +1,13 @@
 import { NextResponse } from 'next/server';
 import { browseSets } from '@/lib/cardSearch';
+import { allSets } from '@/lib/server/ready';
 
-// Draftable set list, straight from Scryfall, so new sets appear in the Add Box picker the
-// day Scryfall lists them — no code change needed. Cached for a day.
+// Draftable set list from Scryfall, so new sets appear in the Add Box picker the day after Scryfall
+// lists them at the latest, with no code change. Fetched ahead of time (lib/server/ready.ts).
+const HOUR = { 'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=86400' };
 
 const DRAFTABLE_TYPES = new Set(['expansion', 'core', 'masters', 'draft_innovation', 'funny']);
 const UPCOMING_WINDOW_DAYS = 30;
-
-interface ScryfallSet {
-  code: string;
-  name: string;
-  set_type: string;
-  released_at?: string;
-  card_count: number;
-  digital: boolean;
-  parent_set_code?: string;
-  icon_svg_uri?: string;
-}
 
 export interface DraftSet {
   code: string;
@@ -39,19 +30,12 @@ export interface DraftSet {
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams, codes = params.get('codes');
   try {
-    const res = await fetch('https://api.scryfall.com/sets', {
-      headers: { 'User-Agent': 'MTG-Collection-Tracker/1.0', Accept: 'application/json' },
-      next: { revalidate: 86400 },
-    });
-    if (!res.ok) {
-      return NextResponse.json({ error: `Scryfall returned ${res.status}` }, { status: 502 });
-    }
-    const { data } = await res.json() as { data: ScryfallSet[] };
+    const data = await allSets();
 
     if (params.has('browse')) {
       // The day in the US, where the release dates are from
       const day = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
-      return NextResponse.json(browseSets(data, day), { headers: { 'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=86400' } });
+      return NextResponse.json(browseSets(data, day), { headers: HOUR });
     }
 
     if (codes !== null) {
@@ -61,7 +45,7 @@ export async function GET(request: Request) {
         const code = set.code.toUpperCase();
         if (wanted.has(code) && set.released_at) releases[code] = set.released_at;
       }
-      return NextResponse.json({ releases }, { headers: { 'Cache-Control': 'public, s-maxage=86400' } });
+      return NextResponse.json({ releases }, { headers: HOUR });
     }
 
     const today = new Date();
@@ -97,7 +81,7 @@ export async function GET(request: Request) {
       }))
       .sort((a, b) => b.releasedAt.localeCompare(a.releasedAt));
 
-    return NextResponse.json({ sets });
+    return NextResponse.json({ sets }, { headers: HOUR });
   } catch {
     return NextResponse.json({ error: 'Could not reach Scryfall' }, { status: 502 });
   }

@@ -3,7 +3,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import type { BoxEv } from "@/lib/boxEv";
 import { BOX_COSTS, DRAFT_PACKS, SEALED_PACKS, isReusableBox, newBoxData, seatCost, type BoxCost } from "@/lib/boxTypes";
-import type { MarketPrice } from "@/app/api/market-price/route";
+import type { MarketPrice } from "@/lib/marketPrice";
 import { notesForBox } from "../contentNotes";
 import { commit, getDoc, listDocs } from "../firestore";
 import { SITE } from "../oauth";

@@ -10,6 +10,7 @@ import { OfflineError, type Keeper, type Waiting } from "@/lib/offline";
 import type { AppChangesApi } from "./AppChanges";
 import type { BackupsApi } from "./Backups";
 import type { ShareApi } from "./ShareTrades";
+import type { CostsApi } from "./useCostGroups";
 
 export interface CollectionChange { changed: CollectionBinder[]; deleted: string[] }
 /** Where the collection is kept. The page uses /api/collection. */
@@ -29,6 +30,8 @@ export interface CollectionApi {
   appChanges?: AppChangesApi;
   /** Copies of the collection from earlier days */
   backups?: BackupsApi;
+  /** What groups of cards cost together */
+  costs?: CostsApi;
   /** The trade binder anyone with its link can see */
   share?: ShareApi;
   /** Trades that were recorded, newest first */

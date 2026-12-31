@@ -20,17 +20,22 @@ const finishAt = (c: Copy) => (c.f === "etched" ? 2 : c.f === "foil" ? 1 : 0);
 export const kingdomPrice = (rows: KingdomRows | null, c: Copy): number | null => (c.proxy ? 0 : rows?.[c.id]?.[finishAt(c)] ?? null);
 export const kingdomPays = (rows: KingdomRows | null, c: Copy): number | null => (c.proxy ? 0 : rows?.[c.id]?.[finishAt(c) + 3] ?? null);
 
-const CACHE = "ccs-card-kingdom-v1", HOURS = 12;
-/** Card Kingdom's prices for these printings, from this browser if it asked in the last 12 hours. */
-export async function kingdomPrices(ids: string[], ask: (ids: string[]) => Promise<KingdomRows>): Promise<KingdomRows> {
+const CACHE = "ccs-card-kingdom-v1", HOURS = 12, /** The server takes 30,000 at a time */ MOST = 30_000;
+/**
+ * Card Kingdom's prices for these printings. `show` gets what this browser remembers at once, however old,
+ * and again once the site has answered; it is asked when something is missing or over 12 hours old.
+ */
+export async function kingdomPrices(ids: string[], ask: (ids: string[]) => Promise<KingdomRows>, show: (rows: KingdomRows) => void): Promise<void> {
   let kept: { at: number; rows: KingdomRows } = { at: 0, rows: {} };
-  try { const c = JSON.parse(localStorage.getItem(CACHE) ?? "null"); if (c && Date.now() - c.at < HOURS * 3_600_000) kept = c; } catch { /* private mode */ }
-  const missing = ids.filter(i => !(i in kept.rows));
-  if (!missing.length) return kept.rows;
-  const got = await ask(missing), rows = { ...kept.rows };
+  try { const c = JSON.parse(localStorage.getItem(CACHE) ?? "null"); if (c?.rows) kept = c; } catch { /* private mode */ }
+  const old = Date.now() - kept.at > HOURS * 3_600_000, missing = old ? [...new Set([...ids, ...Object.keys(kept.rows)])].slice(0, MOST) : ids.filter(i => !(i in kept.rows));
+  if (ids.some(i => i in kept.rows)) show(kept.rows);
+  if (!missing.length) return;
+  // Old prices are all asked for again together, so a page that needs a few doesn't leave the next one without
+  const got = await ask(missing), rows = old ? {} : { ...kept.rows };
   for (const i of missing) rows[i] = got[i] ?? [];
-  try { localStorage.setItem(CACHE, JSON.stringify({ at: kept.at || Date.now(), rows })); } catch { /* full or private: not remembered */ }
-  return rows;
+  try { localStorage.setItem(CACHE, JSON.stringify({ at: old ? Date.now() : kept.at, rows })); } catch { /* full or private: not remembered */ }
+  show(rows);
 }
 
 // --- The local store ---

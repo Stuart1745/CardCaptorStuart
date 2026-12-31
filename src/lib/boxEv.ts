@@ -13,6 +13,7 @@
 
 import { gunzipSync } from "node:zlib";
 import { BULK_FLOOR } from "@/lib/boxResults";
+import { NotFound } from "@/lib/notFound";
 import { TCGCSV_TTL_MS, tcgPrices, tcgProducts } from "@/lib/tcgcsv";
 
 const MTGJSON = "https://mtgjson.com/api/v5";
@@ -53,8 +54,6 @@ function loadSet(code: string): Promise<SetData> {
   value.catch(() => setCache.delete(code));
   return value;
 }
-
-export class NotFound extends Error {}
 
 /** MTGJSON booster names to try for a box type, best first. */
 export function boosterKindsFor(type: string): string[] {
