@@ -28,6 +28,8 @@ export interface Brew {
   deckId?: string;
   /** When that deck was last changed, as of then */
   synced?: string;
+  /** Upgrades: cards that stay in, and cards that aren't wanted, by `cardKey` */
+  stay?: string[]; skip?: string[];
   made: string; /** Last changed */ at: string;
 }
 /** users/{uid}/packages: cards that go into decks together */

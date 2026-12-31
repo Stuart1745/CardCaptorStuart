@@ -63,7 +63,7 @@ export function useBrew(api: BrewApi, id: string) {
     setPast(p => [...p.slice(1 - PAST), { cards: b.cards, said }]);
     put({ ...b, cards });
   }, [put]);
-  const edit = useCallback((e: Partial<Pick<Brew, "name" | "format" | "deckId" | "synced">>) => { if (now.current) put({ ...now.current, ...e }); }, [put]);
+  const edit = useCallback((e: Partial<Pick<Brew, "name" | "format" | "deckId" | "synced" | "stay" | "skip">>) => { if (now.current) put({ ...now.current, ...e }); }, [put]);
   const undo = useCallback(() => { const l = past.at(-1); if (l && now.current) { setPast(past.slice(0, -1)); put({ ...now.current, cards: l.cards }); } }, [past, put]);
   return { brew, step, state, change, edit, undo, last: past.at(-1)?.said ?? null, save: send, again: load };
 }

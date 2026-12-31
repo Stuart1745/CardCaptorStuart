@@ -8,6 +8,7 @@ import { isAdminUser } from "@/lib/admin";
 import { packCards, unpackCards, type Brew, type Package } from "@/lib/brew";
 import type { Deck } from "@/lib/decks";
 import { db } from "@/lib/firebase";
+import { keepDeck } from "../decks/historyApi";
 
 type Kept<T> = Omit<T, "cards" | "id"> & { cards: string };
 /** The owner's decks in the making and their packages, and the Deck Hub they end up in */
@@ -16,7 +17,7 @@ export interface BrewApi {
   packages: { load(): Promise<Package[]>; save(p: Package): Promise<void>; remove(id: string): Promise<void> };
   hub: {
     load(): Promise<Deck[]>; one(id: string): Promise<Deck | null>;
-    /** Leaves what isn't given as it is on the deck. `drop` takes fields off it. */
+    /** Leaves what isn't given as it is on the deck. New cards: the deck as it was goes to its history first. `drop` takes fields off it. */
     save(id: string, deck: Partial<Deck>, drop?: (keyof Deck)[]): Promise<void>;
   };
 }
@@ -39,6 +40,7 @@ export function brewApi(user: User): BrewApi {
       one: async id => { const d = await getDoc(doc(db!, "decks", id)); return d.exists() ? { ...d.data(), id: d.id } as Deck : null; },
       save: async (id, deck, drop) => {
         const at = doc(db!, "decks", id), data = plain(deck);
+        if (deck.cards) await keepDeck(user, id, "builder");
         await setDoc(at, data, { merge: true });
         if (drop?.length) await updateDoc(at, Object.fromEntries(drop.map(k => [k, deleteField()])));
       },

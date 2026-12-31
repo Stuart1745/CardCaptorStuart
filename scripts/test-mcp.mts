@@ -145,7 +145,8 @@ try {
   await expect("edit: the commander", "edit_deck_cards", { deck: "fin-ffx", cut: [{ name: "Tidus, Yuna's Guardian" }] }, ["is the commander"], true);
   await expect("edit: misspelled", "edit_deck_cards", { deck: "fin-ffx", add: [{ name: "Sool Ringg" }] }, ["couldn't find"], true);
   await expect("edit: off color", "edit_deck_cards", { deck: "fin-ffx", add: [{ name: "Lightning Bolt" }] }, ["outside the deck's", "over"]);
-  const versions = await expect("versions", "restore_deck", { deck_id: "fin-ffx" }, ["Cut 1 farewell", "Added 1 Lightning Bolt"]);
+  await (await import("../src/lib/server/deckHistory")).keepNow("fin-ffx", "Edited");
+  const versions = await expect("versions", "restore_deck", { deck_id: "fin-ffx" }, ["Cut 1 farewell", "Added 1 Lightning Bolt", 'before "Edited" (the site']);
   const first = versions.split("\n").filter(l => l.startsWith("- ")).at(-1)!.slice(2).split(":")[0];
   await expect("restore", "restore_deck", { deck_id: "fin-ffx", version: first }, ["Restored"]);
   ok("restore: back as it was", has("fin-ffx", "Farewell") && !has("fin-ffx", "Lightning Bolt") && !has("fin-ffx", "Austere Command"));

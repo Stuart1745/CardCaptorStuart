@@ -12,12 +12,14 @@ import { rulesFor } from "@/lib/deckCheck";
 import { deckBinder } from "@/lib/deckCopies";
 import { DECK_FORMATS, deckBracket, isCommanderDeck, newDeckId, parseDecklist, requestBracketEstimate, type Deck } from "@/lib/decks";
 import { keepLast, lastSeen } from "@/lib/lastSeen";
+import { swapped } from "@/lib/upgrades";
 import { track } from "@/lib/usage";
 import { priced, printsOf, utcDay, MAX_WANTS, type Want } from "@/lib/wants";
 import { useDeckCheck } from "../deckcheck/useDeckCheck";
 import { PracticeHands } from "../hands/PracticeHands";
 import { useCollection, type CollectionApi } from "../collection/useCollection";
 import { Dialog, Problem, plural, todayDate } from "../collection/ui";
+import { HistoryError } from "../decks/historyApi";
 import { dangerBtn, inputCls, labelCls, neutralBtn, primaryBtn, quietBtn } from "../formStyles";
 import type { BuyingApi } from "../order/useBuyingApi";
 import { search as askPrints } from "../wants/WantDialog";
@@ -29,13 +31,14 @@ import { Finder, NO_SEARCH, type Search } from "./Finder";
 import { EditPackage, PackageShelf } from "./Packages";
 import { Suggestions } from "./Suggestions";
 import { ToBuy } from "./ToBuy";
+import { Upgrades } from "./Upgrades";
 import { askedFor, cardsByName, fromHub, fromLines, knownCard, priceOf } from "./cardsByName";
 import { frontOf, panelCls, soft } from "./parts";
 import { dropBrew, useBrew } from "./useBrew";
 import { DECKS_FAILED, useInDecks } from "./useInDecks";
 import type { BrewApi } from "./useBrewApi";
 
-const TABS = [["deck", "Deck"], ["find", "Find cards"], ["ideas", "Suggestions"], ["packages", "Packages"], ["buy", "To buy"]] as const;
+const TABS = [["deck", "Deck"], ["find", "Find cards"], ["ideas", "Suggestions"], ["swaps", "Upgrades"], ["packages", "Packages"], ["buy", "To buy"]] as const;
 type Tab = (typeof TABS)[number][0];
 type Sheet = "more" | "hands" | "paste" | "publish" | "commander" | "delete";
 
@@ -52,6 +55,7 @@ export function BrewView({ id, api, cards: cardsApi, wantsApi, buying }: { id: s
     api.packages.load().then(l => { if (live) setPackages(l); }, () => { if (live) setPackages([]); });
     wantsApi.load().then(l => { if (live) setWants(l); }, () => { /* the want buttons stay off */ });
     try { const m = sessionStorage.getItem("ccs-brew-missed"); if (m) { sessionStorage.removeItem("ccs-brew-missed"); setMissed(JSON.parse(m)); } } catch { /* nothing to say */ }
+    try { if (sessionStorage.getItem("ccs-brew-tab") === "swaps") setTab("swaps"); sessionStorage.removeItem("ccs-brew-tab"); } catch { /* it opens on the deck */ }
     return () => { live = false; };
   }, [api, wantsApi]);
   useEffect(() => { if (!said) return; const t = setTimeout(() => setSaid(null), 6000); return () => clearTimeout(t); }, [said]);
@@ -176,6 +180,7 @@ export function BrewView({ id, api, cards: cardsApi, wantsApi, buying }: { id: s
         <div className={`min-w-0 ${tab === "deck" ? "hidden lg:block" : ""}`}>
           {side === "find" && <Finder deck={brew} shelf={shelf} search={search} onSearch={setSearch} onAdd={addCard} />}
           {side === "ideas" && <Suggestions key={boss.map(c => c.name).join("|")} deck={brew} shelf={shelf} onAdd={addCard} onAddCards={put} onSearch={() => setTab("find")} />}
+          {side === "swaps" && <Upgrades deck={brew} hub={hub} shelf={shelf} onSwap={(out, add) => { const text = `${frontOf(add.name)} in, ${frontOf(out.name)} out`; change(swapped(brew.cards, out, add, brew.format), text); tell(text); }} onCut={remove} onOpen={c => setOpen({ name: c.name, board: c.board })} onEdit={edit} onAdd={addCard} />}
           {side === "packages" && <PackageShelf api={api} packages={packages} onChange={setPackages} binders={binders} into={{ deck: brew, shelf, add: put }} />}
           {side === "buy" && <ToBuy deck={brew} have={have} wants={wants} onWants={setWants} wantsApi={wantsApi} buying={buying} />}
         </div>
@@ -244,7 +249,7 @@ function Publish({ api, deck, build, missing, pullList, short, hubId, onDone, on
       // An estimate for the cards it had before would be wrong now
       await api.hub.save(to, { ...next, ...(bracketEstimate ? { bracketEstimate } : {}), createdAt: was?.createdAt ?? at, updatedAt: at }, [...(was && !bracketEstimate ? ["bracketEstimate" as const] : []), ...(was && !next.commander ? ["commander" as const] : [])]);
       setId(to); onDone(to, at); setStep("done");
-    } catch (e) { setError(/permission|insufficient/i.test(String(e)) ? "Saving was refused. Make sure you're signed in with your own account." : "That couldn't be saved. Try again in a moment."); setStep("ask"); }
+    } catch (e) { setError(e instanceof HistoryError ? e.message : /permission|insufficient/i.test(String(e)) ? "Saving was refused. Make sure you're signed in with your own account." : "That couldn't be saved. Try again in a moment."); setStep("ask"); }
   };
   if (step === "done") return (
     <Dialog title="On your Deck Hub" onClose={onClose} footer={<div className="flex flex-wrap justify-end gap-2"><button type="button" onClick={onClose} className={neutralBtn}>Keep building</button><Link href={`/decks/${encodeURIComponent(id)}`} className={pullList ? neutralBtn : primaryBtn}>See it there <ExternalLink className="w-4 h-4" aria-hidden /></Link>{pullList && <Link href={pullList} className={primaryBtn}><ListChecks className="w-4 h-4" aria-hidden /> Pull its cards</Link>}</div>}>
@@ -254,7 +259,7 @@ function Publish({ api, deck, build, missing, pullList, short, hubId, onDone, on
   return (
     <Dialog title="Save to Deck Hub" onClose={onClose} footer={<div className="flex justify-end"><button type="button" disabled={step === "busy"} onClick={() => void save()} className={primaryBtn}>{step === "busy" && <Loader2 className="w-4 h-4 animate-spin" aria-hidden />} {hubId ? "Update it" : "Save it"}</button></div>}>
       <div className="space-y-3 max-w-prose">
-        <p>{hubId ? "The deck on your Deck Hub gets these cards. Its description, guide, primer and pods stay." : "It goes with your other decks, where anyone with the link can see it."}</p>
+        <p>{hubId ? "The deck on your Deck Hub gets these cards. Its description, guide, primer and pods stay, and the version before is kept in its history." : "It goes with your other decks, where anyone with the link can see it."}</p>
         {short > 0 && <p>It is still {plural(short, "card")} short.</p>}
         {missing > 0 && <p>{plural(missing, "card")} in it {missing === 1 ? "isn't" : "aren't"} free yet. That&apos;s fine, you can get {missing === 1 ? "it" : "them"} later.</p>}
         {isCommanderDeck(deck) && deck.cards.some(c => c.board === "sideboard") && <p>The maybeboard stays here.</p>}

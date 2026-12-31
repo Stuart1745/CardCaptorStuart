@@ -4,6 +4,8 @@ import React, { useState } from "react";
 import { doc, setDoc } from "firebase/firestore";
 import { Loader2, X, AlertCircle, Download, Info } from "lucide-react";
 import { db } from "@/lib/firebase";
+import { useAuth } from "./AuthProvider";
+import { keepDeck } from "./decks/historyApi";
 import { inputCls, labelCls } from "./formStyles";
 import {
   DECK_FORMATS, BRACKETS, type Deck, parseDecklist, deckFromText, newDeckId, fetchCardByName, coverArtFor, colorIdentityOf,
@@ -29,6 +31,7 @@ export function DeckEditor({ deck, draft, allPods = [], onClose, onSaved }: {
   onClose: () => void;
   onSaved: (deck: Deck) => void;
 }) {
+  const { user } = useAuth();
   const [name, setName] = useState(deck?.name ?? draft?.name ?? "");
   const [format, setFormat] = useState(deck?.format ?? "Commander");
   const [commander, setCommander] = useState(deck?.commander ?? draft?.commander ?? "");
@@ -176,6 +179,7 @@ export function DeckEditor({ deck, draft, allPods = [], onClose, onSaved }: {
       // Firestore rejects undefined fields; drop the id (it's the document key).
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const { id: _omit, ...data } = saved;
+      if (deck && user) await keepDeck(user, id, "edit");
       await setDoc(doc(db, "decks", id), data);
       setBusy(null);
 

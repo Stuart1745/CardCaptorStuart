@@ -49,9 +49,9 @@ export function matchPrecons(file: PreconFile, pool: Map<string, Mine>): PreconM
 // --- Commanders ---
 
 export interface CardsFile { kinds: Record<string, string>; types: string[]; cards: string[]; commanders: string[] }
-interface Fact { name: string; colors: string; kind: string; mv: number; /** 0 to 1: how much it is played in Commander */ played: number; does: string; types: Set<string> | "every" }
-interface Leader { name: string; wants: string; types: string[]; /** How telling each want is, by letter or type number */ weight: Map<string, number> }
-export interface Facts { kinds: Record<string, string>; types: string[]; /** Every card */ names: string[]; card(name: string): Fact | undefined; leaders: Leader[] }
+export interface Fact { name: string; colors: string; kind: string; mv: number; /** 0 to 1: how much it is played in Commander */ played: number; does: string; types: Set<string> | "every" }
+export interface Leader { name: string; wants: string; types: string[]; /** How telling each want is, by letter or type number */ weight: Map<string, number> }
+export interface Facts { kinds: Record<string, string>; types: string[]; /** Every card */ names: string[]; card(name: string): Fact | undefined; leaders: Leader[]; /** How telling a kind or a creature type is */ weigh(k: string): number }
 
 export function readFacts(f: CardsFile): Facts {
   // A want few cards meet (Goblins) says more about a deck than one that thousands do (artifacts)
@@ -60,7 +60,7 @@ export function readFacts(f: CardsFile): Facts {
   const weigh = (k: string) => Math.log(f.cards.length / (met.get(k) ?? 1)) / 3;
   const lines = new Map(f.cards.map(l => [front(l.slice(0, l.indexOf("|"))), l])), read = new Map<string, Fact>();
   return {
-    kinds: f.kinds, types: f.types, names: f.cards.map(l => l.slice(0, l.indexOf("|"))),
+    weigh, kinds: f.kinds, types: f.types, names: f.cards.map(l => l.slice(0, l.indexOf("|"))),
     // A line is taken apart the first time it is asked for: most never are
     card(name) {
       const k = front(name), done = read.get(k), l = done ? undefined : lines.get(k);
@@ -80,7 +80,7 @@ const SPELLS = 62, LANDS = 37;
 const inColors = (c: string, of: string) => [...c].every(x => of.includes(x));
 
 /** Which of a commander's wants a card meets, or none. */
-function meets(l: Leader, f: Fact): { kinds: string[]; types: string[] } {
+export function meets(l: Leader, f: Fact): { kinds: string[]; types: string[] } {
   const types = l.types.filter(t => f.types === "every" || f.types.has(t));
   return { kinds: [...l.wants].filter(k => f.does.includes(k)), types };
 }
@@ -90,7 +90,7 @@ function suits(l: Leader, f: Fact): number {
   const m = meets(l, f), w = [...m.kinds, ...m.types.slice(0, 1)].map(k => l.weight.get(k)!), top = Math.max(0, ...w);
   return Math.min(1.8, top + 0.25 * (w.reduce((n, x) => n + x, 0) - top)) + f.played - heavy(f);
 }
-const plural = (type: string) => ({ Elf: "Elves", Dwarf: "Dwarves", Wolf: "Wolves", Werewolf: "Werewolves", Mouse: "Mice", Ally: "Allies", Mercenary: "Mercenaries", Harpy: "Harpies", Hero: "Heroes", Ox: "Oxen", Fox: "Foxes", Sphinx: "Sphinxes", Phoenix: "Phoenixes", Octopus: "Octopuses" } as Record<string, string>)[type] ?? `${type}s`;
+export const plural = (type: string) => ({ Elf: "Elves", Dwarf: "Dwarves", Wolf: "Wolves", Werewolf: "Werewolves", Mouse: "Mice", Ally: "Allies", Mercenary: "Mercenaries", Harpy: "Harpies", Hero: "Heroes", Ox: "Oxen", Fox: "Foxes", Sphinx: "Sphinxes", Phoenix: "Phoenixes", Octopus: "Octopuses" } as Record<string, string>)[type] ?? `${type}s`;
 
 /** The commanders the owner has, with how many of their cards go with each. The best supported come first. */
 export function commanderIdeas(facts: Facts, pool: Map<string, Mine>): Idea[] {
@@ -134,7 +134,7 @@ export interface DraftCard { name: string; qty: number; group: string; copy?: Co
 /** The colors a land is for, by front name: Polluted Delta has no color identity, but is no use in a red deck. From the land cycles. */
 export type LandColors = ReadonlyMap<string, string>;
 export const landColors = (cycles: { kind: string; cards: { n: string; colors: string }[] }[]): LandColors => new Map(cycles.filter(c => c.kind === "land").flatMap(c => c.cards.map(s => [front(s.n), s.colors] as const)));
-const usable = (f: Fact, me: Fact, lands: LandColors) => inColors(f.colors, me.colors) && inColors(lands.get(front(f.name)) ?? "", me.colors);
+export const usable = (f: Fact, me: Fact, lands: LandColors) => inColors(f.colors, me.colors) && inColors(lands.get(front(f.name)) ?? "", me.colors);
 export const DRAFT_GROUPS = ["Fits the commander", "Ramp", "Card draw", "Removal", "Board wipes", "Good in these colors", "Lands"] as const;
 const JOBS: [letter: string, group: string, cards: number][] = [["R", "Ramp", 10], ["D", "Card draw", 10], ["K", "Removal", 8], ["W", "Board wipes", 3]];
 const BASIC: Record<string, string> = { W: "Plains", U: "Island", B: "Swamp", R: "Mountain", G: "Forest" };

@@ -33,8 +33,8 @@ It is built from what is actually on Stuart's shelf. Other draft guides and deck
 
 Live today:
 - **Play boxes** (`/play-box`): sealed products, packs left, and a set page per box with pack contents, set mechanics, the ten draft archetypes with tiers, key cards per archetype, and mana fixing.
-- **Deck hub** (`/decks`): decks imported from Archidekt links or pasted lists, Commander bracket (set by hand or estimated from Game Changers), pods for decks that play well together, and QR codes for deck links. A deck can be taken apart: it stays, marked, and its cards are free again.
-- **Deck builder** (`/decks/brew`, admin only): build a deck from a commander, owned cards, a list or an existing deck; search with every filter, get suggestions, keep packages, and see what is missing and what it costs. A pull list says which binder each card is in, to tick off while pulling them.
+- **Deck hub** (`/decks`): decks imported from Archidekt links or pasted lists, Commander bracket (set by hand or estimated from Game Changers), pods for decks that play well together, and QR codes for deck links. A deck can be taken apart: it stays, marked, and its cards are free again. Every save keeps the version before, so the owner can see what changed and go back.
+- **Deck builder** (`/decks/brew`, admin only): build a deck from a commander, owned cards, a list or an existing deck; search with every filter, get suggestions, keep packages, and see what is missing and what it costs. For a full deck it suggests swaps: what to take out, what to put in, and why, from cards that are free or up to a price. A pull list says which binder each card is in, to tick off while pulling them.
 - **Spares** (`/collection/spares`, admin only): copies past what Stuart keeps, what they would bring, and a way to pull, sell or trade them. Only suggested, never automatic.
 - **Events** (`/events`): play nights friends sign up for by link, with a deck each to pick or a vote on the box to open.
 - **Collection** (`/collection`, admin only): CSV import.

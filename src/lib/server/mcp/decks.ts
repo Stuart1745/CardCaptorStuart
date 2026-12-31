@@ -11,7 +11,8 @@ import {
 } from "@/lib/decks";
 import { gameChangerAlternatives, isGameChanger } from "@/lib/gameChangers";
 import { notesForDeck } from "../contentNotes";
-import { commit, getDoc, listDocs, type Write } from "../firestore";
+import { KEEP_VERSIONS, keepVersion, listVersions, restoreVersion, tidyVersions } from "../deckHistory";
+import { commit } from "../firestore";
 import { SITE } from "../oauth";
 import { OVERWRITE, READ, WRITE, day, deckSummaries, findDeck, plural, scryfallPrintings, siteApi, text, warningsText, type Caller } from "./shared";
 
@@ -121,22 +122,12 @@ export function registerDeckTools(server: McpServer) {
 
 // --- Changing decks ---
 
-interface Version extends Record<string, unknown> { savedAt: string; action: string; app: string; deck: string }
-const KEEP_VERSIONS = 30;
-
-/** Keep the deck as it is now; goes in the same commit as the change. */
-const keepVersion = (deck: Deck, action: string, app: string): Write => ({
-  create: `decks/${deck.id}/history/${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-  data: { savedAt: new Date(), action, app, deck: JSON.stringify(deck) },
-});
-
 async function saveDeck(before: Deck, updateTime: string, changes: Partial<Deck>, action: string, app: string) {
   await commit([
     keepVersion(before, action, app),
     { patch: `decks/${before.id}`, data: { ...changes, updatedAt: new Date().toISOString() }, ifUpdateTime: updateTime },
   ]);
-  const old = (await listDocs(`decks/${before.id}/history`, ["savedAt"]).catch(() => [])).sort((a, b) => b.id.localeCompare(a.id)).slice(KEEP_VERSIONS);
-  await commit(old.map(v => ({ delete: `decks/${before.id}/history/${v.id}` }))).catch(() => { /* tidied next time */ });
+  await tidyVersions(before.id);
 }
 
 /** The new bracket check for changed cards; undefined (no stale estimate kept) if Spellbook can't be reached. */
@@ -369,26 +360,18 @@ export function registerDeckEdits(server: McpServer, { app }: Caller) {
 
   server.registerTool("restore_deck", {
     title: "Restore an earlier version",
-    description: `Undo changes to a deck, or bring back a deleted one. Without a version it lists the ones kept (the last ${KEEP_VERSIONS} changes made through this connection; edits made on the site itself aren't kept). Each version is the deck as it was just before that change.`,
+    description: `Undo changes to a deck, or bring back a deleted one. Without a version it lists the ones kept (the last ${KEEP_VERSIONS} changes, made here or on the site). Each version is the deck as it was just before that change.`,
     inputSchema: z.strictObject({ deck_id: z.string().regex(/^[\w-]{1,80}$/).describe("Deck ID; a deleted deck keeps its ID"), version: z.string().regex(/^[\w-]{1,40}$/).optional() }),
     annotations: OVERWRITE,
   }, async ({ deck_id, version }): Promise<CallToolResult> => {
     if (!version) {
-      const kept = (await listDocs<Version>(`decks/${deck_id}/history`, ["savedAt", "action", "app"])).sort((a, b) => b.id.localeCompare(a.id));
+      const kept = await listVersions(deck_id);
       if (!kept.length) return text(`No earlier versions of "${deck_id}" are kept.`);
       return text("Newest first. Restoring one puts the deck back to just before that change.", "",
         ...kept.map(v => `- ${v.id}: before "${v.data.action}" (${v.data.app}, ${new Date(v.data.savedAt).toLocaleString("en-US", { timeZone: "America/Chicago", dateStyle: "medium", timeStyle: "short" })} Central)`));
     }
-    const saved = await getDoc<Version>(`decks/${deck_id}/history/${version}`);
-    if (!saved) throw new Error(`No version "${version}" of "${deck_id}". Call restore_deck without a version to list them.`);
-    const { id, ...data } = JSON.parse(saved.data.deck) as Deck;
-    const now = await getDoc<Omit<Deck, "id">>(`decks/${deck_id}`);
-    data.updatedAt = new Date().toISOString();
-    if (now) {
-      // Fields added since then are removed, so it really is the earlier deck
-      const cleared = Object.fromEntries(Object.keys(now.data).filter(k => !(k in data)).map(k => [k, undefined]));
-      await commit([keepVersion({ ...now.data, id }, "Restored an earlier version", app), { patch: `decks/${id}`, data: { ...cleared, ...data }, ifUpdateTime: now.updateTime }]);
-    } else await commit([{ create: `decks/${id}`, data }]);
-    return text(`Restored ${data.name} (${id}) to just before "${saved.data.action}".`, deckUrl(id), ...afterNotes({ ...data, id }));
+    const r = await restoreVersion(deck_id, version, app);
+    if (!r) throw new Error(`No version "${version}" of "${deck_id}". Call restore_deck without a version to list them.`);
+    return text(`Restored ${r.deck.name} (${deck_id}) to just before "${r.action}".`, deckUrl(deck_id), ...afterNotes(r.deck));
   });
 }

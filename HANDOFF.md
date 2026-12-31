@@ -103,7 +103,7 @@ priceOwners/{uid}             — whose prices are recorded each day (closed to 
 - **Sign-in:** `src/lib/server/oauth.ts`, an OAuth 2.1 server (PKCE, dynamic registration). Only emails in `ADMIN_EMAILS` can approve an app, and codes only go to the addresses in `appForRedirect` (Claude, Gemini, Antigravity, this computer). To allow another app, add its redirect address there.
 - **No secrets to manage:** tokens are random and only their SHA-256 hashes are stored. The server reaches Firestore as the App Hosting service account, which skips `firestore.rules`, so every route checks the caller itself.
 - **Collection changes** (`mcp/collection.ts`): add, move, remove, correct, and make, rename or delete binders. Cards are found from a description by `pickCards` (`src/lib/collectionPicks.ts`), which refuses when it could mean different copies. Each change is saved together with the binders as they were (`src/lib/server/collectionHistory.ts`, `users/{uid}/collectionHistory`, the last 60), and undone with `undo_collection_change` or on the Collection page ("Changes by apps", `/api/collection/changes`). An undo is refused if the binder has changed since.
-- **Collections (closed to browsers):** `mcpGrants`, `mcpTokens`, `mcpCodes` (a TTL policy on `expiresAt` clears out old tokens and codes), and `decks/{id}/history` (the last 30 versions, for `restore_deck`).
+- **Collections (closed to browsers):** `mcpGrants`, `mcpTokens`, `mcpCodes` (a TTL policy on `expiresAt` clears out old tokens and codes), and `decks/{id}/history` (the last 30 versions of a deck, from the site and from AI apps; see Deck history).
 - **Friends' names never go to an app.** The game log and events are answered in decks, counts and dates; notes and addresses are left out.
 - **Test:** `npm run build && npm run test:mcp` runs sign-in and every tool against a stand-in database. Add `-- --show` to read the answers.
 
@@ -309,6 +309,21 @@ On every deck page, for everyone who opens it, and in the MCP tool `check_deck` 
 - **Packages** go in without what is there already or is off color (`packageFor`). The staples binder and the land and rock cycles are offered as ready ones.
 - **To buy**: TCGplayer market, Card Kingdom, and the cheaper of the two for each card; onto the want list one at a time or all; or into an order (`/collection/order?deck={id}`).
 - Changes are kept in this browser at once and saved a moment later (`useBrew.ts`), with undo.
+
+### Upgrades
+The builder's Upgrades tab (`src/lib/upgrades.ts`, `components/brew/Upgrades.tsx`; "Find upgrades" on a deck's page opens it) pairs a card to take out with one to put in, and says why.
+- **What it goes by:** what the commander asks for, what 14 or more of the deck's own cards are about, how much each card is played, and the four jobs. It is a guess, and the tab says so. The facts are the ones in `cards.json`.
+- **What it won't do:** cut commanders, key cards, pieces of the combos in the deck's bracket check, or cards the owner chose to keep; leave the deck with less ramp, draw, removal or board wipes than decks usually have; or swap a land for a spell. Game Changers are left out unless asked for.
+- **Counts it quotes are the deck's as it is**, not as it would be after the swaps above it: they can be made in any order.
+- **Cards to buy:** `bestFor` picks up to about 165 cards to price, then the swaps are made from those within the price limit.
+- **Kept and passed-on cards** are in the builder deck (`stay`, `skip`). A swap only changes the builder's copy; the Deck Hub gets it with Save to Deck Hub.
+
+### Deck history
+Every save of a Deck Hub deck keeps the version before in `decks/{id}/history`, the last 30 (`src/lib/server/deckHistory.ts`). Browsers can't read that collection, so the site goes through `/api/deck-history` (owner only), and the AI apps' `restore_deck` uses the same functions.
+- **The site keeps the version first, then writes** (`keepDeck` in `components/decks/historyApi.ts`): the deck editor, Save to Deck Hub in the builder, and Delete. If keeping it fails, nothing is changed. A new place that writes a deck's cards has to call it too.
+- **Not kept:** marking key cards on the deck's page, and taking a deck apart.
+- **Going back** puts the whole deck back (cards, description, guide, pods), except whether it is taken apart, and keeps the version it replaces. Binders aren't touched.
+- **A deleted deck** can be brought back on its own page (`/decks/{id}`), by the owner.
 
 ### The pull list
 

@@ -38,11 +38,11 @@ KINDS: dict[str, tuple[str, str, str, str]] = {
     "a": ("Artifacts", r"\bartifacts? (you control|enters?|spells?|cards?|creatures?|or)\b|another artifact|affinity for artifacts|sacrifice an artifact|noncreature artifact", r"artifacts? (you control|enters?|spells?|cards?)", r"Artifact"),
     "e": ("Enchantments", r"\benchantments? (you control|enters?|spells?|cards?|or)\b|constellation|\baura", r"\benchantments? (you control|enters?|spells?|cards?)|constellation", r"Enchantment"),
     "q": ("Equipment and Auras", r"\bequip|\bequipment|\baura\b|\bauras\b|attached|modified", r"\bequipment|\bauras\b|\bequipped creatures", r"Equipment|Aura"),
-    "i": ("Instants and sorceries", r"instant (or|and|and/or) sorcery|instants and sorceries|noncreature spell|magecraft|prowess|(second|third) spell", r"instant (or|and|and/or) sorcery|noncreature spell|magecraft|prowess", r"Instant|Sorcery"),
+    "i": ("Instants and sorceries", r"instant (or|and|and/or) sorcery|instants and sorceries|noncreature spell|magecraft|prowess|(second|third) spell|spells? during (each|an) opponent's turn", r"instant (or|and|and/or) sorcery|noncreature spell|magecraft|prowess", r"Instant|Sorcery"),
     "g": ("Graveyard", r"(from|in|into|leaves?) your graveyard|\bmills?\b|\bsurveil", r"(from|in|into) your graveyard|\bmills?\b|\bsurveil|flashback|escape\b", ""),
     "s": ("Sacrifice and death", r"\bdies\b|\bsacrifices? (a|an|another|two|three|one|x|any)\b", r"\bdies\b|\bsacrifices? (a|an|another|two|three|one|x|any)\b", ""),
     "l": ("Life gain", r"\byou gain\b.{0,20}\blife\b|lifelink|your life total", r"\byou gain\b.{0,20}\blife\b|lifelink", ""),
-    "f": ("Lands", r"landfall|\blands? (you control )?enters?\b|additional land|\bland cards?\b", r"landfall|\blands? (you control )?enters?\b|additional land|\bland cards?\b.{0,40}battlefield", ""),
+    "f": ("Lands", r"landfall|\blands? (you control )?enters?\b|additional land|\bland cards?\b", r"landfall|\blands? (you control )?enters?\b|additional land|\bland cards?\b.{0,40}battlefield|search your library for .{0,60}\b(plains|island|swamp|mountain|forest)\b.{0,80}battlefield", ""),
     "w": ("Drawing cards", r"whenever (you|a player|an opponent) draws?|cards? in your hand|second card", r"draws? (two|three|four|x|seven|that many) cards|whenever .{0,60}draw a card|each player draws", ""),
     "x": ("Discarding", r"\bdiscards?\b|\bmadness", r"\bdiscards?\b|\bmadness", ""),
     "b": ("Entering the battlefield", r"exile .{0,80}return .{0,60}battlefield|creatures? (you control )?entering|whenever (a|another) (nontoken )?creature (you control )?enters", r"when(ever)? ~ enters|exile .{0,80}return .{0,60}battlefield", ""),
@@ -94,6 +94,12 @@ def text_of(c: dict) -> str:
     return "\n".join(out)
 
 
+# What a card gives the player it was used on isn't something it does for its owner: Pongify makes no tokens, Path to Exile is no ramp
+THEIRS = re.compile(r"(?<![^.\n])\s*(its|their|that (creature|permanent|spell|land|artifact)'s) (controller|owner) (may )?(creates?|search|draws?|gains?)\b[^.\n]*\.?", re.I)
+# Goes with any creature type: Coat of Arms, Kindred Discovery
+ANY_TYPE = re.compile(r"chosen type|choose a creature type|creature type of your choice|shares? (a|at least one) creature type", re.I)
+
+
 def can_lead(line: str, text: str, c: dict) -> bool:
     """As canLead in src/lib/deckCheck.ts, but for leading alone, which a Background can't"""
     front = line.split(" // ")[0]
@@ -116,7 +122,8 @@ def build_cards(cards: list[dict]) -> dict:
     last = math.log(max(c.get("edhrec_rank") or 1 for c in legal) + 1)
     rows, leaders = [], []
     for c in sorted({c["name"]: c for c in legal}.values(), key=lambda c: c["name"]):
-        line, text, front = lines[c["name"]], text_of(c), lines[c["name"]].split(" // ")[0]
+        line, whole, front = lines[c["name"]], text_of(c), lines[c["name"]].split(" // ")[0]
+        text = THEIRS.sub("", whole)
         own = {t for t in line.split() if t in at} | ({"Time Lord"} if "Time Lord" in line else set()) if re.search("Creature|Kindred", line) else set()
         does = "".join(k for k, (_, g, l) in kinds.items() if g.search(text) or (l and l.search(front)))
         does += "".join(k for k, r in jobs.items() if r.search(text) and not (k == "R" and "Land" in front))
@@ -124,12 +131,12 @@ def build_cards(cards: list[dict]) -> dict:
             does += "P"  # helps with colors
         said = mentions(text)
         changeling = "Changeling" in c.get("keywords", [])
-        types = "*" if changeling else ",".join(str(at[t]) for t in sorted(own | said))
+        types = "*" if changeling or ANY_TYPE.search(text) else ",".join(str(at[t]) for t in sorted(own | said))
         kind = "B" if "Basic" in front else "L" if "Land" in front else "C" if "Creature" in front else ""
         rank = c.get("edhrec_rank")
         played = 0 if not rank else round(33 * (1 - math.log(rank + 1) / last))
         rows.append("|".join([c["name"], "".join(c["color_identity"]), kind, str(int(c.get("cmc") or 0)), str(played), does, types]))
-        if can_lead(line, text, c):
+        if can_lead(line, whole, c):
             # A type it only makes tokens of isn't one it asks for
             wanted = re.sub(r"\b(treasure|clue|food|map|gold|lander|blood) tokens?\b", "", text, flags=re.I)
             asks = re.sub(r"creates? [^.\n]*\btokens?\b[^.\n]*", "", text)

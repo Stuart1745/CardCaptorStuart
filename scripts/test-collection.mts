@@ -895,6 +895,54 @@ try {
     ok("builder: suggestions fit the commander, by job", of("Fits the commander") === "Elf A,Maker" && of("Lands") === "Dual" && ideas.find(x => x.name === "Elf A")!.why.join() === "Elves" && ideas.some(x => x.name === "Rampy" && x.group !== "Lands") && !ideas.some(x => /^(Red|In it|Forest|Elf Boss|Fetch)$/.test(x.name)), JSON.stringify(ideas.map(x => [x.name, x.group])));
     ok("builder: no commander, no suggestions made up", suggestionsFor(["Nobody"], facts, new Set(), landColors([])).length === 0);
 
+    // Upgrades: what to take out for what
+    {
+      const { bestFor, swapped, upgradesFor } = await import("../src/lib/upgrades");
+      const dull = Array.from({ length: 20 }, (_, i) => `Dull ${i}`), drawn = Array.from({ length: 14 }, (_, i) => `Draws ${i}`), more = Array.from({ length: 60 }, (_, i) => line(`Other ${i}`, "", "", "", "C", 1));
+      const f = readFacts({ kinds: { t: "Tokens" }, types: ["Elf"], commanders: ["Elf Boss|t|0"], cards: [line("Elf Boss", "BG", "", "0"), ...dull.map(n => line(n, "G", "", "", "C", 3)), ...drawn.map(n => line(n, "G", "D", "", "C", 6)), ...more,
+        line("Rocky", "", "R", "", "", 14), line("Elf Star", "G", "t", "0", "C", 16), line("Red Star", "R", "t", "0", "C", 30), line("Unplayed Elf", "G", "t", "0", "C", 2), line("The One Ring", "", "D", "", "", 31), line("Good Ramp", "", "R", "", "", 28), line("Good Draw", "G", "D", "", "", 28), line("Better Dual", "BG", "P", "", "L", 26), line("Slow Dual", "BG", "P", "", "L", 8), line("Elf Hall", "", "P", "*", "L", 25), line("Swampy", "", "P", "", "L", 30), line("Forest", "G", "", "", "B")] });
+      const lands = landColors([{ kind: "land", cards: [{ n: "Swampy", colors: "UR" }] }]);
+      const full = [bc("Elf Boss", { board: "commander" }), ...dull.map(n => bc(n)), ...drawn.map(n => bc(n, { tags: ["Card Draw"] })), bc("Rocky", { tags: ["Ramp"] }), bc("Slow Dual", { type: "Land" }), bc("Forest", { type: "Basic Land — Forest", qty: 36 })], from = f.names;
+      const u = upgradesFor(full, f, lands, { from }), ins = u.map(x => x.add), outs = u.map(x => x.out.name);
+      ok("upgrades: what is better goes in, in the right colors", ["Elf Star", "Good Ramp", "Good Draw", "Better Dual"].every(n => ins.includes(n)) && !ins.some(n => ["Red Star", "Swampy", "Unplayed Elf", "Forest", "The One Ring", "Elf Boss"].includes(n)), ins.join());
+      ok("upgrades: each card once, never the commander, lands for lands", new Set(ins).size === ins.length && new Set(outs).size === outs.length && !outs.includes("Elf Boss") && u.every(x => x.land === /Land/.test(x.out.type)) && u.find(x => x.add === "Better Dual")!.out.name === "Slow Dual", outs.join());
+      ok("upgrades: the only ramp isn't cut for something else", !outs.includes("Rocky") && !upgradesFor(full, f, lands, { from: ["Elf Star"], keep: new Set([...dull, ...drawn].map(n => n.toLowerCase())) }).length);
+      ok("upgrades: says why, with the deck's own numbers", u.find(x => x.add === "Good Ramp")!.whyAdd[0] === "Ramp: the deck has 1, most have about 10" && u.find(x => x.add === "Elf Star")!.whyAdd.join().startsWith("Goes with Elf Boss: ") && u.some(x => x.whyOut.includes("Card draw: the deck has 14, most have about 10")) && u.every(x => x.whyOut.length && x.whyAdd.length), JSON.stringify(u.map(x => [x.out.name, x.whyOut, x.add, x.whyAdd])));
+      const held = upgradesFor(full.map(c => (c.name === outs[0] ? { ...c, key: true } : c)), f, lands, { from, keep: new Set([outs[1].toLowerCase()]), no: new Set(["elf star"]), changers: true });
+      ok("upgrades: key cards and kept ones stay, unwanted ones stay out, Game Changers when asked", !held.some(x => x.out.name === outs[0] || x.out.name === outs[1] || x.add === "Elf Star") && held.some(x => x.add === "The One Ring"), held.map(x => `${x.out.name}>${x.add}`).join());
+      ok("upgrades: nothing without a commander it knows, or with nothing better", !upgradesFor(full.slice(1), f, lands, { from }).length && !upgradesFor(full, f, lands, { from: ["Other 1", "Dull 1"] }).length);
+      const list = bestFor(full, f, lands, { from });
+      ok("upgrades: the ones to price are the ones it would pick", u.every(x => list.includes(x.add)) && !list.includes("Red Star") && list.length <= 165);
+      const after = swapped(full, full.at(-1)!, bc("Better Dual", { type: "Land" }), "Commander");
+      ok("upgrades: a swap keeps the size", br.tally(after).size === br.tally(full).size && after.find(c => c.name === "Forest")!.qty === 35 && after.some(c => c.name === "Better Dual"));
+    }
+
+    // A deck's history
+    {
+      const { deckChange, nothing } = await import("../src/lib/deckHistory"), H = await import("../src/lib/server/deckHistory"), { commit, getDoc } = await import("../src/lib/server/firestore");
+      type D = import("../src/lib/decks").Deck;
+      const c = (name: string, qty = 1, more = {}) => ({ qty, name, board: "main" as const, type: "Creature", cmc: 1, printing: uuid(1), ...more }), one: D = { id: "hist", name: "Hist", format: "Commander", thumbnail: "", colors: [], commander: "A", cards: [c("A", 1, { board: "commander" }), c("B"), c("Forest", 5)], description: "old" };
+      const two: D = { ...one, description: "new", cards: [c("A", 1, { board: "commander" }), c("Forest", 4, { printing: uuid(2) }), c("C", 1, { tags: ["Ramp"] })] }, d = deckChange(one, two);
+      ok("history: says what went in and out, and what else", d.added.map(x => `${x.qty} ${x.name}`).join() === "1 C" && d.cut.map(x => `${x.qty} ${x.name}`).join() === "1 B,1 Forest" && d.reprinted.join() === "Forest" && d.also.join() === "description" && nothing(deckChange(one, structuredClone(one))), JSON.stringify(d));
+      const kept = () => [...docs.keys()].filter(k => k.startsWith("decks/hist/history/")).length, write = async (x: D) => { const { id, ...data } = x; await commit([{ set: `decks/${id}`, data: data as Record<string, unknown> }]); };
+      ok("history: nothing to keep of a new deck", !(await H.keepNow("hist", "Edited")) && kept() === 0);
+      await write(one); await H.keepNow("hist", "Edited"); await write(two); await new Promise(r => setTimeout(r, 3)); await H.keepNow("hist", "Edited"); await write({ ...two, apart: "2026-12-30" });
+      const v = await H.versionsOf("hist");
+      ok("history: a save that changed nothing isn't listed", kept() === 2 && v.versions.length === 1 && v.versions[0].app === "" && v.versions[0].did.added[0].name === "C" && v.versions[0].back.added.map(x => x.name).join() === "B,Forest", JSON.stringify(v));
+      await H.restoreVersion("hist", v.versions[0].id, H.SITE_APP);
+      const back = (await getDoc<D>("decks/hist"))!.data, v2 = await H.versionsOf("hist");
+      ok("history: going back is the earlier deck, still taken apart, and can be taken back", back.cards.length === 3 && back.cards[1].name === "B" && back.description === "old" && back.apart === "2026-12-30" && v2.versions[0].action === "Restored an earlier version" && v2.versions[0].back.added[0].name === "C", JSON.stringify(back));
+      await H.keepNow("hist", "Deleted"); await commit([{ delete: "decks/hist" }]);
+      const gone = await H.versionsOf("hist");
+      ok("history: a deleted deck is still known", gone.gone && gone.name === "Hist" && gone.versions[0].action === "Deleted" && !!(await H.restoreVersion("hist", gone.versions[0].id, H.SITE_APP)) && !!(await getDoc("decks/hist")));
+      ok("history: no version, nothing done", (await H.restoreVersion("hist", "none", H.SITE_APP)) === null);
+      for (let i = 0; i < 33; i++) { docs.set(`decks/hist/history/1000-${i}`, { ...docs.get([...docs.keys()].find(k => k.startsWith("decks/hist/history/"))!)!, name: `projects/cardcaptorstuart/databases/(default)/documents/decks/hist/history/1000-${i}` }); }
+      await H.keepNow("hist", "Edited");
+      ok("history: the last 30 are kept", kept() === H.KEEP_VERSIONS);
+      const asked = await Promise.all([fetch(`${SITE}/api/deck-history?deck=hist`), ...[{ deck: "hist", keep: "edit" }, { deck: "hist", back: "x" }].map(b => fetch(`${SITE}/api/deck-history`, { method: "POST", headers: { Authorization: "Bearer x.y.z" }, body: JSON.stringify(b) }))]);
+      ok("history: strangers can't see it or go back", asked.every(r => r.status === 403) && kept() === H.KEEP_VERSIONS);
+    }
+
     // Taking a deck apart
     const sets = { hob: { n: "The Hobbit" }, fdn: { n: "Foundations" }, zzz: { n: "Nowhere" } }, d = bin("Dragons", "deck", [card(1, 2, { s: "hob", sn: "The Hobbit", p: 3 }), card(2, 1), card(3, 1, { s: "zzz", sn: "Nowhere" })]);
     const shelves = [bin("Hobbit", "binder", [card(9, 5, { s: "hob", sn: "The Hobbit" }), card(1, 1, { s: "hob", sn: "The Hobbit" })]), bin("Foundations", "binder", [card(8, 4)]), d];

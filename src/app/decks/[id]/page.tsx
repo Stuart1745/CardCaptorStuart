@@ -5,17 +5,19 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { deleteDoc, deleteField, doc, getDoc, updateDoc } from "firebase/firestore";
 import { QRCodeSVG } from "qrcode.react";
-import { ArrowLeft, Edit3, ExternalLink, Hammer, Layers, Loader2, Share2, Shuffle, Star, Swords, Trash2, Ungroup, Users, X } from "lucide-react";
+import { ArrowLeft, Edit3, ExternalLink, Hammer, History, Layers, Loader2, Share2, Shuffle, Star, Swords, Trash2, TrendingUp, Ungroup, Users, X } from "lucide-react";
 import { DeckEditor } from "@/components/DeckEditor";
 import { useAuth, useOwnerSpot } from "@/components/AuthProvider";
 import { db } from "@/lib/firebase";
 import { isAdminUser } from "@/lib/admin";
-import { DEFAULT_DECKS, type Deck, type DeckCardEntry, deckSize, groupDeck, linkLabel, deckBracket, preconLabel, groupDeckByRole, hasRoles } from "@/lib/decks";
+import { DEFAULT_DECKS, type Deck, type DeckCardEntry, deckSize, groupDeck, linkLabel, deckBracket, preconLabel, groupDeckByRole, hasRoles, isCommanderDeck } from "@/lib/decks";
 import { ManaIcon } from "@/components/ManaIcon";
 import { FloatingPreview } from "@/components/FloatingPreview";
 import { BracketPanel } from "@/components/BracketPanel";
 import { DeckChecks, TokenList } from "@/components/deckcheck/DeckChecks";
 import { useDeckCheck } from "@/components/deckcheck/useDeckCheck";
+import { DeckHistory } from "@/components/decks/DeckHistory";
+import { keepDeck } from "@/components/decks/historyApi";
 import { DeckCopies } from "@/components/collection/DeckCopies";
 import { TakeApart } from "@/components/collection/TakeApart";
 import { todayDate } from "@/components/collection/ui";
@@ -52,6 +54,8 @@ export default function DeckDetailsPage() {
   const myCollection = useMemo(() => (user && isAdmin ? collectionApi(user) : null), [user, isAdmin]), hubDecks = useCallback(() => brewApi(user!).hub.load(), [user]);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  /** The name of a deck that was just deleted here */
+  const [deleted, setDeleted] = useState<string | null>(null), [historyOpen, setHistoryOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [keyError, setKeyError] = useState<string | null>(null);
   /** List view: by role (like Moxfield/Archidekt categories) or by card type. null = default. */
@@ -113,11 +117,12 @@ export default function DeckDetailsPage() {
   }, [user, loading, deck]);
 
   const handleDelete = async () => {
-    if (!db || !deck) return;
+    if (!db || !deck || !user) return;
     setDeleteError(null);
+    try { await keepDeck(user, deck.id, "delete"); } catch (e) { setDeleteError((e as Error).message); return; }
     try {
       await deleteDoc(doc(db, "decks", deck.id));
-      router.push("/decks");
+      setConfirmDelete(false); setDeleted(deck.name); setDeck(null); window.scrollTo(0, 0);
     } catch {
       setDeleteError("Deleting was refused. Make sure you're signed in with the admin account.");
     }
@@ -153,10 +158,14 @@ export default function DeckDetailsPage() {
   };
 
   /** Admin: open the deck in the builder, where it was left or as it is now */
-  const [opening, setOpening] = useState(false), rebuild = async () => {
+  const [opening, setOpening] = useState(false), rebuild = async (upgrades = false) => {
     if (!user || !deck) return;
     setOpening(true); setKeyError(null);
-    try { router.push(`/decks/brew/${encodeURIComponent(await openInBuilder(brewApi(user), deck))}`); }
+    try {
+      const to = await openInBuilder(brewApi(user), deck);
+      if (upgrades) try { sessionStorage.setItem("ccs-brew-tab", "swaps"); } catch { /* it opens on the deck */ }
+      router.push(`/decks/brew/${encodeURIComponent(to)}`);
+    }
     catch { setApartError(null); setKeyError("The builder couldn't open it. Check your connection and try again."); setOpening(false); }
   };
 
@@ -173,7 +182,9 @@ export default function DeckDetailsPage() {
           <Link href="/decks" className="inline-flex items-center gap-2 text-sm text-paper-500 dark:text-paper-400 hover:text-sakura-600 mb-6"><ArrowLeft className="w-4 h-4" /> Back to Deck Hub</Link>
           {loading
             ? <p className="flex items-center gap-2 text-paper-500 dark:text-paper-400"><Loader2 className="w-4 h-4 animate-spin" /> Loading deck…</p>
-            : <p className="text-paper-600 dark:text-paper-400">This deck doesn&apos;t exist or was deleted.</p>}
+            : <p className="text-paper-600 dark:text-paper-400">{deleted ? <><strong className="text-paper-900 dark:text-paper-50">{deleted} is deleted.</strong> This page can bring it back.</> : "This deck doesn't exist or was deleted."}</p>}
+          {!loading && isAdmin && user && <button type="button" onClick={() => setHistoryOpen(true)} className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-paper-100 dark:bg-paper-800 text-sm font-medium hover:bg-paper-200 dark:hover:bg-paper-700"><History className="w-4 h-4" aria-hidden /> Its history</button>}
+          {historyOpen && user && <DeckHistory user={user} deckId={id} onBack={d => { setDeck(d); setDeleted(null); setHistoryOpen(false); }} onClose={() => setHistoryOpen(false)} />}
         </div>
       </main>
     );
@@ -313,6 +324,14 @@ export default function DeckDetailsPage() {
                   className={`${ownerSpot} flex items-center gap-2 px-3 py-1.5 text-sm bg-paper-100 dark:bg-paper-800 text-paper-700 dark:text-paper-300 rounded-lg hover:bg-paper-200 dark:hover:bg-paper-700 font-medium`}>
                   {opening ? <Loader2 className="w-4 h-4 animate-spin" /> : <Hammer className="w-4 h-4" />} Work on it
                 </button>}
+                {!!deck.cards?.length && isCommanderDeck(deck) && <button type="button" disabled={!myCollection || opening} onClick={() => void rebuild(true)}
+                  className={`${ownerSpot} flex items-center gap-2 px-3 py-1.5 text-sm bg-paper-100 dark:bg-paper-800 text-paper-700 dark:text-paper-300 rounded-lg hover:bg-paper-200 dark:hover:bg-paper-700 font-medium`}>
+                  <TrendingUp className="w-4 h-4" /> Find upgrades
+                </button>}
+                <button type="button" onClick={() => setHistoryOpen(true)}
+                  className={`${ownerSpot} flex items-center gap-2 px-3 py-1.5 text-sm bg-paper-100 dark:bg-paper-800 text-paper-700 dark:text-paper-300 rounded-lg hover:bg-paper-200 dark:hover:bg-paper-700 font-medium`}>
+                  <History className="w-4 h-4" /> History
+                </button>
                 <button type="button" onClick={() => setIsEditorOpen(true)}
                   className={`${ownerSpot} flex items-center gap-2 px-3 py-1.5 text-sm bg-accent text-on-accent rounded-lg hover:bg-accent-hover font-medium shadow-sm`}>
                   <Edit3 className="w-4 h-4" /> Edit Deck
@@ -327,6 +346,7 @@ export default function DeckDetailsPage() {
         </div>
 
         {copiesOpen && myCollection && !loading && <DeckCopies api={myCollection} deck={deck} decks={hubDecks} priceOf={priceOf} onClose={() => setCopiesOpen(false)} />}
+        {historyOpen && user && <DeckHistory user={user} deckId={deck.id} onBack={setDeck} onClose={() => setHistoryOpen(false)} />}
         {apartOpen && myCollection && <TakeApart api={myCollection} name={deck.name} onMark={() => markApart(todayDate())} onClose={() => setApartOpen(false)} />}
         {deck.apart && (
           <div className="mb-6 p-4 rounded-xl border border-paper-300 dark:border-paper-700 bg-white dark:bg-paper-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -337,7 +357,7 @@ export default function DeckDetailsPage() {
 
         {confirmDelete && (
           <div role="alert" className="mb-5 p-4 rounded-xl border border-red-200 dark:border-red-800/50 bg-red-50 dark:bg-red-900/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <p className="text-red-800 dark:text-red-300">Delete <strong>{deck.name}</strong>? This can&apos;t be undone.{deleteError && <span className="block text-sm mt-1">{deleteError}</span>}</p>
+            <p className="text-red-800 dark:text-red-300">Delete <strong>{deck.name}</strong>? Its page and link stop working. Your cards stay where they are, and this page can bring the deck back.{deleteError && <span className="block text-sm mt-1">{deleteError}</span>}</p>
             <div className="flex gap-2">
               <button type="button" onClick={() => { setConfirmDelete(false); setDeleteError(null); }}
                 className="px-4 py-2 rounded-lg text-paper-700 dark:text-paper-300 hover:bg-white/60 dark:hover:bg-paper-800 font-medium">Keep deck</button>
