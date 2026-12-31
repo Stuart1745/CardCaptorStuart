@@ -39,11 +39,11 @@ Live today:
 
 Planned (confirmed 2026-11-24):
 - Collection value: purchase price, current market value and profit/loss. Prices must be hideable from friends.
-- Cube builder: a cube workspace, plus tagging collection cards as "In Cube".
 
 Dropped (confirmed 2026-11-24):
 - Gmail receipt parsing and the Inbox approval queue.
 - Pushing the collection to Moxfield. Moxfield blocks automated access, so Moxfield decks come in as pasted lists.
+- Cube builder (dropped 2026-12-31).
 
 Data constraints:
 - Draft statistics come only from 17Lands **public datasets** (CC BY 4.0), precomputed into `data/limited-stats/`. The app never calls 17Lands at runtime. A new set has no tiers until about two weeks after release.
