@@ -34,7 +34,7 @@ function Progress({ deck }: { deck: Brew }) {
 }
 
 /** The cards of the deck, grouped, each with whether the owner has it */
-export function DeckPane({ deck, have, price, view, onView, onOpen, onRemove, children }: { deck: Brew; have: Map<string, Have> | null; price: (name: string) => number | undefined; view: PaneView; onView: (v: PaneView) => void; onOpen: (c: BrewCard) => void; onRemove: (c: BrewCard) => void; children?: React.ReactNode }) {
+export function DeckPane({ deck, have, price, view, onView, onOpen, onRemove, children }: { deck: Brew; have: Map<string, Have> | null; price: (name: string) => number | undefined; view: PaneView; onView: (v: PaneView) => void; onOpen: (c: BrewCard) => void; /** Left out where the deck can't be changed */ onRemove?: (c: BrewCard) => void; children?: React.ReactNode }) {
   const [look, setLook] = useState<{ image: string; anchor: DOMRect } | null>(null), one = isCommanderDeck(deck);
   const boss = deck.cards.filter(c => c.board === "commander"), side = deck.cards.filter(c => c.board === "sideboard").sort((a, b) => a.cmc - b.cmc || a.name.localeCompare(b.name)), main = deck.cards.filter(c => c.board === "main");
   const groups = [
@@ -73,7 +73,7 @@ export function DeckPane({ deck, have, price, view, onView, onOpen, onRemove, ch
                       <span className="flex-1 min-w-0 truncate">{c.qty > 1 && <span className="tabular-nums">{c.qty} </span>}{frontOf(c.name)}{c.key && <span className={`text-xs ${soft}`}> key</span>}</span>
                       <Cost text={c.cost} />{mark(c)}
                     </button>
-                    <button type="button" aria-label={`Take out ${c.name}`} onClick={() => { setLook(null); onRemove(c); }} className="shrink-0 w-10 h-11 lg:h-9 grid place-items-center rounded-md text-paper-500 dark:text-paper-400 hover:bg-paper-100 dark:hover:bg-paper-800"><X className="w-4 h-4" aria-hidden /></button>
+                    {onRemove && <button type="button" aria-label={`Take out ${c.name}`} onClick={() => { setLook(null); onRemove(c); }} className="shrink-0 w-10 h-11 lg:h-9 grid place-items-center rounded-md text-paper-500 dark:text-paper-400 hover:bg-paper-100 dark:hover:bg-paper-800"><X className="w-4 h-4" aria-hidden /></button>}
                   </li>
                 ))}
               </ul>
@@ -86,7 +86,7 @@ export function DeckPane({ deck, have, price, view, onView, onOpen, onRemove, ch
                       <img src={c.image} alt="" loading="lazy" className="w-full h-full object-cover" />
                       {c.qty > 1 && <span className="absolute top-1.5 right-1.5 text-xs font-bold px-1.5 py-0.5 rounded-md bg-paper-900/85 text-white">×{c.qty}</span>}
                     </button>
-                    <span className="mt-1 flex min-h-5 items-center">{mark(c)}</span>
+                    {have && <span className="mt-1 flex min-h-5 items-center">{mark(c)}</span>}
                   </li>
                 ))}
               </ul>

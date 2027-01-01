@@ -18,8 +18,8 @@ export function UsageLog() {
 }
 
 /** Pages that show friends' names, sign-up links or app keys: what is tapped there isn't named */
-const quiet = (path: string) => /^\/(events|connect|oauth|auth|login|life|decks\/games)(\/|$)/.test(path);
-const pageName = (path: string) => path.replace(/^\/(events|auth|oauth|trades)\/.+/, "/$1/…");
+const quiet = (path: string) => /^\/(events|connect|oauth|auth|login|life|decks\/(games|shared))(\/|$)/.test(path);
+const pageName = (path: string) => path.replace(/^\/(events|auth|oauth|trades|decks\/shared)\/.+/, "/$1/…");
 const short = (s: string | null | undefined) => s?.replace(/\s+/g, " ").trim().slice(0, 60) || undefined;
 /* Elsewhere, data-quiet on an element keeps what it says out of the log */
 /** What an element is, by its tag and first classes: never what it says */

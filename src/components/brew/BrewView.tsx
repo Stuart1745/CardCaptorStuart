@@ -24,6 +24,7 @@ import { dangerBtn, inputCls, labelCls, neutralBtn, primaryBtn, quietBtn } from 
 import type { BuyingApi } from "../order/useBuyingApi";
 import { search as askPrints } from "../wants/WantDialog";
 import type { WantsApi } from "../wants/useWantsApi";
+import { ShareDeck, ShareNote, useDeckShares } from "../shared/ShareDeck";
 import { PickCommander } from "./BrewList";
 import { CardDialog } from "./CardDialog";
 import { DeckPane, type PaneView } from "./DeckPane";
@@ -40,7 +41,7 @@ import type { BrewApi } from "./useBrewApi";
 
 const TABS = [["deck", "Deck"], ["find", "Find cards"], ["ideas", "Suggestions"], ["swaps", "Upgrades"], ["packages", "Packages"], ["buy", "To buy"]] as const;
 type Tab = (typeof TABS)[number][0];
-type Sheet = "more" | "hands" | "paste" | "publish" | "commander" | "delete";
+type Sheet = "more" | "hands" | "paste" | "publish" | "commander" | "delete" | "share";
 
 /** Build a deck: its cards on one side, ways to find more on the other. On a phone they take turns. */
 export function BrewView({ id, api, cards: cardsApi, wantsApi, buying }: { id: string; api: BrewApi; cards: CollectionApi; wantsApi: WantsApi; buying: BuyingApi }) {
@@ -60,6 +61,7 @@ export function BrewView({ id, api, cards: cardsApi, wantsApi, buying }: { id: s
   }, [api, wantsApi]);
   useEffect(() => { if (!said) return; const t = setTimeout(() => setSaid(null), 6000); return () => clearTimeout(t); }, [said]);
 
+  const sharing = useDeckShares(), shared = sharing.shares?.find(s => s.brew === id);
   const list = brew?.cards, name = brew?.name ?? "";
   const shelf = useMemo(() => (binders ? shelfOf(binders, name) : null), [binders, name]), have = useMemo(() => (binders && list ? haves(list, binders, name) : null), [binders, list, name]);
   const need = useMemo(() => (have ? missingOf(have) : null), [have]);
@@ -147,6 +149,7 @@ export function BrewView({ id, api, cards: cardsApi, wantsApi, buying }: { id: s
             <strong>{rules ? `${t.size} of ${rules.size}` : t.size} cards</strong>{t.maybe > 0 && `, ${t.maybe} ${one ? "maybe" : "in the sideboard"}`}
             {need && t.size > 0 && (none || busy ? <>. <button type="button" onClick={() => setTab("buy")} className="font-semibold underline underline-offset-2">{[none && `${none} to get`, busy && `${busy} in other decks`].filter(Boolean).join(", ")}{cost > 0 && `, about ${formatPrice(cost)}`}</button></> : ". You have them all.")}
           </p>
+          {shared && <button type="button" onClick={() => setSheet("share")} className="mr-5 inline-flex items-center min-h-11 text-sm font-semibold underline underline-offset-2"><ShareNote share={shared} /></button>}
           {loose > 0 && <Link href={pullList} className="inline-flex items-center gap-1.5 min-h-11 text-sm font-semibold underline underline-offset-2"><ListChecks className="w-4 h-4" aria-hidden /> Pull {loose === 1 ? "the card" : `the ${loose}`} you have from {homes === 1 ? "its binder" : `${homes} binders`}</Link>}
         </div>
         <div className="flex flex-wrap gap-2">
@@ -202,6 +205,7 @@ export function BrewView({ id, api, cards: cardsApi, wantsApi, buying }: { id: s
               {one && <button type="button" onClick={() => setSheet("commander")} className={`${neutralBtn} min-h-11`}>{boss.length ? "Change the commander" : "Pick a commander"}</button>}
               <button type="button" onClick={() => setSheet("paste")} className={`${neutralBtn} min-h-11`}>Paste in a list</button>
               <button type="button" disabled={t.size < 7} onClick={() => setSheet("hands")} className={`${neutralBtn} min-h-11`}>Practice</button>
+              <button type="button" onClick={() => setSheet("share")} className={`${neutralBtn} min-h-11`}>{shared ? "Link and comments" : "Share for comments"}</button>
               <CopyList text={brewText(brew.cards)} />
               {brew.deckId && <Link href={`/decks/${encodeURIComponent(brew.deckId)}`} className={`${neutralBtn} min-h-11`}>See it on the Deck Hub</Link>}
               <button type="button" onClick={() => setSheet("delete")} className={`${dangerBtn} min-h-11 justify-center`}>Delete this deck</button>
@@ -209,13 +213,15 @@ export function BrewView({ id, api, cards: cardsApi, wantsApi, buying }: { id: s
           </div>
         </Dialog>
       )}
+      {sheet === "share" && <ShareDeck brew={brew.id} name={brew.name} shares={sharing} before={store.save} inDeck={n => brew.cards.some(c => cardKey(c.name) === cardKey(n))} onCard={n => { const c = brew.cards.find(x => cardKey(x.name) === cardKey(n)); if (c) { setSheet(null); setOpen({ name: c.name, board: c.board }); } }}
+        onAdd={async n => { try { const c = (await cardsByName([n])).get(cardKey(n)); if (!c) return "Scryfall doesn't know a card by that name."; addCard(c); return null; } catch { return "Scryfall didn't answer. Try again in a moment."; } }} onClose={() => setSheet(null)} />}
       {sheet === "hands" && <Dialog title="Practice" wide onClose={() => setSheet(null)}><PracticeHands deck={{ ...brew, thumbnail: "", colors: [] }} /></Dialog>}
       {sheet === "paste" && <PasteDialog onRead={async text => { const lines = parseDecklist(text); if (!lines.length) return "Paste a list first, one card a line."; try { const r = await fromLines(lines, shelf); if (!r.cards.length) return "None of those are cards Scryfall knows."; put(r.cards); setMissed(r.missed); setSheet(null); return null; } catch { return "Scryfall didn't answer. Try again in a moment."; } }} onClose={() => setSheet(null)} />}
       {sheet === "commander" && <Dialog title="Pick a commander" wide onClose={() => setSheet(null)}><PickCommander value={null} owned={null} start="any" brawl={brew.format === "Brawl"} onPick={c => {
         const at = brew.cards.find(x => cardKey(x.name) === cardKey(c.name)), base = at ? brew.cards : [...brew.cards, brewCard(c, { copy: stockOf(shelf, c.name)?.copy })], text = `${frontOf(c.name)} leads the deck`;
         change(lead(base, at ?? { name: c.name, board: "main" }, false), text); tell(text); setSearch(NO_SEARCH); setSheet(null);
       }} /></Dialog>}
-      {sheet === "delete" && <Dialog title="Delete this deck?" onClose={() => setSheet(null)} footer={<div className="flex justify-end gap-2"><button type="button" onClick={() => setSheet(null)} className={neutralBtn}>Keep it</button><button type="button" onClick={() => void api.brews.remove(brew.id).then(() => { dropBrew(brew.id); router.push("/decks/brew"); }, () => { tell("It couldn't be deleted. Try again in a moment.", false); setSheet(null); })} className={dangerBtn}>Delete it</button></div>}><p>{brew.name} goes from the decks you&apos;re building, and can&apos;t be brought back.{brew.deckId && " The one on your Deck Hub stays."} Your collection isn&apos;t touched.</p></Dialog>}
+      {sheet === "delete" && <Dialog title="Delete this deck?" onClose={() => setSheet(null)} footer={<div className="flex justify-end gap-2"><button type="button" onClick={() => setSheet(null)} className={neutralBtn}>Keep it</button><button type="button" onClick={() => void (shared ? sharing.stop(brew.id) : Promise.resolve()).then(() => api.brews.remove(brew.id)).then(() => { dropBrew(brew.id); router.push("/decks/brew"); }, () => { tell("It couldn't be deleted. Try again in a moment.", false); setSheet(null); })} className={dangerBtn}>Delete it</button></div>}><p>{brew.name} goes from the decks you&apos;re building, and can&apos;t be brought back.{shared && " Its link stops working and the comments go too."}{brew.deckId && " The one on your Deck Hub stays."} Your collection isn&apos;t touched.</p></Dialog>}
       {sheet === "publish" && <Publish api={api} deck={{ ...brew, thumbnail: "", colors: [] }} build={was => hubDeck(brew, was)} missing={none + busy} pullList={loose > 0 ? pullList : null} short={rules ? rules.size - t.size : 0} hubId={brew.deckId} onDone={(deckId, synced) => { edit({ deckId, synced }); setHub(null); track("deck builder", { did: "saved to hub", cards: t.size }); }} onClose={() => setSheet(null)} />}
     </>
   );

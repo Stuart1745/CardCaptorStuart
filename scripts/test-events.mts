@@ -169,6 +169,48 @@ try {
 
   await ev.deleteEvent(host, id);
   ok("deleted", (await sam(at)).status === 404 && !docs.has(`events/${id}`));
+
+  // --- A deck being built, shared for comments ---
+  {
+    const sh = await import("../src/lib/server/sharedDecks"), { brewCard, packCards } = await import("../src/lib/brew"), { unread } = await import("../src/lib/sharedDeck");
+    const { put } = await import("./test-site.mjs");
+    const str = (stringValue: string) => ({ stringValue }), card = (name: string, more = {}) => ({ ...brewCard({ id: "aa000000-0000-4000-8000-000000000000", name, oracle_id: name, type_line: "Creature", cmc: 2, color_identity: ["G"], set: "tst", collector_number: "1" } as never), ...more });
+    const save = (cards: ReturnType<typeof card>[]) => put("users/u9/brews/brew-elves-1", { name: str("Elves"), format: str("Commander"), cards: str(packCards(cards)), made: str("2026-12-01T00:00:00Z"), at: str("2026-12-31T00:00:00Z"), deckId: str("secret-deck"), skip: { arrayValue: { values: [str("turned down")] } }, stay: { arrayValue: { values: [str("staying")] } } });
+    save([card("Boss", { board: "commander" }), card("Elf", { foil: true, paid: 4.5 })]);
+    const visitor = browser(), other = browser(), refusedAt = async (p: Promise<{ status: number }>) => (await p).status;
+    type Said = { id: string; name: string; text: string; mine?: true; owner?: true; card?: string; add?: string };
+    const talk = async (who: typeof visitor, id: string, body: unknown) => { const r = await who(`/api/shared-decks/${id}`, "POST", body); return { ...r, comments: (r as unknown as { comments?: Said[] }).comments ?? [] }; };
+    ok("only the owner shares, lists and stops", (await Promise.all([refusedAt(visitor("/api/shared-decks")), refusedAt(visitor("/api/shared-decks", "POST", { brew: "brew-elves-1" })), refusedAt(visitor("/api/shared-decks?brew=brew-elves-1", "DELETE"))])).join() === "403,403,403");
+    ok("a deck that isn't there can't be shared", !!(await refused(() => sh.shareDeck("u9", "nope"))) && !!(await refused(() => sh.shareDeck("u9", "../x"))) && !!(await refused(() => sh.shareDeck("u1", "brew-elves-1"))));
+    const s = await sh.shareDeck("u9", "brew-elves-1"), link = `/api/shared-decks/${s.id}`;
+    ok("one link a deck", /^[a-z2-9]{12}$/.test(s.id) && (await sh.shareDeck("u9", "brew-elves-1")).id === s.id && (await sh.listDeckShares("u1")).length === 0);
+    const seen = await visitor(link), shown = await visitor(`/decks/shared/${s.id}`), d = JSON.parse(seen.text).deck;
+    ok("anyone with the link sees the deck", d?.name === "Elves" && d.cards.length === 2 && d.cards[1].name === "Elf" && d.isOwner === false && shown.status === 200 && shown.text.includes("Elves") && /noindex/.test(shown.text));
+    ok("and nothing private", ![seen.text, shown.text].some(t => /secret-deck|turned down|staying|paid|"foil"|\bu9\b|brew-elves/.test(t)), seen.text);
+    save([card("Boss", { board: "commander" }), card("Elf"), card("New One")]);
+    ok("it shows the deck as it is now", JSON.parse((await visitor(link)).text).deck.cards.length === 3);
+    const c1 = await talk(visitor, s.id, { name: " Sam\n R ", text: "Too slow.\r\n\n\n\nCut it\u0000", card: "Elf", add: "Sol Ring", owner: true, at: "1999", mine: true });
+    ok("a comment about a card, with one to add", c1.status === 200 && JSON.stringify({ ...c1.comments[0], id: 0, at: 0 }) === JSON.stringify({ id: 0, name: "Sam R", text: "Too slow.\n\nCut it", at: 0, card: "Elf", add: "Sol Ring", mine: true }) && /HttpOnly/.test(c1.set ?? ""), c1.text);
+    ok("no hash goes out", !/guest/.test(c1.text) && !/guest/.test((await other(link)).text));
+    const c2 = await talk(other, s.id, { name: "Kim", text: "Nice" });
+    ok("newest first, and only your own are yours", c2.comments.map(c => `${c.name}${c.mine ? "*" : ""}`).join() === "Kim*,Sam R");
+    ok("a name and something to say are needed", (await talk(other, s.id, { text: "x" })).status === 400 && (await talk(other, s.id, { name: "Kim", text: "  " })).status === 400 && (await talk(other, s.id, { name: "Kim", text: "x".repeat(501) })).status === 400 && (await talk(other, s.id, { name: "Kim", text: 5 })).status === 400);
+    ok("nobody signs as the owner", (await talk(other, s.id, { name: " stuart", text: "hi" })).status === 400);
+    const mine = await sh.addComment(host, s.id, { name: "ignored", text: "Thanks" });
+    ok("the owner answers under their own name", mine[0].name === "Stuart" && mine[0].owner && mine[0].mine && !mine[1].mine);
+    const shares = await sh.listDeckShares("u9");
+    ok("the owner is told what is new", shares[0].comments === 3 && unread(shares[0], null) === 2 && unread(shares[0], shares[0].said[0]) === 1 && unread(shares[0], "2999") === 0);
+    ok("others' comments can't be removed", (await other(`${link}?comment=${c1.comments[0].id}`, "DELETE")).status === 403 && (await other(`${link}?comment=${mine[0].id}`, "DELETE")).status === 403);
+    ok("your own can, and the owner removes any", JSON.parse((await visitor(`${link}?comment=${c1.comments[0].id}`, "DELETE")).text).comments.length === 2 && (await sh.removeComment(host, s.id, c2.comments[0].id)).length === 1);
+    const both = await Promise.all([visitor, other, browser(), browser()].map((b, i) => talk(b, s.id, { name: `P${i}`, text: "at once" })));
+    ok("four at once are all kept", both.every(r => r.status === 200) && (await sh.listDeckShares("u9"))[0].comments === 5);
+    let last = 200; for (let i = 0; i < 30 && last === 200; i++) last = (await talk(other, s.id, { name: "Kim", text: `${i}` })).status;
+    ok("one person can't fill it up", last === 409 && (await sh.listDeckShares("u9"))[0].said.length === 33);
+    docs.delete("users/u9/brews/brew-elves-1");
+    ok("a deleted deck is gone from its link", (await visitor(link)).status === 404 && (await visitor(`/decks/shared/${s.id}`)).status === 404);
+    await sh.unshareDeck("u9", "brew-elves-1");
+    ok("stopping deletes the link and the comments", ![...docs.keys()].some(k => k.startsWith("sharedDecks/")) && (await talk(visitor, s.id, { name: "Sam", text: "x" })).status === 404);
+  }
 } catch (e) {
   ok("ran to the end", false, e instanceof Error ? e.stack : String(e));
 }

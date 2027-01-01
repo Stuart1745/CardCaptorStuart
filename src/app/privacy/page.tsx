@@ -71,6 +71,13 @@ export default function PrivacyPage() {
         them: it never sees your Venmo account or your Wizards account.
       </p>
 
+      <h2>Commenting on a shared deck</h2>
+      <p>
+        You don&apos;t need an account to comment on a deck the site owner shared by link. The site keeps the name you type, your
+        comment and when you wrote it, and everyone with the link can see them. The same kind of cookie as for events lets this
+        browser take your comment back. Comments are deleted when you take them back, or when the owner stops sharing the deck.
+      </p>
+
       <h2>The shared trade binder</h2>
       <p>
         The site owner can share cards for trade by link. The cards you pick there stay in your browser: the site doesn&apos;t store

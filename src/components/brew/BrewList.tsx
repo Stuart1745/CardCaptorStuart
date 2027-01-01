@@ -26,6 +26,7 @@ import { Choices, frontOf, panelCls, soft } from "./parts";
 import { keepBrew } from "./useBrew";
 import { DECKS_FAILED, useInDecks } from "./useInDecks";
 import type { BrewApi } from "./useBrewApi";
+import { ShareNote, useDeckShares } from "../shared/ShareDeck";
 
 type Kept = Omit<Brew, "cards"> & { cards: string };
 const readList = () => lastSeen<Kept[]>("brews")?.map(k => ({ ...k, cards: unpackCards(k.cards) })) ?? null;
@@ -34,7 +35,7 @@ const readList = () => lastSeen<Kept[]>("brews")?.map(k => ({ ...k, cards: unpac
 /** Every deck being built, and the packages that go into them */
 export function BrewList({ api, cards }: { api: BrewApi; cards: CollectionApi }) {
   const { binders: kept } = useCollection(cards), placed = useInDecks(api.hub.load, kept), { binders, decks } = placed;
-  const [brews, setBrews] = useState<Brew[] | null>(readList), [packages, setPackages] = useState<Package[] | null>(null), [failed, setFailed] = useState(false), [making, setMaking] = useState(false);
+  const [brews, setBrews] = useState<Brew[] | null>(readList), [packages, setPackages] = useState<Package[] | null>(null), [failed, setFailed] = useState(false), [making, setMaking] = useState(false), { shares } = useDeckShares();
   useEffect(() => {
     let live = true;
     api.brews.load().then(l => { if (!live) return; setBrews(l); keepLast("brews", l.map(b => ({ ...b, cards: packCards(b.cards) }))); }, () => { if (live) setFailed(true); });
@@ -73,6 +74,7 @@ export function BrewList({ api, cards }: { api: BrewApi; cards: CollectionApi })
                       <span className="flex items-start justify-between gap-3"><span className="font-semibold text-lg leading-snug">{b.name}</span><span className="shrink-0 flex gap-1 mt-1">{[...ci].map(c => <ManaIcon key={c} symbol={c} size={20} />)}</span></span>
                       <span className={`block text-sm ${soft}`}>{boss.length ? boss.map(c => frontOf(c.name)).join(" and ") : b.format}</span>
                       <span className="block mt-2 text-sm tabular-nums">{of ? `${size} of ${of} cards` : plural(size, "card")}{none !== null && size > 0 && (none || busy ? `, ${[none && `${none} to get`, busy && `${busy} in other decks`].filter(Boolean).join(", ")}` : ", all yours")}</span>
+                      {shares?.filter(s => s.brew === b.id).map(s => <span key={s.id} className="block mt-1 text-sm font-medium"><ShareNote share={s} /></span>)}
                     </span>
                   </Link>
                 </li>

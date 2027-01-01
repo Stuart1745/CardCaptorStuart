@@ -65,6 +65,7 @@ playBoxes/{boxId}             — box metadata (name, setCode, cost, marketPrice
                                 Default boxes "2"–"6" are seeded on the first ADMIN visit.
 decks/{deckId}                — Deck Hub decks (name, format, commander, thumbnail, link, colors,
                                 cards[], decklistText). `apart`: the day it was taken apart. Original 5 decks seeded on the first admin visit.
+sharedDecks/{id}              — decks being built that are shared by link, with their comments (server only)
 events/{id}                   — play nights: details, Companion code and signups[] (closed to browsers; see Events)
 users/{uid}/receiptQueue/{id} — receipt inbox items (status: Draft/Approved/Rejected)
 users/{uid}/cards/{id}        — items approved in the receipt inbox (unused by the collection)
@@ -340,6 +341,16 @@ Every save of a Deck Hub deck keeps the version before in `decks/{id}/history`, 
 - **Order** is by binder, then set, then how the owner files (the same choice as on Put away). `PullBoard.tsx` is the list itself.
 - "It isn't in there" goes around that copy; the collection isn't changed. Ticks and choices stay in the browser (`ccs-pull-{id}`) until the cards are moved.
 - Test: in `test:collection`.
+
+### Sharing a deck being built
+
+`/decks/shared/{id}` (`src/components/shared/`, `src/lib/sharedDeck.ts`, `src/lib/server/sharedDecks.ts`, `/api/shared-decks`): "Share for comments" under More in the builder makes a link. Friends see the deck as it is at the time, can practice with it, and comment on it, on one card, or name a card to add, which the owner adds with a tap.
+
+- **`sharedDecks/{id}`** holds the owner, the deck's ID and the comments, never the cards, and is closed to browsers. `openBrew` names each field that goes out, so what is owned, foil, turned down or linked stays private: add fields there only if visitors should see them.
+- **Friends need no account.** The events cookie (`ccs_guest`) is what lets them take a comment back; only its hash is kept and it never goes out. At most 30 comments a person and 300 a deck. Nobody else can sign as the owner.
+- **What's new** is counted in the builder and on the list of decks, against when this browser last opened the comments (`shared-{id}` in `lastSeen`).
+- Stopping, or deleting the deck, ends the link for good and deletes the comments. Friends' names and comments never go to AI apps or the usage log (`data-quiet`, and the page is in `quiet`).
+- Test: in `test:events`.
 
 ### Taking a deck apart
 

@@ -333,7 +333,7 @@ export async function answer(run: () => Promise<unknown>, headers: Record<string
   } catch (e) {
     if (e instanceof EventError) return Response.json({ error: e.message }, { status: e.status, headers: NO_STORE });
     console.error("Events request failed:", e instanceof Error ? e.message : "unknown error");
-    return Response.json({ error: "Couldn't reach the event list. Try again in a minute." }, { status: 500, headers: NO_STORE });
+    return Response.json({ error: "That couldn't be done just now. Try again in a minute." }, { status: 500, headers: NO_STORE });
   }
 }
 export const bodyOf = async (request: Request) => ((await request.json().catch(() => null)) ?? {}) as Record<string, unknown>;
