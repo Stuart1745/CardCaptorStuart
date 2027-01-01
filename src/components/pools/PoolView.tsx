@@ -71,7 +71,7 @@ export function PoolView({ id, api, cards: cardsApi }: { id: string; api: PoolsA
       <button type="button" onClick={() => setMode(null)} className={`${quietBtn} -ml-3`}><ArrowLeft className="w-4 h-4" aria-hidden /> Back to the pool</button>
       <h1 className="text-2xl font-brand font-bold">{mode === "photo" ? "The whole pool in one picture" : "Scan the pool card by card"}</h1>
       {busy && <p role="status">Adding the cards…</p>}
-      <div hidden={busy}>{mode === "photo" ? <MatPhoto picks={pool.picks} onPicks={picks => change({ picks })} onDone={c => void add(c, "photo")} />
+      <div hidden={busy}>{mode === "photo" ? <MatPhoto each={pool.kind === "Prerelease" || pool.kind === "Sealed" ? 14 : null} onSend={api.photo} picks={pool.picks} onPicks={picks => change({ picks })} onDone={c => void add(c, "photo")} />
         : <ScanView api={cardsApi} into={{ pile: `pool-${pool.id}`, label: "the pool", ...(pool.picks[0] ? { set: { code: pool.picks[0], extras: false } } : {}), done: l => void add(l.map(c => ({ id: c.id, qty: c.q, foil: !!c.f })), "scan") }} />}</div>
     </div>
   );

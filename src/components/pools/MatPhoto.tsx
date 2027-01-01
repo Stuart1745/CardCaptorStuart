@@ -3,7 +3,7 @@
 // A photo of the whole pool on the mat: the set, the photo, what was read on it, and putting right what wasn't.
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Camera, Check, ImagePlus, Loader2, Plus, Trash2 } from "lucide-react";
+import { Camera, Check, ImagePlus, Loader2, Plus, Send, Trash2 } from "lucide-react";
 import { cardKey } from "@/lib/cardName";
 import { pictureOf } from "@/lib/brew";
 import type { Opened } from "@/lib/pools";
@@ -19,11 +19,20 @@ import type { FromMat, OnMat, ToMat } from "./mat-worker";
 interface Spot extends OnMat { key: number; /** Looked at by a person */ checked?: boolean }
 type Step = { at: "index" | "pictures"; part: number } | { at: "ready" } | { at: "reading" } | { at: "done" } | { at: "failed"; why: string };
 
-export function MatPhoto({ picks, onPicks, onDone }: { picks: string[]; onPicks: (picks: string[]) => void; onDone: (cards: Opened[]) => void }) {
+/** The photo as it's sent to be checked: large enough to read every name, small enough for a slow connection */
+async function jpegOf(file: Blob): Promise<Uint8Array> {
+  const b = await createImageBitmap(file), k = Math.min(1, 3200 / Math.max(b.width, b.height)), c = document.createElement("canvas"); c.width = Math.round(b.width * k); c.height = Math.round(b.height * k);
+  const g = c.getContext("2d")!; g.imageSmoothingQuality = "high"; g.drawImage(b, 0, 0, c.width, c.height); b.close();
+  const out = await new Promise<Blob | null>(r => c.toBlob(r, "image/jpeg", 0.85)); if (!out) throw new Error("no picture");
+  return new Uint8Array(await out.arrayBuffer());
+}
+
+export function MatPhoto({ each, picks, onPicks, onDone, onSend }: { /** Cards in a pack, when every column is one */ each: number | null; onSend: (jpeg: Uint8Array, about: object) => Promise<void>; picks: string[]; onPicks: (picks: string[]) => void; onDone: (cards: Opened[]) => void }) {
   const worker = useRef<Worker | null>(null), [step, setStep] = useState<Step>({ at: "index", part: 0 });
   const [all, setAll] = useState<Release[] | null>(null), [cards, setCards] = useState<ScanCard[]>([]), [choosing, setChoosing] = useState(false);
   const [photo, setPhoto] = useState<string | null>(null), [spots, setSpots] = useState<Spot[]>([]), [fix, setFix] = useState<number | "new" | null>(null);
   const chosen = useRef(picks.join()), keys = useRef(0), began = useRef(0), more = useRef(onPicks);
+  const file = useRef<File | null>(null), read = useRef<object[]>([]), [sent, setSent] = useState<"no" | "sending" | "yes" | "failed">("no");
   const send = (m: ToMat, move: Transferable[] = []) => worker.current?.postMessage(m, move);
 
   useEffect(() => {
@@ -40,7 +49,7 @@ export function MatPhoto({ picks, onPicks, onDone }: { picks: string[]; onPicks:
       else if (m.type === "failed") { track("mat failed", { why: m.message.slice(0, 80) }); setStep({ at: "failed", why: m.message }); }
       else {
         setSpots(m.cards.map(c => ({ ...c, key: keys.current++ })));
-        if (m.done) { setStep({ at: "done" }); track("mat read", { cards: m.cards.length, unsure: m.cards.filter(c => !c.sure).length, secs: Math.round(m.ms / 100) / 10 }); }
+        if (m.done) { read.current = m.cards.map(c => ({ id: c.card.id, name: c.card.name, sure: c.sure, column: c.column, quad: c.quad.map(v => Math.round(v * 1e4) / 1e4) })); setStep({ at: "done" }); track("mat read", { cards: m.cards.length, unsure: m.cards.filter(c => !c.sure).length, secs: Math.round(m.ms / 100) / 10 }); }
       }
     };
     w.onerror = () => setStep({ at: "failed", why: "Photos can't be read in this browser. Update Chrome and try again." });
@@ -55,17 +64,28 @@ export function MatPhoto({ picks, onPicks, onDone }: { picks: string[]; onPicks:
     if (picks.length) { setStep({ at: "pictures", part: 0 }); send({ type: "sets", picks }); } else setStep({ at: "ready" });
   };
   const take = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]; e.target.value = "";
-    if (!file) return;
+    const taken = e.target.files?.[0]; e.target.value = "";
+    if (!taken) return;
     try {
-      const image = await createImageBitmap(file);
-      began.current = performance.now(); setSpots([]); setPhoto(URL.createObjectURL(file)); setStep({ at: "reading" });
+      const image = await createImageBitmap(taken); file.current = taken; read.current = []; setSent("no");
+      began.current = performance.now(); setSpots([]); setPhoto(URL.createObjectURL(taken)); setStep({ at: "reading" });
       send({ type: "photo", image }, [image]);
     } catch { setStep({ at: "failed", why: "That picture couldn't be opened. Use a photo (JPEG or PNG)." }); }
   };
   const unsure = spots.filter(s => !s.sure && !s.checked), names = all && picks.length ? pickNames(picks, all).map(p => p.name).join(", ") : null;
   const put = (s: Spot) => setSpots(l => (l.some(x => x.key === s.key) ? l.map(x => (x.key === s.key ? s : x)) : [...l, s]));
   const columns = useMemo(() => inColumns(spots), [spots]);
+  const short = each ? columns.map((l, i) => ({ n: i + 1, has: l.length })).filter(c => c.has > 3 && c.has !== each) : [];
+  const sendPhoto = async () => {
+    if (!file.current) return;
+    setSent("sending");
+    try {
+      const jpeg = await jpegOf(file.current), now = spots.map(s => ({ id: s.card.id, name: s.card.name, checked: !!s.checked, quad: s.quad.map(v => Math.round(v * 1e4) / 1e4) }));
+      // Without a connection the database would wait for one forever
+      await Promise.race([onSend(jpeg, { picks, each, read: read.current, now, screen: [innerWidth, innerHeight] }), new Promise((_, no) => setTimeout(() => no(new Error("slow")), 60_000))]);
+      setSent("yes"); track("mat sent", { cards: spots.length, kb: Math.round(jpeg.length / 1024) });
+    } catch { setSent("failed"); }
+  };
   const finish = () => {
     const n = new Map<string, number>();
     for (const s of spots) n.set(s.card.id, (n.get(s.card.id) ?? 0) + 1);
@@ -105,7 +125,7 @@ export function MatPhoto({ picks, onPicks, onDone }: { picks: string[]; onPicks:
             <li>A mat with a picture on it is fine. If cards go missing, a plain sheet under them helps.</li>
             <li>Too many for one picture? Take two, each of different cards. They add up.</li>
           </ul>
-          <p className={soft}>The photo is read on this phone and isn&apos;t sent anywhere.</p>
+          <p className={soft}>The photo is read on this phone and isn&apos;t sent anywhere, unless you send it to be checked.</p>
         </div>
       )}
       {step.at === "failed" && <Problem>{step.why}</Problem>}
@@ -128,6 +148,14 @@ export function MatPhoto({ picks, onPicks, onDone }: { picks: string[]; onPicks:
             {step.at === "reading" ? <span className="inline-flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" aria-hidden /> Reading the cards… {spots.length > 0 && `${spots.length} so far`}</span>
               : <>{plural(spots.length, "card")} {unsure.length > 0 ? <span className={warm}>· {unsure.length} to check</span> : spots.length > 0 && <span className={good}>· all read clearly</span>}</>}
           </p>
+          {step.at === "done" && short.length > 0 && <p className={`text-sm ${warm}`}>{short.map(c => `Column ${c.n} has ${c.has}`).join(", ")}. A pack has {each}, so look {short.length === 1 ? "there" : "at those"} for cards that were missed or added twice.</p>}
+          {(step.at === "done" || step.at === "failed") && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              {sent === "yes" ? <p role="status" className={`text-sm font-semibold ${good}`}>Sent, with what was read on it.</p>
+                : <button type="button" disabled={sent === "sending"} onClick={() => void sendPhoto()} className={neutralBtn}><Send className="w-4 h-4" aria-hidden /> {sent === "sending" ? "Sending…" : "Read badly? Send this photo"}</button>}
+              {sent === "failed" ? <Problem>It couldn&apos;t be sent. Check your connection and try again.</Problem> : sent === "no" && <p className={`text-sm ${soft}`}>It goes to your own account only, to make the reading better.</p>}
+            </div>
+          )}
           {step.at === "done" && !spots.length && <p className="text-sm">No cards were found. Check that the right set is picked, that the names are in sight, and that the cards fill the picture.</p>}
           {step.at === "done" && spots.length > 0 && (
             <>
@@ -135,7 +163,7 @@ export function MatPhoto({ picks, onPicks, onDone }: { picks: string[]; onPicks:
               <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {columns.map((l, i) => (
                   <section key={l[0].key} aria-label={`Column ${i + 1}`} className={`${panelCls} overflow-hidden`}>
-                    {columns.length < 14 && <h3 className={`px-3 pt-2 text-sm ${soft}`}>Column {i + 1} · {l.length}</h3>}
+                    {columns.length < 14 && <h3 className={`px-3 pt-2 text-sm ${soft}`}>Column {i + 1} · <span className={short.some(c => c.n === i + 1) ? `font-semibold ${warm}` : ""}>{l.length}{each && l.length > 3 && ` of ${each}`}</span></h3>}
                     <ol>{l.map(s => (
                       <li key={s.key}><button type="button" onClick={() => setFix(s.key)} className="w-full min-h-11 px-3 py-1.5 flex items-center justify-between gap-2 text-left text-sm hover:bg-paper-100 dark:hover:bg-paper-800">
                         <span className="min-w-0 truncate">{frontOf(s.card.name)}</span>{!s.sure && !s.checked ? <span className={`shrink-0 font-semibold ${warm}`}>Check</span> : s.checked && <Check className={`shrink-0 w-4 h-4 ${good}`} aria-label="Checked" />}

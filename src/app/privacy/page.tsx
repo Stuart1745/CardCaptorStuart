@@ -42,7 +42,7 @@ export default function PrivacyPage() {
         </li>
         <li>
           <strong>A log of the site owner&apos;s own use</strong>, to improve the site: pages opened, buttons tapped, errors, loading
-          times, and photos of cards taken by the owner&apos;s card scanner. It is only kept for the owner&apos;s account; no one else&apos;s visits
+          times, and photos of cards taken by the owner&apos;s card scanner or sent from an event pool. It is only kept for the owner&apos;s account; no one else&apos;s visits
           are logged.
         </li>
         <li>

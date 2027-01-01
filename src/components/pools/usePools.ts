@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { collection, deleteDoc, doc, getDoc, getDocs, setDoc } from "firebase/firestore";
+import { Bytes, collection, deleteDoc, doc, getDoc, getDocs, setDoc } from "firebase/firestore";
 import { useAuth } from "@/components/AuthProvider";
 import { isAdminUser } from "@/lib/admin";
 import { packCards, unpackCards } from "@/lib/brew";
@@ -17,7 +17,9 @@ export const keepPool = (p: Pool, due = false) => keepLast(place(p.id), { ...pac
 const kept = (id: string): Kept | null => { const k = lastSeen<Kept>(place(id)); return k?.id === id ? k : null; };
 export const dropPool = (id: string) => { try { localStorage.removeItem(`ccs-last-${place(id)}`); } catch { /* private mode */ } };
 
-export interface PoolsApi { load(): Promise<Pool[]>; one(id: string): Promise<Pool | null>; save(p: Pool): Promise<void>; remove(id: string): Promise<void> }
+export interface PoolsApi { load(): Promise<Pool[]>; one(id: string): Promise<Pool | null>; save(p: Pool): Promise<void>; remove(id: string): Promise<void>; /** A photo of a mat with what was read on it, to make the reading better */ photo(jpeg: Uint8Array, about: object): Promise<void> }
+/** A document holds a little under 1 MB */
+const PART = 900_000;
 export function usePoolsApi(): PoolsApi | null {
   const { user } = useAuth(), admin = isAdminUser(user);
   return useMemo(() => {
@@ -27,6 +29,12 @@ export function usePoolsApi(): PoolsApi | null {
       load: async () => (await getDocs(all)).docs.map(d => unpack({ ...d.data() as Kept, id: d.id })).sort((a, b) => b.on.localeCompare(a.on) || b.made.localeCompare(a.made)),
       one: async id => { const d = await getDoc(at(id)); return d.exists() ? unpack({ ...d.data() as Kept, id }) : null; },
       save: p => setDoc(at(p.id), pack(p)), remove: id => deleteDoc(at(id)),
+      photo: async (jpeg, about) => {
+        const key = new Date().toISOString().replace(/[:.]/g, "-"), put = (id: string, v: object) => setDoc(doc(db!, "users", user.uid, "matPhotos", id), v), parts = Math.ceil(jpeg.length / PART);
+        for (let i = 0; i < parts; i++) await put(`${key}_${i}`, { part: i, of: key, data: Bytes.fromUint8Array(jpeg.slice(i * PART, (i + 1) * PART)) });
+        // Last, so that one that is there is whole
+        await put(key, { at: new Date().toISOString(), parts, about: JSON.stringify(about) });
+      },
     };
   }, [user, admin]);
 }

@@ -54,6 +54,35 @@ export function fullCards(p: Pixels, m: Matcher, corners: Corners, t: Titles, na
   // Where the cards of a pile are, there's nothing more to look for
   const covered: Quad[] = [];
   const keep = (f: Found, sure = true) => { const [x, y] = middleOf(f.quad), i = found.findIndex(o => { const [a, b] = middleOf(o.quad); return Math.hypot(a - x, b - y) < widthOf(o.quad) * 0.3; }); if (i < 0) { found.push(f); covered.push(f.quad, ...under(f, sure)); } };
+  const title = (q: Quad, near: number, far: number, turns = TURNS) => between(g, q, t, nameOf, near, far, turns, 2).filter(legible);
+  /** The lowest card of the pile this one is in: a covered card can pass for one in full view, and what lies on it would be lost */
+  const lowest = (f: Found): Found => {
+    let low = f;
+    down: for (let i = 0; i < 40; i++) {
+      for (const [near, far] of [[-0.24, -0.06], [-0.45, -0.24]]) for (const [size, turns] of LOOKS.slice(0, 2)) {
+        // The nearest one, so that none is passed over
+        const next = title(size === 1 ? low.quad : resized(low.quad, size), near, far, turns).filter(n => n.score > 0.7 && n.lead > 0.08).sort((a, b) => b.up - a.up)[0];
+        if (next) { low = next; continue down; }
+      }
+      break;
+    }
+    return low;
+  };
+  /** Keeps a card and its pile, from the bottom up */
+  const pile = (f: Found) => {
+    const low = lowest(f), w = widthOf(low.quad), tall = (w * 88) / 63, [a, b] = middleOf(low.quad), tilt = Math.atan2(low.quad[3] - low.quad[1], low.quad[2] - low.quad[0]), sin = Math.sin(tilt), cos = Math.cos(tilt);
+    if (low === f && !f.strip) return keep(f);
+    const own = m.search(m.describe(look(low.quad)), 12)[0];
+    if (own && own.score > 0.6 && nameOf(own.card) === nameOf(low.row)) return keep({ ...low, strip: false });
+    // What lies on it, looked for from close by
+    let lid: Found | null = null;
+    for (const down of [0.08, 0.12, 0.16, 0.2, 0.25, 0.32]) for (const side of [-0.06, 0, 0.06]) for (const size of [0.9, 0.97, 1.04]) { const c = tryAt(a + side * cos * w - sin * down * tall, b + side * sin * w + cos * down * tall, w * size); if (c && c.score > (lid?.score ?? 0) && Math.abs(Math.log(widthOf(c.quad) / w)) < 0.15 && Math.hypot(middleOf(c.quad)[0] - a, middleOf(c.quad)[1] - b) > tall * 0.05) lid = c; }
+    const sure = !!lid && lid.score > 0.6 && lid.lead > 0.12;
+    if (lid && sure) { found.push(lid); covered.push(lid.quad, ...under(lid, true)); }
+    if (!lid || !sure || !covered.some(q => { const [x, y] = middleOf(q); return q !== lid!.quad && Math.hypot(x - a, y - b) < w * 0.08; })) { const c = { ...low, strip: true }; found.push(c); covered.push(c.quad, ...under(c, true)); }
+    // Something is on it, even if it can't be told what
+    if (lid && !sure && lid.score > 0.3) { found.push(lid); covered.push(lid.quad); under(lid, false); }
+  };
   // It finds its way from about a sixth of a card away, sideways or up and down
   const spots = (w: number, step: number, [right, down] = [0, 0]) => { const l: [number, number][] = []; for (let cy = w * (0.6 + step * down); cy < p.height - w * 0.5; cy += w * step) for (let cx = w * (0.45 + step * right); cx < p.width - w * 0.4; cx += w * step) l.push([cx, cy]); return l; };
   const taken = (x: number, y: number) => covered.some(q => { const [a, b] = middleOf(q), w = widthOf(q); return Math.abs(a - x) < w * 0.45 && Math.abs(b - y) < w * 0.6; });
@@ -62,34 +91,22 @@ export function fullCards(p: Pixels, m: Matcher, corners: Corners, t: Titles, na
   for (const k of [0.1, 0.13, 0.078, 0.17, 0.22, 0.29]) {
     const l = spots(k * p.width, 0.45);
     // In leaps, so that the whole photo is sampled before it is gone through
-    for (let i = 0, j = 0; i < l.length && sure.length < 4; i++, j = (j + LEAP) % l.length) { if (taken(...l[j])) continue; const f = tryAt(...l[j], k * p.width); const c = f && f.score > 0.72 && f.lead > 0.13 ? check(f) : null; if (c) { keep(c); sure.push(widthOf(c.quad)); } }
+    for (let i = 0, j = 0; i < l.length && sure.length < 4; i++, j = (j + LEAP) % l.length) { if (taken(...l[j])) continue; const f = tryAt(...l[j], k * p.width); const c = f && f.score > 0.72 && f.lead > 0.13 ? check(f) : null; if (c) { pile(c); sure.push(widthOf(c.quad)); } }
     if (sure.length >= 4) break;
   }
   if (!sure.length) return [];
   const w = sure.sort((a, b) => a - b)[sure.length >> 1];
   // Again in between, as some are only caught from close by
-  for (const shift of [[0, 0], [0.5, 0.5], [0.5, 0], [0, 0.5]] as [number, number][]) for (const at of spots(w, 0.29, shift)) if (!taken(...at)) { const f = tryAt(...at, w); if (!f || Math.abs(Math.log(widthOf(f.quad) / w)) > 0.3) continue; const c = check(f); if (c) keep(c); }
+  for (const shift of [[0, 0], [0.5, 0.5], [0.5, 0], [0, 0.5]] as [number, number][]) for (const at of spots(w, 0.29, shift)) if (!taken(...at)) { const f = tryAt(...at, w); if (!f || Math.abs(Math.log(widthOf(f.quad) / w)) > 0.3) continue; const c = check(f); if (c) pile(c); }
   // A pile whose lowest card couldn't be found (an odd frame, or lines on the mat that lead its corners astray) still shows its titles
   const tilts = found.map(f => Math.atan2(f.quad[3] - f.quad[1], f.quad[2] - f.quad[0])).sort((a, b) => a - b), tilt = tilts[tilts.length >> 1], tall = (w * 88) / 63, cos = Math.cos(tilt), sin = Math.sin(tilt);
   const at = (x: number, y: number): Quad => [[-0.5, 0], [0.5, 0], [0.5, 88 / 63], [-0.5, 88 / 63]].flatMap(([a, b]) => [x + (a * cos - b * sin) * w, y + (a * sin + b * cos) * w]) as Quad;
   const free = (x: number, y: number) => !covered.some(q => Math.abs(middleOf(q)[0] - x) < w * 0.75 && y > Math.min(q[1], q[3]) - tall * 0.05 && y < Math.max(q[5], q[7]) + tall * 0.05);
-  const title = (q: Quad, near: number, far: number, turns = TURNS) => between(g, q, t, nameOf, near, far, turns, 2).filter(legible).sort((a, b) => a.up - b.up)[0];
   for (let y = tall * 0.25; y < p.height; y += tall * 0.19) for (let x = w * 0.5; x < p.width - w * 0.4; x += w * 0.19) {
     if (!free(x, y - tall * 0.05)) continue;
-    const first = title(at(x, y), 0, 0.2, [-0.03, 0.03]);
+    const first = title(at(x, y), 0, 0.2, [-0.03, 0.03]).sort((a, b) => a.up - b.up)[0];
     if (!first || first.score < 0.7 || first.lead < 0.1) continue;
-    let low: Found = first;
-    for (let i = 0; i < 40; i++) { const next: Found | undefined = title(low.quad, -0.24, -0.06) ?? title(low.quad, -0.45, -0.24); if (!next) break; low = next; }
-    const own = m.search(m.describe(look(low.quad)), 12)[0];
-    if (own && own.score > 0.4 && nameOf(own.card) === nameOf(low.row)) { keep({ ...low, strip: false }); continue; }
-    // What lies on it, looked for from close by
-    const [a, b] = middleOf(low.quad); let lid: Found | null = null;
-    for (const down of [0.08, 0.12, 0.16, 0.2, 0.25, 0.32]) for (const side of [-0.06, 0, 0.06]) for (const size of [0.9, 0.97]) { const f = tryAt(a + side * w - sin * down * tall, b + down * tall, w * size); if (f && f.score > (lid?.score ?? 0) && Math.abs(Math.log(widthOf(f.quad) / w)) < 0.15) lid = f; }
-    const sure = !!lid && lid.score > 0.6 && lid.lead > 0.12;
-    if (lid && sure) keep(lid);
-    if (!found.some(f => f === lid) || free(...middleOf(low.quad))) keep({ ...low, strip: true });
-    // Something is on it, even if it can't be told what
-    if (lid && !sure && lid.score > 0.3) { found.push(lid); covered.push(lid.quad, ...under(lid, false)); }
+    pile({ ...first, strip: true });
   }
   return found;
 }
@@ -310,13 +327,13 @@ function readUpright(p: Pixels, m: Matcher, corners: Corners, t: Titles, nameOf:
   let column = 0, piles = 0;
   fullCards(p, m, corners, t, nameOf, g, (f, sure) => {
     out.push({ ...f, column, sure });
-    const steps: { f: Found & { up: number }; from: Quad }[] = [];
-    for (let q = f.quad; steps.length < 40;) { const u = above(g, q, t, nameOf, steps.length > 0 || piles > 1); if (!u || out.some(o => o.column !== column && same(o.quad, u.quad))) break; steps.push({ f: u, from: q }); q = u.quad; }
+    const steps: { f: Found & { up: number }; from: Quad }[] = []; let joined: (typeof steps)[number] | null = null;
+    for (let q = f.quad; steps.length < 40;) { const u = above(g, q, t, nameOf, steps.length > 0 || piles > 1); if (!u) break; if (out.some(o => o.column !== column && same(o.quad, u.quad))) { joined = { f: u, from: q }; break; } steps.push({ f: u, from: q }); q = u.quad; }
     const usual = steps.map(s => s.f.up).sort((a, b) => a - b)[steps.length >> 1];
-    for (const { f: u, from } of steps) {
+    for (const { f: u, from } of joined && usual ? [...steps, joined] : steps) {
       // A gap about twice as tall as usual hides a card whose title didn't read
       for (let i = 1, n = Math.round(u.up / usual); i < n; i++) { const mid = (u.up * i) / n, [x] = between(g, from, t, nameOf, Math.max(0.05, mid - 0.06), mid + 0.06); if (x) out.push({ ...x, column, sure: false }); }
-      out.push({ ...u, column, sure: true });
+      if (u !== joined?.f) out.push({ ...u, column, sure: true });
     }
     column++; if (steps.length > 1) piles++;
     tell(out);
