@@ -6,6 +6,7 @@ import { CollectionError, CONDITIONS, LANGUAGES, isList, newBinderId, type CardC
 import { binderNamed, describeCard, pickCards, type Picked } from "@/lib/collectionPicks";
 import { askName, cardKey } from "@/lib/cardName";
 import { readCollection } from "../collection";
+import { scryfall } from "../scryfall";
 import { appChanges, changeAs, undoAppChange } from "../collectionHistory";
 import { forgetCollection } from "./cards";
 import { OVERWRITE, WRITE, money, plural, text, type Caller } from "./shared";
@@ -29,8 +30,7 @@ const ident = (c: Asked) => (c.set && c.collector_number ? { set: c.set.toLowerC
 async function printings(cards: Asked[]): Promise<Print[]> {
   const found: Print[] = [], ask = [...new Map(cards.map(c => [JSON.stringify(ident(c)), ident(c)])).values()];
   for (let i = 0; i < ask.length; i += 75) {
-    if (i) await new Promise(r => setTimeout(r, 550));
-    const res = await fetch("https://api.scryfall.com/cards/collection", { method: "POST", cache: "no-store", signal: AbortSignal.timeout(20000), headers: { "User-Agent": "CardcaptorStuart/1.0 (+https://ccs.stuartrampy.me)", Accept: "application/json", "Content-Type": "application/json" }, body: JSON.stringify({ identifiers: ask.slice(i, i + 75) }) });
+    const res = await scryfall("https://api.scryfall.com/cards/collection", { method: "POST", cache: "no-store", headers: { "User-Agent": "CardcaptorStuart/1.0 (+https://ccs.stuartrampy.me)", Accept: "application/json", "Content-Type": "application/json" }, body: JSON.stringify({ identifiers: ask.slice(i, i + 75) }) });
     if (!res.ok) throw new Error("Scryfall couldn't be reached to look the cards up. Nothing was changed; try again in a minute.");
     found.push(...(await res.json() as { data: Print[] }).data);
   }

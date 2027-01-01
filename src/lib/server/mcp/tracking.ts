@@ -15,6 +15,7 @@ import { readCollection } from "../collection";
 import { listEvents } from "../events";
 import { commit, listDocs, type Write } from "../firestore";
 import { SITE } from "../oauth";
+import { scryfall } from "../scryfall";
 import { search } from "../wants";
 import { OVERWRITE, READ, WRITE, deckSummaries, money, plural, scryfallPrintings, siteApi, text, type Caller } from "./shared";
 
@@ -168,11 +169,10 @@ interface Found { id: string; name: string; oracle_id?: string; card_faces?: { o
 /** Each card asked for, in the same order; undefined for one that isn't there */
 async function lookUp(ask: ({ name: string } | { set: string; collector_number: string })[]): Promise<(Found | undefined)[]> {
   let res: Response | null = null;
-  // It takes about two of these a second, and turns away the rest for a moment
   for (let tries = 0; tries < 3 && !res?.ok; tries++) {
     if (tries) await new Promise(r => setTimeout(r, 2500 * tries));
-    res = await fetch("https://api.scryfall.com/cards/collection", {
-      method: "POST", cache: "no-store", signal: AbortSignal.timeout(20_000), body: JSON.stringify({ identifiers: ask.map(a => ("name" in a ? { name: askName(a.name) } : a)) }),
+    res = await scryfall("https://api.scryfall.com/cards/collection", {
+      method: "POST", cache: "no-store", body: JSON.stringify({ identifiers: ask.map(a => ("name" in a ? { name: askName(a.name) } : a)) }),
       headers: { "User-Agent": "CardcaptorStuart/1.0 (+https://ccs.stuartrampy.me)", Accept: "application/json", "Content-Type": "application/json" },
     }).catch(() => null);
   }

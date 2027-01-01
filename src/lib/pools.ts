@@ -27,8 +27,8 @@ export const BASIC_OF = { W: "Plains", U: "Island", B: "Swamp", R: "Mountain", G
 export const COLORS = ["W", "U", "B", "R", "G"] as const;
 const WORDS = { W: "White", U: "Blue", B: "Black", R: "Red", G: "Green" } as const;
 
-export const newPool = (v: Pick<Pool, "name" | "kind" | "on"> & { eventId?: string }, now = new Date().toISOString()): Pool =>
-  ({ id: crypto.randomUUID(), ...v, name: v.name.trim() || v.kind, picks: [], cards: [], basics: {}, rounds: [], made: now, at: now });
+export const newPool = (v: Pick<Pool, "name" | "kind" | "on"> & { eventId?: string; picks?: string[] }, now = new Date().toISOString()): Pool =>
+  ({ id: crypto.randomUUID(), ...v, name: v.name.trim() || v.kind, picks: v.picks ?? [], cards: [], basics: {}, rounds: [], made: now, at: now });
 
 export const count = (cards: BrewCard[], board?: BrewCard["board"]) => cards.reduce((n, c) => n + (!board || c.board === board ? c.qty : 0), 0);
 export const basicsIn = (b: Basics) => COLORS.reduce((n, c) => n + (b[c] ?? 0), 0);

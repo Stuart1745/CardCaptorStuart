@@ -3,6 +3,7 @@
 import { alertFor, metOf, priced, printsOf, type Met, type Search, type Want } from "@/lib/wants";
 import { ConflictError, commit, getDoc, listDocs, type Write } from "./firestore";
 import { sendToAll } from "./push";
+import { scryfall } from "./scryfall";
 
 /** users/{uid}/alerts/state: the last day checked, and what is still to be said (JSON of Met[]) */
 interface State { checked: string; tell: string }
@@ -10,8 +11,8 @@ interface State { checked: string; tell: string }
 /** Scryfall's search, about two a second */
 export const search: Search = async path => {
   for (let tries = 0; ; tries++) {
-    await new Promise(r => setTimeout(r, tries ? 5000 * tries : 520));
-    const res = await fetch(`https://api.scryfall.com${path}`, { cache: "no-store", signal: AbortSignal.timeout(20_000), headers: { "User-Agent": "CardcaptorStuart/1.0 (+https://ccs.stuartrampy.me)", Accept: "application/json" } }).catch(() => null);
+    if (tries) await new Promise(r => setTimeout(r, 5000 * tries));
+    const res = await scryfall(`https://api.scryfall.com${path}`, { cache: "no-store", headers: { "User-Agent": "CardcaptorStuart/1.0 (+https://ccs.stuartrampy.me)", Accept: "application/json" } }).catch(() => null);
     if (res?.ok) return await res.json() as Awaited<ReturnType<Search>>;
     if (res?.status === 404) return null;
     if (tries >= 3) throw new Error(`Scryfall answered ${res?.status ?? "nothing"}`);

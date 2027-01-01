@@ -271,7 +271,7 @@ export async function resolveDecklist(lines: ParsedLine[], coverName?: string): 
         if (idx >= 0) found.push({ line, card: pool.splice(idx, 1)[0] });
         else misses.push(line);
       }
-      await new Promise(r => setTimeout(r, 120)); // Scryfall asks for 50–100 ms between calls
+      await new Promise(r => setTimeout(r, 550)); // Scryfall takes about two of these a second
     }
     return misses;
   };

@@ -4,6 +4,7 @@ import type { ContentNotes } from "@/lib/contentNotes";
 import type { Deck } from "@/lib/decks";
 import { SITE } from "../oauth";
 import { getDoc, listDocs, type Doc } from "../firestore";
+import { scryfall } from "../scryfall";
 
 /** Who is calling: the owner's account and the app they connected. */
 export interface Caller { uid: string; app: string }
@@ -57,7 +58,7 @@ export interface ScryCard {
 const SCRYFALL = { "User-Agent": "CardcaptorStuart/1.0 (+https://ccs.stuartrampy.me)", Accept: "application/json", "Content-Type": "application/json" };
 
 export async function scryfallSearch(q: string, order: string, page: number): Promise<{ total: number; more: boolean; cards: ScryCard[] }> {
-  const res = await fetch(`https://api.scryfall.com/cards/search?${new URLSearchParams({ q, order, page: String(page) })}`, { headers: SCRYFALL, cache: "no-store", signal: AbortSignal.timeout(20000) });
+  const res = await scryfall(`https://api.scryfall.com/cards/search?${new URLSearchParams({ q, order, page: String(page) })}`, { headers: SCRYFALL, cache: "no-store" });
   const data = await res.json().catch(() => null) as { data?: ScryCard[]; total_cards?: number; has_more?: boolean; details?: string } | null;
   if (res.status === 404) return { total: 0, more: false, cards: [] };
   if (res.status === 429) throw new Error("Scryfall is rate-limiting the site. Wait a minute and try again.");
@@ -69,9 +70,8 @@ export async function scryfallSearch(q: string, order: string, page: number): Pr
 export async function scryfallPrintings(ids: string[]): Promise<Map<string, ScryCard>> {
   const out = new Map<string, ScryCard>();
   for (let i = 0; i < ids.length; i += 75) {
-    if (i) await new Promise(r => setTimeout(r, 550));
-    const res = await fetch("https://api.scryfall.com/cards/collection", {
-      method: "POST", headers: SCRYFALL, body: JSON.stringify({ identifiers: ids.slice(i, i + 75).map(id => ({ id })) }), cache: "no-store", signal: AbortSignal.timeout(20000),
+    const res = await scryfall("https://api.scryfall.com/cards/collection", {
+      method: "POST", headers: SCRYFALL, body: JSON.stringify({ identifiers: ids.slice(i, i + 75).map(id => ({ id })) }), cache: "no-store",
     });
     if (!res.ok) break; // prices are a bonus; the list is still worth returning
     for (const c of ((await res.json()) as { data: ScryCard[] }).data) out.set(c.id, c);

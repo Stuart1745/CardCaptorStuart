@@ -12,6 +12,7 @@ import { longDate } from "../collection/ValueChart";
 import { inputCls, labelCls, neutralBtn, primaryBtn } from "../formStyles";
 import { ManaIcon } from "../ManaIcon";
 import { Choices, panelCls, soft } from "../brew/parts";
+import { SetPick, useDraftSets } from "./SetPick";
 import { useEventsApi } from "../useEventsApi";
 import { keepPool, type PoolsApi } from "./usePools";
 
@@ -43,28 +44,39 @@ export function PoolList({ api }: { api: PoolsApi }) {
           );
         })}</ul>
       )}
-      {adding && <NewPool api={api} onClose={() => setAdding(false)} />}
+      {adding && <NewPool api={api} taken={pools?.map(p => p.name) ?? []} onClose={() => setAdding(false)} />}
     </div>
   );
 }
 
-function NewPool({ api, onClose }: { api: PoolsApi; onClose: () => void }) {
-  const router = useRouter(), { call } = useEventsApi();
-  const [v, setV] = useState<{ name: string; kind: PoolKind; on: string; eventId: string }>({ name: "", kind: "Prerelease", on: todayDate(), eventId: "" }), [events, setEvents] = useState<EventView[]>([]), [busy, setBusy] = useState(false);
+const AS: Record<PoolKind, string> = { Prerelease: " prerelease", Sealed: " sealed", Draft: " draft", Other: "" };
+/** "Star Trek prerelease", and "Star Trek prerelease 2" for the next kit */
+function nameFor(set: string | undefined, kind: PoolKind, taken: string[]): string {
+  if (!set) return "";
+  const name = set + AS[kind]; let n = 1;
+  while (taken.includes(n > 1 ? `${name} ${n}` : name)) n++;
+  return n > 1 ? `${name} ${n}` : name;
+}
+
+function NewPool({ api, taken, onClose }: { api: PoolsApi; taken: string[]; onClose: () => void }) {
+  const router = useRouter(), { call } = useEventsApi(), sets = useDraftSets(), [set, setSet] = useState("");
+  const [v, setV] = useState<{ /** null: named after the set */ name: string | null; kind: PoolKind; on: string; eventId: string }>({ name: null, kind: "Prerelease", on: todayDate(), eventId: "" }), [events, setEvents] = useState<EventView[]>([]), [busy, setBusy] = useState(false);
   useEffect(() => { let gone = false; call<{ events: EventView[] }>().then(d => { if (!gone) setEvents([...d.events.filter(e => !e.cancelled)].sort((a, b) => Number(isOver(a)) - Number(isOver(b)) || b.startsAt.localeCompare(a.startsAt)).slice(0, 20)); }).catch(() => { /* the pool can do without */ }); return () => { gone = true; }; }, [call]);
+  const name = v.name ?? nameFor(sets?.find(s => s.code === set.toUpperCase())?.name, v.kind, taken);
   const make = async (e: React.FormEvent) => {
     e.preventDefault(); setBusy(true);
-    const { eventId, ...rest } = v, p = newPool({ ...rest, ...(eventId ? { eventId } : {}) });
+    const { eventId, kind, on } = v, p = newPool({ name, kind, on, ...(set ? { picks: [set] } : {}), ...(eventId ? { eventId } : {}) });
     // Kept here first, so it opens even where the signal is poor
     keepPool(p, true); void api.save(p).catch(() => {});
-    track("pool made", { kind: p.kind, event: !!eventId });
+    track("pool made", { kind: p.kind, event: !!eventId, set: set || "none" });
     router.push(`/decks/pools/${p.id}`);
   };
   return (
     <Dialog title="New pool" onClose={onClose}>
       <form onSubmit={e => void make(e)} className="space-y-4">
-        <div><span className={labelCls}>What is it?</span><Choices label="What is it?" options={POOL_KINDS.map(k => [k, k] as const)} value={v.kind} onPick={kind => setV({ ...v, kind })} className="w-full" /></div>
-        <div><label htmlFor="pool-name" className={labelCls}>Name</label><input id="pool-name" value={v.name} maxLength={80} onChange={e => setV({ ...v, name: e.target.value })} placeholder={v.kind === "Draft" ? "Friday draft" : "The Hobbit prerelease"} className={inputCls} /></div>
+        <div><span className={labelCls}>Format</span><Choices label="Format" options={POOL_KINDS.map(k => [k, k] as const)} value={v.kind} onPick={kind => setV({ ...v, kind })} className="w-full" /></div>
+        <SetPick sets={sets} value={set} onPick={setSet} />
+        <div><label htmlFor="pool-name" className={labelCls}>Name</label><input id="pool-name" value={name} maxLength={80} onChange={e => setV({ ...v, name: e.target.value })} placeholder={v.kind === "Draft" ? "Friday draft" : "The Hobbit prerelease"} className={inputCls} />{v.kind !== "Draft" && <p className={`mt-1 text-sm ${soft}`}>More than one kit? Make a pool for each.</p>}</div>
         <div><label htmlFor="pool-on" className={labelCls}>Day</label><input id="pool-on" type="date" required value={v.on} onChange={e => setV({ ...v, on: e.target.value })} className={inputCls} /></div>
         {events.length > 0 && <div><label htmlFor="pool-event" className={labelCls}>At one of your events</label><select id="pool-event" value={v.eventId} onChange={e => { const ev = events.find(x => x.id === e.target.value); setV({ ...v, eventId: e.target.value, name: v.name || (ev?.title ?? "") }); }} className={inputCls}><option value="">No, somewhere else</option>{events.map(e => <option key={e.id} value={e.id}>{e.title}</option>)}</select></div>}
         <div className="flex justify-end"><button type="submit" disabled={busy} className={primaryBtn}>Make the pool</button></div>

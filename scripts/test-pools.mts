@@ -2,7 +2,8 @@
 import type { BrewCard } from "../src/lib/brew";
 import { DECK_SIZE, basicsIn, byShade, castable, colorsOf, count, deckOf, deckSize, foiled, forCollection, intoPool, landsIn, move, newPool, poolCards, record, recordText, shadeOf, suggestBasics, without } from "../src/lib/pools";
 import { deckSheet, poolSheet, valueReport } from "../src/lib/printLists";
-import { adviseDecks, adviseOn, landsOf, ratingsFrom, withAdvice, type Ratings } from "../src/lib/poolAdvice";
+import { PULL, adviseDecks, adviseOn, landsOf, manaCost, ratingsFrom, wider, withAdvice, type Ratings } from "../src/lib/poolAdvice";
+import { archetypeOf, colorWords, fixesMana, goesWith, removes, whyOf, type Says } from "../src/lib/poolWhy";
 import { Sums } from "../src/lib/scan/dots";
 import { Titles, above, gray, middleOf, shrink, turned } from "../src/lib/scan/mat";
 import type { Pixels, Quad } from "../src/lib/scan/vision";
@@ -131,6 +132,24 @@ ok("record", recordText([r(2, 0), r(2, 1), r(1, 2)]) === "2-1" && recordText([r(
   const built = withAdvice(held, best);
   ok("building it moves the cards and loses none", count(built) === count(cards) && count(built, "main") === best.deck.reduce((n, x) => n + x.qty, 0), [count(built), count(cards)]);
   ok("too few cards is no deck", adviseDecks(cards.slice(0, 20), rate).length === 0);
+  // The set's pairs, and going wider
+  const lifted = adviseDecks(cards, { ...rate, pairs: { WU: [-2, 5000] } }).find(x => x.colors === "WU")!;
+  ok("what a pair does beyond its cards counts", lifted.lift === -2 && Math.abs(lifted.score + 2 - adviseDecks(cards, rate).find(x => x.colors === "WU" && x.splash === lifted.splash)!.score) < 1e-9, lifted.score);
+  ok("more colors cost more, lands that fix them less", manaCost(2, 0, 9) === 0 && manaCost(2, 1, 0) < manaCost(2, 2, 0) && manaCost(3, 0, 0) < manaCost(4, 0, 0) && manaCost(4, 0, 0) < manaCost(5, 0, 0) && manaCost(3, 0, 8) < manaCost(3, 0, 3) && manaCost(3, 0, 20) > 0);
+  const some = (pts: number, each: number, last = 0) => { const l: BrewCard[] = [], p: Record<string, [number, number]> = {}; for (const c of "WUB") for (let i = 0; i < 12; i++) { const n = `${c}${i}`, good = i < each; l.push(card(n, `{${1 + (i % 4)}}{${c}}`, { printing: n, cmc: 2 + (i % 4), type: "Creature — Test", ci: c })); p[n] = [good ? pts : last, 5000]; } return { l, r: { set: "tst", from: "sealed", games: 1, cards: p } as Ratings }; };
+  const flat = some(1, 12), three = some(12, 8, -6), f = adviseDecks(flat.l, flat.r), w3 = adviseDecks(three.l, three.r), wf = wider(f)!, ww = wider(w3)!;
+  ok("two colors come first when a third adds nothing", f[0].colors.length === 2 && !wf.worth && wf.ahead < 0, [f[0].colors, wf.ahead]);
+  ok("three when the pool pulls hard", w3[0].colors === "WUB" && ww.worth && ww.ahead > PULL, [w3[0].colors, ww.ahead]);
+  // In words
+  const says = (type: string, text: string): Says => ({ type, text });
+  ok("what gets rid of a creature", ["Destroy target creature.", "Exile target nontoken creature.", "Shock deals 2 damage to any target.", "Target creature an opponent controls gets -2/-2 until end of turn.", "One or two target creatures you control each deal damage equal to their power to target creature an opponent controls.", "Target creature's owner puts it on their choice of the top or bottom of their library.", "Target creature you control fights target creature you don't control."].every(t => removes(says("Instant", t)))
+    && !["Target creature gets +3/+2 until end of turn.", "Destroy target artifact.", "Tea deals 2 damage to target opponent.", "Exile target card from a graveyard.", "Target creature gets -2/-0 until end of turn.", "Counter target spell. (Destroy target creature.)"].some(t => removes(says("Instant", t))));
+  ok("what fixes mana", fixesMana(says("Land", "{T}: Add one mana of any color.")) && fixesMana(says("Creature", "Basic landcycling {2}")) && !fixesMana(says("Creature", "{T}: Add {G}.")));
+  const elves = { name: "Elves and Counters", colors: "GU", desc: "Play W0 early." }, kin = [card("Ann", "", { printing: "1", type: "Creature — Elf Scout" }), card("Bob", "", { printing: "2" }), card("W0", "", { printing: "3" }), card("No", "", { printing: "4" })];
+  ok("cards an archetype wants: its kind, its words, those it names", goesWith(elves, kin, new Map([["2", says("Creature", "Put a +1/+1 counter on target creature.")], ["4", says("Instant", "Counter target spell.")]])).map(c => c.name).join() === "Ann,Bob,W0");
+  ok("its archetype by colors, in any order", archetypeOf({ colors: "UG" }, [elves]) === elves && archetypeOf({ colors: "WU" }, [elves]) === null && colorWords("GU") === "blue-green");
+  const y = whyOf(best, a, cards, rate, new Map()); ok("reasons come as sentences, and none about text when there is none", y.good.length > 0 && [...y.good, ...y.bad].every(t => /\.$/.test(t) && !/undefined|NaN|deal with/.test(t)), y);
+  const sp = whyOf(s, adviseDecks(cards, rate), cards, rate, new Map()); ok("a splash says what it's for", sp.good.some(t => t === "The splash of red is for Dragon."), sp);
   const b = suggestBasics([card("A", "{1}{B}{B}", { qty: 20, board: "main" }), card("H", "{U/B}{R/B}", { qty: 3, board: "main" })]);
   ok("a cost with a choice asks for no third color", b.B === 17 && !b.U && !b.R, b);
   ok("nor is the deck that color", colorsOf([card("A", "{B}", { qty: 9, board: "main" }), card("R", "{R}", { qty: 9, board: "main" }), card("H", "{W/B}", { board: "main" })]) === "BR");

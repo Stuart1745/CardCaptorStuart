@@ -210,16 +210,49 @@ def build_ata(path: Path) -> dict[str, float]:
     return {name: round(s / n, 2) for name, (n, s) in totals.items() if n}
 
 
+BASICS = {"Plains", "Island", "Swamp", "Mountain", "Forest", "Wastes"}
+
+
+def build_pairs(path: Path, cards: dict[str, list]) -> dict[str, list]:
+    """How much better or worse each pair of colors did than its players' skill and its cards say, in points
+    of win rate, drawn to the middle when seldom played. Over 19 sets one half of the drafts told the other
+    half's with a correlation of 0.58, so it is real: cards that work together, or don't. Held to three points,
+    as in sets made for five pairs a lot of it is who plays the pair."""
+    seen = sum(n for _, n in cards.values()) or 1
+    mean = sum(w * n for w, n in cards.values()) / seen
+    worth = {c: 13 * (w - mean) * n / (n + 400) for c, (w, n) in cards.items() if c not in BASICS}
+    acc: dict[str, list[float]] = {}
+    with open_csv(path) as f:
+        reader = csv.reader(f)
+        header = next(reader)
+        idx = {name: i for i, name in enumerate(header)}
+        if "main_colors" not in idx or "user_game_win_rate_bucket" not in idx:
+            return {}
+        won_i, col_i, skill_i = idx["won"], idx["main_colors"], idx["user_game_win_rate_bucket"]
+        cols = [(idx[f"deck_{c}"], v) for c, v in worth.items() if f"deck_{c}" in idx]
+        for row in reader:
+            if len(row) != len(header) or len(row[col_i]) != 2 or not row[skill_i]:
+                continue
+            a = acc.setdefault(row[col_i], [0, 0.0])
+            a[0] += 1
+            a[1] += 100 * (row[won_i] == "True") - 96 * float(row[skill_i]) - sum(v * float(row[i]) for i, v in cols if row[i] not in ("0", ""))
+    games = sum(n for n, _ in acc.values())
+    middle = sum(t for _, t in acc.values()) / games if games else 0
+    return {k: [max(-3, min(3, round((t / n - middle) * n / (n + 1700), 2))), int(n)] for k, (n, t) in sorted(acc.items(), key=lambda kv: -kv[1][0])}
+
+
+def sealed_from(gz: Path, event: str, modified: str) -> dict:
+    stats = build_game_stats(gz)
+    cards = {n: [c["gihWr"], c["gihGames"]] for n, c in stats["cards"].items() if c["gihGames"]}
+    return {"event": event, "modified": modified, "games": stats["games"], "winRate": stats["winRate"], "pairs": build_pairs(gz, cards), "cards": cards}
+
+
 def build_sealed(code: str, event: str, modified: str) -> dict:
     """What a set's cards did in sealed games."""
     with tempfile.TemporaryDirectory() as tmp:
         gz = Path(tmp) / "sealed.csv.gz"
         download(GAME_URL.format(set=code, event=event), gz)
-        stats = build_game_stats(gz)
-    return {
-        "event": event, "modified": modified, "games": stats["games"], "winRate": stats["winRate"],
-        "cards": {n: [c["gihWr"], c["gihGames"]] for n, c in stats["cards"].items() if c["gihGames"]},
-    }
+        return sealed_from(gz, event, modified)
 
 
 def build_drafts(code: str, event: str, modified: str, with_draft: bool) -> dict:

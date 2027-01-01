@@ -106,6 +106,7 @@ priceOwners/{uid}             — whose prices are recorded each day (closed to 
 - **No secrets to manage:** tokens are random and only their SHA-256 hashes are stored. The server reaches Firestore as the App Hosting service account, which skips `firestore.rules`, so every route checks the caller itself.
 - **Collection changes** (`mcp/collection.ts`): add, move, remove, correct, and make, rename or delete binders. Cards are found from a description by `pickCards` (`src/lib/collectionPicks.ts`), which refuses when it could mean different copies. Each change is saved together with the binders as they were (`src/lib/server/collectionHistory.ts`, `users/{uid}/collectionHistory`, the last 60), and undone with `undo_collection_change` or on the Collection page ("Changes by apps", `/api/collection/changes`). An undo is refused if the binder has changed since.
 - **Collections (closed to browsers):** `mcpGrants`, `mcpTokens`, `mcpCodes` (a TTL policy on `expiresAt` clears out old tokens and codes), and `decks/{id}/history` (the last 30 versions of a deck, from the site and from AI apps; see Deck history).
+- Server lookups at Scryfall wait their turn (`src/lib/server/scryfall.ts`): about two a second, or it turns everything away for a minute. Use it for any new lookup on the server.
 - **Friends' names never go to an app.** The game log and events are answered in decks, counts and dates; notes and addresses are left out.
 - **Test:** `npm run build && npm run test:mcp` runs sign-in and every tool against a stand-in database. Add `-- --show` to read the answers.
 
@@ -373,22 +374,28 @@ Every save of a Deck Hub deck keeps the version before in `decks/{id}/history`, 
 `/decks/pools` and `/decks/pools/{id}`, owner only (`src/components/pools/`, rules in `src/lib/pools.ts`): a prerelease, sealed or draft pool, the 40-card deck made of it, practice hands, the rounds, and then the whole pool into a binder when the owner asks. Linked from the Deck Hub and Events.
 
 - A pool is a list of `BrewCard`s: "main" is the deck, "sideboard" the rest. Basics from the land box are counted apart (`basics`), so they never go into the collection.
+- **New pool** asks for the format (prerelease, sealed, draft) and the set (`SetPick.tsx`, from `/api/sets`, newest first, sets out within 30 days too), and names the pool after them ("… prerelease 2" for the next kit). Both can be changed in Details. Only the set's own code is kept at first; `MatPhoto` adds the bonus sheets its boosters hold once the card index is there.
 - Filled by a photo of the whole mat, the card scanner (`ScanView` with `into`), or a typed list. Changes are kept in this browser first and sent when there is a connection (`usePools.ts`): stores have poor signal.
 - **The mat photo** (`src/lib/scan/mat.ts`, run by `mat-worker.ts`, all on the phone; the photo is never sent or kept). Needs the set picked, and that set's small pictures (kept in the `ccs-mat` cache). It finds cards in full view from a grid of starting outlines, settles each on its title, then climbs: the title bar just above, compared with the title of every printing in the set, and on from there. `Titles` holds those titles in short (40 numbers) for a quick look and in full to settle. The sums are in WebAssembly (`dots.ts`, from `scripts/scan-wasm/dots.wat`), with plain JavaScript where that is missing; the scanner's `Corners` uses them too.
 - What it can't read but knows is there (a gap about two cards tall) is added as a guess, marked "Check". The Hobbit's book-cover cards are the usual ones: their name isn't at the top. Cards fanned sideways aren't read.
-- Measured on made-up photos of two sets (real card pictures with perspective, tilt, glare, blur; 400 cards): 393 right, no wrong card shown as sure, 12 s on a laptop. Not yet tried on a real mat.
+- A pile whose lowest card isn't found (an odd frame, or lines on the mat that lead its corners astray) is looked for by its titles, followed both ways, and then the card on top is looked for from close by.
+- Measured on made-up photos (real card pictures with perspective, tilt, glare, blur) laid out as the owner does: six columns of 14 and the promo. HOB, FRA and TRK, a clear and a poor photo of each, 10 to 27 s on a laptop. Plain mat: 504 of 510 right, two wrong and marked as guesses. Dark blue mat with gold line art: 509 of 510, one wrong name shown as sure. Not yet tried on a real mat.
+- A prerelease promo is read as the set's ordinary printing: the date-stamped ones aren't in the set's picks.
 - Test: `npm run test:pools`.
 
 ### Deck suggestions
 
-"Suggest a deck" on an event pool (`components/pools/PoolAdvice.tsx`, rules in `src/lib/poolAdvice.ts`, numbers from `/api/limited?set=HOB`): the best build for each pair of colors, with a splash or a third color only where it pays. Cards already in the deck can be kept. "Build this deck" can be undone.
+"Suggest a deck" on an event pool (`components/pools/PoolAdvice.tsx`, rules in `src/lib/poolAdvice.ts`, numbers from `/api/limited?set=HOB`): the best build for every set of one to five colors, with up to two splashes. Opens by itself after a photo of 60 cards or more. Cards already in the deck can be kept. "Build this deck" can be undone.
 
 - **Numbers:** the `sealed` part of `data/limited-stats/{SET}.json` (17Lands public data); draft numbers for draft pools and for sets without sealed games. A card's rating is its win rate in hand against the average card's, in points, drawn to the middle when seldom seen.
 - **Sets too new for 17Lands** (every prerelease): `data/limited-guess/{SET}.json` from `scripts/guess_ratings.py`, a linear model of cost, size, rarity and common phrases (`scripts/guess-weights.json`, fitted with `--fit`). Correlation 0.45 with what cards turned out to do on sets it hadn't seen; rarity alone 0.34. The page says it's a guess. The weekly job makes these from 45 days before release, and drops them once there are numbers.
-- **Weights:** from 285,000 sealed decks (19 sets, 1.1 million games), player skill taken out. A point of card rating on one of 23 cards is worth 0.13 points of win rate, a splash costs 1.6, a third color 2.1. 16 and 17 lands do the same, 18 worse. Curve and creature count only matter when odd.
+- **Weights:** from 285,000 sealed decks (19 sets, 1.1 million games), player skill taken out. A point of card rating on one of 23 cards is worth 0.13 points of win rate, one splash costs 1.9, two 2.8, three colors 2.5, four 6.1, five 7.5; each card or land that fixes mana past the third takes 0.25 off, up to five of them (`manaCost`). 16 and 17 lands do the same, 18 worse. Curve and creature count only matter when odd.
 - **Checked** on 28,500 pools it wasn't rated from: players with 16+ of its 23 cards won 2.5 points more than their skill predicts, those with 8 or fewer 1.8 less. With guesses only: +1.5 and -0.7, and players' own picks were better than the guess.
+- **Two colors first** (the owner's rule, 2027-01-01): more than two full colors comes first only when it is `PULL` (0.75 points) ahead after those costs. Over 1,500 pools that is 1 in 50, and 1 in 15 for TDM, a set made for three. The page always says what the best wider deck would be.
+- **Pairs:** `sealed.pairs`, how much better or worse a pair of colors does than its cards say (`build_pairs`). Half the drafts of a set predicted the other half's with a correlation of 0.58. Held to three points.
+- **Why, and how it plays** (`src/lib/poolWhy.ts`): sentences from the numbers and the cards' text (`known.ts` asks Scryfall, and goes on without after eight seconds). Archetypes from `/api/archetypes?set=…&from=wizards`, which leaves Draftsim out.
 - **Not Draftsim:** its terms (September 2026) don't allow its ratings in anything made available to others. Don't fetch or copy them.
-- It knows nothing of cards that work together. Test: `npm run test:pools`.
+- It knows nothing of two cards that work together. Test: `npm run test:pools`.
 
 ### Lists to print
 

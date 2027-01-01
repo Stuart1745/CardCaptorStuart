@@ -285,7 +285,7 @@ function stripHtml(html: string): string {
   return html
     .replace(/<[^>]+>/g, '')
     .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-    .replace(/&nbsp;/g, ' ').replace(/&#\d+;/g, '')
+    .replace(/&nbsp;/g, ' ').replace(/&mdash;/g, '—').replace(/&ndash;/g, '–').replace(/&[lr]squo;/g, "'").replace(/&[lr]dquo;/g, '"').replace(/&hellip;/g, '…').replace(/&#\d+;/g, '')
     .trim();
 }
 
@@ -595,7 +595,8 @@ export async function GET(request: Request) {
     wizardsUrl && hardcoded.length === 0
       ? scrapeHeadingsFromUrl(wizardsUrl, 'wizards')
       : Promise.resolve([]),
-    hardcoded.length === 0
+    // Event pools ask for the guide of Wizards only: Draftsim's words stay on the box pages
+    hardcoded.length === 0 && searchParams.get('from') !== 'wizards'
       ? scrapeHeadingsFromUrl(draftsimUrl, 'draftsim')
       : Promise.resolve([]),
     fetchScryfallSignposts(setCode, allowThreeColor),

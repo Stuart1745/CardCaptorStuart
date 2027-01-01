@@ -23,7 +23,7 @@ export function MatPhoto({ picks, onPicks, onDone }: { picks: string[]; onPicks:
   const worker = useRef<Worker | null>(null), [step, setStep] = useState<Step>({ at: "index", part: 0 });
   const [all, setAll] = useState<Release[] | null>(null), [cards, setCards] = useState<ScanCard[]>([]), [choosing, setChoosing] = useState(false);
   const [photo, setPhoto] = useState<string | null>(null), [spots, setSpots] = useState<Spot[]>([]), [fix, setFix] = useState<number | "new" | null>(null);
-  const chosen = useRef(picks.join()), keys = useRef(0), began = useRef(0);
+  const chosen = useRef(picks.join()), keys = useRef(0), began = useRef(0), more = useRef(onPicks);
   const send = (m: ToMat, move: Transferable[] = []) => worker.current?.postMessage(m, move);
 
   useEffect(() => {
@@ -32,7 +32,10 @@ export function MatPhoto({ picks, onPicks, onDone }: { picks: string[]; onPicks:
     w.onmessage = (e: MessageEvent<FromMat>) => {
       const m = e.data;
       if (m.type === "loading") setStep({ at: m.what, part: m.done / m.total });
-      else if (m.type === "index") { setAll(releases(m.sets, m.boxes, todayDate())); if (chosen.current) w.postMessage({ type: "sets", picks: chosen.current.split(",") } satisfies ToMat); else setStep({ at: "ready" }); }
+      else if (m.type === "index") { const l = releases(m.sets, m.boxes, todayDate()), whole = l.find(r => r.code === chosen.current)?.picks; setAll(l);
+        // A set picked by itself, when the pool was made: with the bonus sheets in its boosters
+        if (whole && whole.length > 1) { chosen.current = whole.join(); more.current(whole); }
+        if (chosen.current) w.postMessage({ type: "sets", picks: chosen.current.split(",") } satisfies ToMat); else setStep({ at: "ready" }); }
       else if (m.type === "ready") { setCards(m.cards); setStep({ at: "ready" }); }
       else if (m.type === "failed") { track("mat failed", { why: m.message.slice(0, 80) }); setStep({ at: "failed", why: m.message }); }
       else {
@@ -96,9 +99,10 @@ export function MatPhoto({ picks, onPicks, onDone }: { picks: string[]; onPicks:
         <div className="space-y-2 text-sm">
           <h2 className="text-base font-semibold">Lay the cards out</h2>
           <ul className="list-disc pl-5 space-y-1">
-            <li>In columns, each card covering the one above it up to its name, all facing the same way. Or side by side, without covering.</li>
-            <li>Keep every name in sight, and leave a gap between columns.</li>
-            <li>Hold the phone flat above the mat and fill the picture with the cards. Even light works best: watch for glare on sleeves and foils.</li>
+            <li>One column for each pack, six in all, with the promo by itself. Each card covers the one above it up to its name.</li>
+            <li>Keep every name in sight, all facing the same way, with a finger&apos;s width between columns.</li>
+            <li>Hold the phone flat above the mat and fill the picture with the cards. Even light works best: watch for glare on foils.</li>
+            <li>A mat with a picture on it is fine. If cards go missing, a plain sheet under them helps.</li>
             <li>Too many for one picture? Take two, each of different cards. They add up.</li>
           </ul>
           <p className={soft}>The photo is read on this phone and isn&apos;t sent anywhere.</p>
@@ -127,7 +131,7 @@ export function MatPhoto({ picks, onPicks, onDone }: { picks: string[]; onPicks:
           {step.at === "done" && !spots.length && <p className="text-sm">No cards were found. Check that the right set is picked, that the names are in sight, and that the cards fill the picture.</p>}
           {step.at === "done" && spots.length > 0 && (
             <>
-              <p className={`text-sm ${soft}`}>Count them against your pool: a prerelease pool is usually 84 cards with the promo. Tap a card, here or in the picture, to change it.</p>
+              <p className={`text-sm ${soft}`}>Count them against your pool: a prerelease pool is usually six packs of 14 and the promo, 85 in all. Tap a card, here or in the picture, to change it.</p>
               <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {columns.map((l, i) => (
                   <section key={l[0].key} aria-label={`Column ${i + 1}`} className={`${panelCls} overflow-hidden`}>

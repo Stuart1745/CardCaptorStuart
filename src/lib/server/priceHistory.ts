@@ -8,6 +8,7 @@ import { backUp } from "./backups";
 import { readCollection } from "./collection";
 import { ConflictError, commit, getDoc, listDocs, type Write } from "./firestore";
 import { checkJumps } from "./jumps";
+import { scryfall } from "./scryfall";
 import { checkWants } from "./wants";
 
 /** Dollars for normal, foil and etched */
@@ -18,9 +19,9 @@ export async function scryfallPrices(ids: string[]): Promise<Prices> {
   const out: Prices = new Map(), num = (s?: string | null) => (s ? parseFloat(s) : null);
   for (let i = 0; i < ids.length; i += 75) {
     for (let tries = 0; ; tries++) {
-      await new Promise(r => setTimeout(r, tries ? 5000 * tries : 520));
-      const res = await fetch("https://api.scryfall.com/cards/collection", {
-        method: "POST", cache: "no-store", signal: AbortSignal.timeout(20_000),
+      if (tries) await new Promise(r => setTimeout(r, 5000 * tries));
+      const res = await scryfall("https://api.scryfall.com/cards/collection", {
+        method: "POST", cache: "no-store",
         headers: { "User-Agent": "CardcaptorStuart/1.0 (+https://ccs.stuartrampy.me)", Accept: "application/json", "Content-Type": "application/json" },
         body: JSON.stringify({ identifiers: ids.slice(i, i + 75).map(id => ({ id })) }),
       }).catch(() => null);

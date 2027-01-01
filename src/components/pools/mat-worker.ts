@@ -49,6 +49,7 @@ async function limit(picks: string[]) {
   titles = null;
   for (let i = 0; i < info.count; i++) if (test(i)) rows.push(i);
   if (!picks.length || rows.length > MOST) return post({ type: "failed", message: "Pick just the set you opened. Reading a whole mat needs to know which cards it can be." });
+  if (!rows.length) return post({ type: "failed", message: "The scanner doesn't have that set's cards yet. New sets are added once their pictures are out, so try again in a day or two." });
   matcher.limit(Int32Array.from(rows));
   const got: { row: number; picture: Pixels }[] = []; let next = 0, done = 0;
   await Promise.all(Array.from({ length: AT_ONCE }, async () => {
