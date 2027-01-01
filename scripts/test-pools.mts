@@ -2,6 +2,7 @@
 import type { BrewCard } from "../src/lib/brew";
 import { DECK_SIZE, basicsIn, byShade, castable, colorsOf, count, deckOf, deckSize, foiled, forCollection, intoPool, landsIn, move, newPool, poolCards, record, recordText, shadeOf, suggestBasics, without } from "../src/lib/pools";
 import { deckSheet, poolSheet, valueReport } from "../src/lib/printLists";
+import { adviseDecks, adviseOn, landsOf, ratingsFrom, withAdvice, type Ratings } from "../src/lib/poolAdvice";
 import { Sums } from "../src/lib/scan/dots";
 import { Titles, above, gray, middleOf, shrink, turned } from "../src/lib/scan/mat";
 import type { Pixels, Quad } from "../src/lib/scan/vision";
@@ -106,6 +107,33 @@ ok("record", recordText([r(2, 0), r(2, 1), r(1, 2)]) === "2-1" && recordText([r(
   ok("adds up", r.worth === 50 * 3 + 12 + 2.5 && r.cards === 18 && r.small.cards === 10 && r.unpriced === 3 && r.paid === 60 && r.paidFor === 2, r);
   ok("named, small and unpriced are everything", r.rows.reduce((n, x) => n + x.total, 0) + r.small.worth === r.worth && r.rows.reduce((n, x) => n + x.qty, 0) + r.small.cards + r.unpriced === r.cards);
   ok("wish lists aren't owned", !r.binders.some(b => b.name === "Wish"));
+}
+// --- Suggested decks ---
+{
+  const r = ratingsFrom({ Good: [0.65, 10000], Fair: [0.55, 10000], "Rare // Back": [0.95, 10], Poor: [0.45, 10000] });
+  ok("ratings are points against the average", Math.abs(r.Good[0] - 9.6) < 0.2 && Math.abs(r.Fair[0]) < 0.2 && r.Poor[0] < -9, r);
+  ok("a card hardly seen stays near the middle, by its front name", r.Rare[0] > 0 && r.Rare[0] < 2, r.Rare);
+  // White and blue are good, red has one great card, green is deep but bad
+  const cards: BrewCard[] = [], points: Record<string, [number, number]> = {};
+  const put = (name: string, cost: string, pts: number, o = {}) => { cards.push(card(name, cost, { printing: name, cmc: (cost.match(/\{\w\}/g) ?? []).length + Number(cost.match(/\{(\d)\}/)?.[1] ?? 1) - 1, type: "Creature — Test", ...o })); points[name] = [pts, 5000]; };
+  for (let i = 0; i < 14; i++) { put(`W${i}`, `{${1 + (i % 4)}}{W}`, 2 - i / 10); put(`U${i}`, `{${1 + (i % 4)}}{U}`, 1.5 - i / 10); put(`G${i}`, `{${1 + (i % 4)}}{G}`, -3); }
+  put("Dragon", "{4}{R}", 9); put("Twin Dragon", "{3}{R}{R}", 9); put("Either", "{1}{W/B}", 1, { cmc: 2 }); put("Dual", "", 0.2, { type: "Land", ci: "WU" }); put("Wrong Dual", "", 5, { type: "Land", ci: "BR" });
+  const rate = { set: "tst", from: "sealed", games: 1, cards: points } as Ratings, a = adviseDecks(cards, rate), best = a[0], has = (x: typeof best, n: string) => x.deck.some(d => d.card.name === n);
+  ok("the deep, strong colors win", best.colors === "WU" && !a.some(x => x.colors === "R"), a.map(x => x.colors + (x.splash ?? "") + x.score.toFixed(1)));
+  ok("a deck is 40 cards with 17 lands", best.deck.reduce((n, x) => n + x.qty, 0) + Object.values(best.basics).reduce((n, x) => n + x!, 0) === 40 && landsOf(best) === 17, [best.basics, landsOf(best)]);
+  ok("its dual is in, another's isn't", has(best, "Dual") && !has(best, "Wrong Dual"));
+  ok("no basics of a color it isn't", Object.entries(best.basics).every(([c, n]) => !n || (best.colors + (best.splash ?? "")).includes(c)), best.basics);
+  points.Dragon = [30, 5000];
+  const s = adviseDecks(cards, rate)[0];
+  ok("a splash only for a card worth it, one symbol only, with three lands", s.splash === "R" && has(s, "Dragon") && !has(s, "Twin Dragon") && s.basics.R === 3, [s.colors, s.splash, s.basics]);
+  const held = cards.map(c => (c.name === "G3" ? { ...c, board: "main" as const } : c)), k = adviseOn(held, rate, true);
+  ok("cards to keep are in every build", k.length > 0 && k.every(x => has(x, "G3")) && !adviseOn(held, rate, false).slice(0, 1).some(x => has(x, "G3")));
+  const built = withAdvice(held, best);
+  ok("building it moves the cards and loses none", count(built) === count(cards) && count(built, "main") === best.deck.reduce((n, x) => n + x.qty, 0), [count(built), count(cards)]);
+  ok("too few cards is no deck", adviseDecks(cards.slice(0, 20), rate).length === 0);
+  const b = suggestBasics([card("A", "{1}{B}{B}", { qty: 20, board: "main" }), card("H", "{U/B}{R/B}", { qty: 3, board: "main" })]);
+  ok("a cost with a choice asks for no third color", b.B === 17 && !b.U && !b.R, b);
+  ok("nor is the deck that color", colorsOf([card("A", "{B}", { qty: 9, board: "main" }), card("R", "{R}", { qty: 9, board: "main" }), card("H", "{W/B}", { board: "main" })]) === "BR");
 }
 console.log(`${good} passed, ${bad} failed`);
 if (bad) process.exit(1);

@@ -63,6 +63,7 @@ const nextConfig: NextConfig = {
   // The archetypes API reads precomputed 17Lands public-dataset stats and MTGJSON pack contents from disk at
   // request time; make sure they ship with the server bundle.
   outputFileTracingIncludes: {
+    '/api/limited': ['./data/limited-stats/**/*.json', './data/limited-guess/**/*.json'],
     '/api/archetypes': ['./data/limited-stats/**/*.json', './data/pack-contents/**/*.json'],
     // Never list public/ files here: App Hosting then skips copying the rest of public/
     '/api/content-notes': ['./data/content-notes.json'],

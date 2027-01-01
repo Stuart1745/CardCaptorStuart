@@ -9,6 +9,8 @@ streams game_data_public.{SET}.PremierDraft.csv.gz and writes data/limited-stats
   - colorPairs: win rate + games by main deck colors ("WU", "WBG", ...)
   - cards: GIH WR, GP WR, OH WR, GNS WR, IWD and game counts per card
   - ata: average pick taken at, from draft_data (with --with-draft)
+  - sealed: games, win rate and GIH WR per card in sealed games, from the Sealed file (a pool's
+    deck suggestions use it)
 Files are only re-processed when 17Lands' Last-Modified changes (tracked in manifest.json),
 so the weekly job is cheap and picks up new sets on its own once 17Lands publishes them.
 
@@ -37,9 +39,13 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-BASE = "https://17lands-public.s3.amazonaws.com/analysis_data"
-GAME_URL = BASE + "/game_data/game_data_public.{set}.PremierDraft.csv.gz"
-DRAFT_URL = BASE + "/draft_data/draft_data_public.{set}.PremierDraft.csv.gz"
+# Where the links on 17lands.com/public_datasets go. They moved here from S3 in November 2026.
+BASE = "https://data.17landscapes.com/analysis_data"
+GAME_URL = BASE + "/game_data/game_data_public.{set}.{event}.csv.gz"
+DRAFT_URL = BASE + "/draft_data/draft_data_public.{set}.{event}.csv.gz"
+# Names of one kind of event, the first that exists is used (sets from FRA on have only the combined files)
+DRAFTS = ("PremierDraft", "PremierDraftCombined")
+SEALED = ("Sealed", "SealedCombined")
 SCRYFALL_SETS = "https://api.scryfall.com/sets"
 UA = {"User-Agent": "ccs-limited-stats/1.0", "Accept": "*/*"}
 DRAFTABLE_TYPES = {"expansion", "core", "masters", "draft_innovation", "funny"}
@@ -71,6 +77,16 @@ def head_last_modified(url: str) -> str | None:
         if e.code in (403, 404):
             return None
         raise
+
+
+def published(code: str, events: tuple[str, ...]) -> tuple[str, str] | None:
+    """(event name, Last-Modified) of a set's game data, or None if there is none."""
+    for event in events:
+        modified = head_last_modified(GAME_URL.format(set=code, event=event))
+        time.sleep(0.1)
+        if modified:
+            return event, modified
+    return None
 
 
 def download(url: str, dest: Path) -> None:
@@ -194,16 +210,27 @@ def build_ata(path: Path) -> dict[str, float]:
     return {name: round(s / n, 2) for name, (n, s) in totals.items() if n}
 
 
-def build_set(code: str, modified: str, with_draft: bool) -> tuple[str, dict]:
-    """Download and summarize one set (runs in a worker process)."""
+def build_sealed(code: str, event: str, modified: str) -> dict:
+    """What a set's cards did in sealed games."""
+    with tempfile.TemporaryDirectory() as tmp:
+        gz = Path(tmp) / "sealed.csv.gz"
+        download(GAME_URL.format(set=code, event=event), gz)
+        stats = build_game_stats(gz)
+    return {
+        "event": event, "modified": modified, "games": stats["games"], "winRate": stats["winRate"],
+        "cards": {n: [c["gihWr"], c["gihGames"]] for n, c in stats["cards"].items() if c["gihGames"]},
+    }
+
+
+def build_drafts(code: str, event: str, modified: str, with_draft: bool) -> dict:
     with tempfile.TemporaryDirectory() as tmp:
         gz = Path(tmp) / "game.csv.gz"
-        download(GAME_URL.format(set=code), gz)
+        download(GAME_URL.format(set=code, event=event), gz)
         stats = build_game_stats(gz)
         gz.unlink()
         ata_modified = None
         if with_draft:
-            draft_url = DRAFT_URL.format(set=code)
+            draft_url = DRAFT_URL.format(set=code, event=event)
             ata_modified = head_last_modified(draft_url)
             if ata_modified:
                 dgz = Path(tmp) / "draft.csv.gz"
@@ -211,10 +238,9 @@ def build_set(code: str, modified: str, with_draft: bool) -> tuple[str, dict]:
                 for name, ata in build_ata(dgz).items():
                     if name in stats["cards"]:
                         stats["cards"][name]["ata"] = ata
-
-    out = {
+    return {
         "set": code,
-        "format": "PremierDraft",
+        "format": event,
         "generatedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "source": {
             "name": "17Lands public datasets",
@@ -225,6 +251,16 @@ def build_set(code: str, modified: str, with_draft: bool) -> tuple[str, dict]:
         },
         **stats,
     }
+
+
+def build_set(code: str, draft: tuple[str, str] | None, sealed: tuple[str, str] | None, with_draft: bool) -> tuple[str, dict]:
+    """Download and summarize what changed of one set (runs in a worker process)."""
+    path = OUT_DIR / f"{code}.json"
+    old = json.loads(path.read_text("utf-8")) if path.exists() else {}
+    out = build_drafts(code, *draft, with_draft) if draft else {k: v for k, v in old.items() if k != "sealed"}
+    had = build_sealed(code, *sealed) if sealed else old.get("sealed")
+    if had:
+        out["sealed"] = had
     return code, out
 
 
@@ -248,23 +284,30 @@ def main() -> int:
     log(f"Checking {len(sets)} set(s)")
 
     # Cheap, polite, serial HEAD checks decide what needs rebuilding.
-    todo: list[tuple[str, str]] = []
+    todo: list[tuple[str, tuple[str, str] | None, tuple[str, str] | None]] = []
+    known = answered = 0
     for code in sets:
-        modified = head_last_modified(GAME_URL.format(set=code))
-        time.sleep(0.2)
-        if modified is None:
-            continue
         prev = manifest["sets"].get(code, {})
-        # draftChecked: ATA was attempted (17Lands may not publish draft data, e.g. KHM)
-        if not args.force and prev.get("gameDataModified") == modified and (
-                prev.get("hasAta") or prev.get("draftChecked") or not args.with_draft):
+        draft, sealed = published(code, DRAFTS), published(code, SEALED)
+        known += bool(prev)
+        answered += bool(prev and draft)
+        # A sealed file alone isn't enough: the rest of the site needs the draft numbers
+        if draft is None:
             continue
-        todo.append((code, modified))
-    log(f"Rebuilding {len(todo)} set(s) with {max(1, args.jobs)} worker(s): {', '.join(c for c, _ in todo) or '-'}")
+        # draftChecked: ATA was attempted (17Lands may not publish draft data, e.g. KHM)
+        new_draft = args.force or prev.get("gameDataModified") != draft[1] or not (
+            prev.get("hasAta") or prev.get("draftChecked") or not args.with_draft)
+        new_sealed = sealed is not None and (args.force or prev.get("sealedModified") != sealed[1])
+        if new_draft or new_sealed:
+            todo.append((code, draft if new_draft else None, sealed if new_sealed else None))
+    if known and not answered:
+        log("None of the files the site already has data from can be found. 17Lands has moved them: see the links on https://www.17lands.com/public_datasets")
+        return 1
+    log(f"Rebuilding {len(todo)} set(s) with {max(1, args.jobs)} worker(s): {', '.join(t[0] for t in todo) or '-'}")
 
     changed = failed = 0
     with ProcessPoolExecutor(max_workers=max(1, args.jobs)) as pool:
-        futures = {pool.submit(build_set, code, modified, args.with_draft): code for code, modified in todo}
+        futures = {pool.submit(build_set, *t, args.with_draft): t[0] for t in todo}
         for fut in as_completed(futures):
             code = futures[fut]
             try:
@@ -275,12 +318,14 @@ def main() -> int:
                 continue
             (OUT_DIR / f"{code}.json").write_text(
                 json.dumps(out, separators=(",", ":"), ensure_ascii=False) + NL, "utf-8", newline=NL)
+            sealed = out.get("sealed")
             manifest["sets"][code] = {
+                **({"sealedModified": sealed["modified"], "sealedGames": sealed["games"]} if sealed else {}),
                 "gameDataModified": out["source"]["gameDataModified"],
                 "games": out["games"],
                 "cards": len(out["cards"]),
                 "hasAta": bool(out["source"]["draftDataModified"]),
-                "draftChecked": args.with_draft,
+                "draftChecked": args.with_draft or manifest["sets"].get(code, {}).get("draftChecked", False),
                 "generatedAt": out["generatedAt"],
             }
             save_manifest(manifest)  # after every set, so an interrupted run keeps its progress

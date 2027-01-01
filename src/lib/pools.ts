@@ -74,7 +74,7 @@ export const byShade = (cards: BrewCard[], only: string[] = []): { shade: Shade;
     return l.length ? [{ shade, label, cards: l, count: count(l) }] : [];
   });
 /** Whether these colors can pay for it. Costs with a choice need only one side of it. */
-export function castable(c: BrewCard, only: string[]): boolean {
+export function castable(c: Pick<BrewCard, "type" | "ci" | "cost">, only: string[]): boolean {
   if (!only.length) return true;
   if (isLand(c)) return [...c.ci].every(x => only.includes(x));
   const needs = (c.cost ?? "").split(" // ")[0].match(/\{[^}]+\}/g) ?? [];
@@ -82,10 +82,17 @@ export function castable(c: BrewCard, only: string[]): boolean {
 }
 export const deckByCost = (cards: BrewCard[]) => byCost(cards.filter(c => c.board === "main"));
 
-/** Basics to fill the deck up to 40, shared out by the mana symbols in it. At least 17 lands unless the deck is already fuller. */
-export function suggestBasics(cards: BrewCard[], size = DECK_SIZE): Basics {
+/** The colored symbols of these cards, each with the colors that pay for it. One that either of two colors can pay asks for no color the deck doesn't need anyway. */
+function symbolsOf(cards: BrewCard[], only?: string[]): { c: BrewCard; l: string[] }[] {
+  const all = cards.flatMap(c => ((c.cost ?? "").match(/\{[^}]+\}/g) ?? []).map(s => ({ c, l: COLORS.filter(x => s.includes(x)) as string[] }))).filter(x => x.l.length);
+  const own = new Set<string>(only ?? all.flatMap(x => (x.l.length === 1 ? x.l : [])));
+  return all.map(x => { const mine = x.l.filter(y => own.has(y)); return { c: x.c, l: mine.length ? mine : only ? [] : x.l }; });
+}
+
+/** Basics to fill the deck up to 40, shared out by the mana symbols in it. At least 17 lands unless the deck is already fuller. `only`: the deck's colors, if they're known. */
+export function suggestBasics(cards: BrewCard[], size = DECK_SIZE, only?: string[]): Basics {
   const main = cards.filter(c => c.board === "main"), need = Math.max(0, size - count(main)), pips: Record<string, number> = {};
-  for (const c of main) for (const s of (c.cost ?? "").match(/\{[^}]+\}/g) ?? []) { const l = COLORS.filter(x => s.includes(x)); for (const x of l) pips[x] = (pips[x] ?? 0) + c.qty / l.length; }
+  for (const { c, l } of symbolsOf(main, only)) { for (const x of l) pips[x] = (pips[x] ?? 0) + c.qty / l.length; }
   const used = COLORS.filter(c => pips[c]), all = used.reduce((n, c) => n + pips[c], 0);
   if (!need || !all) return {};
   const share = used.map(c => ({ c, exact: (need * pips[c]) / all })), out: Basics = {};
@@ -114,7 +121,9 @@ export const recordText = (rounds: Round[]) => { const r = record(rounds); retur
 /** The colors of the deck, the most used first. A color with only a card or two comes with a small letter, as a splash does. */
 export function colorsOf(cards: BrewCard[]): string {
   const n: Record<string, number> = {};
-  for (const c of cards) if (c.board === "main" && !isLand(c)) for (const x of COLORS) if ((c.cost ?? "").includes(x)) n[x] = (n[x] ?? 0) + c.qty;
+  const seen = new Map<BrewCard, Set<string>>();
+  for (const { c, l } of symbolsOf(cards.filter(c => c.board === "main" && !isLand(c)))) { const s = seen.get(c) ?? new Set(); for (const x of l) s.add(x); seen.set(c, s); }
+  for (const [c, s] of seen) for (const x of s) n[x] = (n[x] ?? 0) + c.qty;
   const l = COLORS.filter(c => n[c]).sort((a, b) => n[b] - n[a]);
   return l.map(c => (n[c] <= 2 && l.length > 2 ? c.toLowerCase() : c)).join("");
 }

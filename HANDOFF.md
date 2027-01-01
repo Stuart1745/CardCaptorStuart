@@ -364,6 +364,17 @@ Every save of a Deck Hub deck keeps the version before in `decks/{id}/history`, 
 - Measured on made-up photos of two sets (real card pictures with perspective, tilt, glare, blur; 400 cards): 393 right, no wrong card shown as sure, 12 s on a laptop. Not yet tried on a real mat.
 - Test: `npm run test:pools`.
 
+### Deck suggestions
+
+"Suggest a deck" on an event pool (`components/pools/PoolAdvice.tsx`, rules in `src/lib/poolAdvice.ts`, numbers from `/api/limited?set=HOB`): the best build for each pair of colors, with a splash or a third color only where it pays. Cards already in the deck can be kept. "Build this deck" can be undone.
+
+- **Numbers:** the `sealed` part of `data/limited-stats/{SET}.json` (17Lands public data); draft numbers for draft pools and for sets without sealed games. A card's rating is its win rate in hand against the average card's, in points, drawn to the middle when seldom seen.
+- **Sets too new for 17Lands** (every prerelease): `data/limited-guess/{SET}.json` from `scripts/guess_ratings.py`, a linear model of cost, size, rarity and common phrases (`scripts/guess-weights.json`, fitted with `--fit`). Correlation 0.45 with what cards turned out to do on sets it hadn't seen; rarity alone 0.34. The page says it's a guess. The weekly job makes these from 45 days before release, and drops them once there are numbers.
+- **Weights:** from 285,000 sealed decks (19 sets, 1.1 million games), player skill taken out. A point of card rating on one of 23 cards is worth 0.13 points of win rate, a splash costs 1.6, a third color 2.1. 16 and 17 lands do the same, 18 worse. Curve and creature count only matter when odd.
+- **Checked** on 28,500 pools it wasn't rated from: players with 16+ of its 23 cards won 2.5 points more than their skill predicts, those with 8 or fewer 1.8 less. With guesses only: +1.5 and -0.7, and players' own picks were better than the guess.
+- **Not Draftsim:** its terms (September 2026) don't allow its ratings in anything made available to others. Don't fetch or copy them.
+- It knows nothing of cards that work together. Test: `npm run test:pools`.
+
 ### Lists to print
 
 Rules in `src/lib/printLists.ts`, the white page in `src/components/print/Paper.tsx`. Printing and saving as a PDF are the browser's own; the menu, footer and controls are `print:hidden`.
@@ -478,7 +489,8 @@ Hardcoded archetypes: `TLA`, `FIN`, `NEO`, `ECL`, `UNF`, `KTK`, `MH2`, `SOS`, `M
 
 17Lands' site APIs say their data is "only for use on 17Lands.com"; only the **public datasets** (17lands.com/public_datasets, CC BY 4.0) are allowed elsewhere. So the app never calls 17Lands at runtime:
 
-- `scripts/build_limited_stats.py` (Python stdlib) streams `game_data_public.{SET}.PremierDraft.csv.gz` (+ `draft_data` with `--with-draft`) and writes `data/limited-stats/{SET}.json`: color-pair win rates, per-card GIH WR / GP WR / OH WR / GNS WR / IWD, and ATA. Incremental via `manifest.json` (17Lands Last-Modified).
+- The files moved in November 2026 to the address in `BASE` (it's where the links on the public datasets page go). If they move again the weekly job fails with a message, instead of finding nothing new.
+- `scripts/build_limited_stats.py` (Python stdlib) streams `game_data_public.{SET}.PremierDraft.csv.gz` (or `PremierDraftCombined`; and `Sealed` or `SealedCombined` for the `sealed` part) (+ `draft_data` with `--with-draft`) and writes `data/limited-stats/{SET}.json`: color-pair win rates, per-card GIH WR / GP WR / OH WR / GNS WR / IWD, and ATA. Incremental via `manifest.json` (17Lands Last-Modified).
 - `.github/workflows/limited-stats.yml` runs it Mondays 09:17 UTC (and on demand, with optional set list / force), committing only real changes — which redeploys.
 - `route.ts` reads the file (`loadLimitedStats`); `next.config.ts` `outputFileTracingIncludes` ships the folder with the API route.
 - Tiers = quintiles of color-pair win rate, ignoring combos with < 1% of the top pair's games. Card picks use GIH WR (≥ 200 games).

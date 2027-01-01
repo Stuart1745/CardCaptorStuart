@@ -47,6 +47,11 @@ jobs:
           if [ "$FORCE" = "true" ]; then args="$args --force"; fi
           python -I scripts/build_limited_stats.py $args
 
+      - name: Guess card strength for sets without numbers yet (Scryfall)
+        # After the stats, which say which sets those are
+        if: ${{ !cancelled() }}
+        run: python -I scripts/guess_ratings.py
+
       - name: Build pack contents (MTGJSON)
         if: ${{ !cancelled() }}
         env:
@@ -82,7 +87,7 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/limited-stats data/pack-contents data/content-notes.json public/build
+          git add data/limited-stats data/limited-guess data/pack-contents data/content-notes.json public/build
           git commit -m "chore: refresh limited stats, pack contents and content warnings"
           git pull --rebase
           git push

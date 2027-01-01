@@ -6,7 +6,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Camera, ClipboardPaste, Eye, Minus, Plus, ScanLine, Sparkles, Trash2, Undo2 } from "lucide-react";
+import { ArrowLeft, Camera, ClipboardPaste, Eye, Minus, Plus, ScanLine, Sparkles, Trash2, Undo2, Wand2 } from "lucide-react";
 import { pictureOf, tally, type BrewCard } from "@/lib/brew";
 import { cardKey } from "@/lib/cardName";
 import { cardPrice, collectionCall, formatPrice, pricePrintings, type PriceRows } from "@/lib/cardPrices";
@@ -14,6 +14,7 @@ import type { Card } from "@/lib/cardSearch";
 import { isList } from "@/lib/collection";
 import { parseDecklist } from "@/lib/decks";
 import { BASIC_OF, COLORS, DECK_SIZE, LANDS, basicsIn, byShade, colorsOf, count, deckByCost, deckOf, deckSize, foiled, forCollection, intoPool, landsIn, move, poolCards, recordText, suggestBasics, without, type Opened, type Round } from "@/lib/pools";
+import { withAdvice } from "@/lib/poolAdvice";
 import { track } from "@/lib/usage";
 import { BinderField } from "../collection/BinderPicker";
 import { StoreNotice } from "../collection/StoreNotice";
@@ -26,6 +27,7 @@ import { ManaIcon } from "../ManaIcon";
 import { Choices, Cost, frontOf, good, panelCls, soft, warm } from "../brew/parts";
 import { cardsByName, fromLines } from "../brew/cardsByName";
 import { MatPhoto } from "./MatPhoto";
+import { CardStrength, PoolAdvice, useRatings } from "./PoolAdvice";
 import { Colors } from "./PoolList";
 import { dropPool, usePool, type PoolsApi } from "./usePools";
 
@@ -41,6 +43,7 @@ export function PoolView({ id, api, cards: cardsApi }: { id: string; api: PoolsA
   const [mode, setMode] = useState<"photo" | "scan" | null>(null), [dialog, setDialog] = useState<"paste" | "keep" | "edit" | "delete" | null>(null), [open, setOpen] = useState<BrewCard | null>(null);
   const [busy, setBusy] = useState(false), [problem, setProblem] = useState<string | null>(null), [said, setSaid] = useState<string | null>(null);
   const [lands, setLands] = useState<Partial<Record<keyof typeof BASIC_OF, Card>>>({});
+  const [advice, setAdvice] = useState(false), { ratings, again: ratingsAgain } = useRatings(pool);
   const wantLands = !!pool && basicsIn(pool.basics) > 0;
   useEffect(() => { if (!wantLands) return; let gone = false; cardsByName(Object.values(BASIC_OF)).then(m => { if (!gone) setLands(Object.fromEntries(COLORS.flatMap(c => { const k = m.get(cardKey(BASIC_OF[c])); return k ? [[c, k]] : []; }))); }).catch(() => { /* their names will do */ }); return () => { gone = true; }; }, [wantLands]);
   const deck = useMemo(() => pool && deckOf(pool, lands), [pool, lands]);
@@ -134,6 +137,8 @@ export function PoolView({ id, api, cards: cardsApi }: { id: string; api: PoolsA
             <p className="tabular-nums"><strong className={`text-xl ${size === DECK_SIZE ? good : size > DECK_SIZE ? warm : ""}`}>{size}</strong><span className={soft}> of {DECK_SIZE} in the deck · {total} opened</span></p>
             <div className="lg:hidden"><Choices label="Side" options={[["pool", "Pool"], ["deck", "Deck"]] as const} value={side} onPick={setSide} /></div>
           </div>
+          {advice ? <PoolAdvice pool={pool} ratings={ratings} again={ratingsAgain} onClose={() => setAdvice(false)} onUse={a => { change(p => ({ cards: withAdvice(p.cards, a), basics: a.basics }), "building a suggested deck"); setAdvice(false); setSide("deck"); setSaid("The deck is built. Tap cards to change it, or Undo to have your own back."); track("pool advice used", { colors: a.colors.length, splash: !!a.splash, from: ratings && typeof ratings !== "string" ? ratings.from : "none" }); }} />
+            : total >= 30 && <button type="button" onClick={() => { setAdvice(true); setSaid(null); }} className={count(pool.cards, "main") ? neutralBtn : primaryBtn}><Wand2 className="w-4 h-4" aria-hidden /> Suggest a deck</button>}
           <div className="grid lg:grid-cols-2 gap-8">{poolPane}{deckPane}</div>
           <div className={`p-4 flex flex-wrap items-center justify-between gap-3 ${panelCls}`}>
             {pool.kept ? <p className="text-sm">In your collection since {longDate(pool.kept.at)}, in <strong>{pool.kept.to}</strong>.</p> : <p className="text-sm">Keeping these cards? Put the whole pool in your collection when the event is over.</p>}
@@ -150,6 +155,7 @@ export function PoolView({ id, api, cards: cardsApi }: { id: string; api: PoolsA
           <img src={pictureOf(open.printing, "large")} alt={open.name} className="w-full max-w-[20rem] mx-auto rounded-[4.5%/3.2%]" />
           <div className="flex flex-col gap-2 items-stretch">
             <p className="flex items-center gap-2">{open.type} <Cost text={open.cost} /></p>
+            <CardStrength card={open} ratings={ratings} />
             <button type="button" onClick={() => { tap(open); setOpen(null); }} className={primaryBtn}>{open.board === "main" ? "Take out of the deck" : "Put in the deck"}</button>
             <button type="button" onClick={() => { change(p => ({ cards: foiled(p.cards, open) }), "changing the finish"); setOpen(null); }} className={neutralBtn}>{open.foil ? "It isn't foil" : "It's foil"}</button>
             <button type="button" onClick={() => { change(p => ({ cards: without(p.cards, open) }), `removing ${frontOf(open.name)}`); setOpen(null); }} className={quietBtn}><Trash2 className="w-4 h-4" aria-hidden /> {open.qty > 1 ? "Take one out of the pool" : "Take it out of the pool"}</button>
