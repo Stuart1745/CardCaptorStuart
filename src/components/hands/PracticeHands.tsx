@@ -1,84 +1,62 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-import { Undo2 } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
 import type { Deck } from "@/lib/decks";
-import { chance, draw, HAND, isLand, jobsOf, keep, libraryOf, mulligan, newHand, play, takeBack, toBottom, type HandCard, type Practice } from "@/lib/hands";
+import { chance, HAND, isLand, jobsOf, keep, libraryOf, mulligan, newHand, toBottom, type HandCard, type Practice } from "@/lib/hands";
+import { track } from "@/lib/usage";
 import { Dialog, plural } from "../collection/ui";
 import { inputCls, neutralBtn, primaryBtn, quietBtn } from "../formStyles";
+import { PlayTable } from "./PlayTable";
+import { CardButton, Face, grid, panelCls } from "./parts";
 
 const pct = (p: number) => (p > 0 && p < 0.01 ? "under 1%" : p > 0.99 && p < 1 ? "over 99%" : `${Math.round(p * 100)}%`);
-const grid = "grid grid-cols-[repeat(auto-fill,minmax(5.25rem,1fr))] sm:grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-2 sm:gap-3";
-
-function CardButton({ c, picked, onClick, label }: { c: HandCard; picked?: boolean; onClick: () => void; label: string }) {
-  return (
-    <button type="button" onClick={onClick} aria-pressed={picked} aria-label={label}
-      className={`relative w-full aspect-[488/680] rounded-[4.5%/3.2%] overflow-hidden bg-paper-200 dark:bg-paper-800 shadow-sm ring-1 ring-paper-900/10 dark:ring-white/10 hover:ring-2 hover:ring-sakura-500 transition-[opacity,box-shadow] duration-150 ${picked ? "opacity-50 !ring-4 !ring-sakura-500" : ""}`}>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      {c.card.image ? <img src={c.card.image} alt="" className="w-full h-full object-cover" /> : <span className="flex h-full items-center p-2 text-sm font-semibold">{c.card.name}</span>}
-    </button>
-  );
+/** A game is kept in this tab until it is closed, so a reload or a look at another page doesn't lose it */
+const KEPT = "ccs-practice";
+const listOf = (deck: Deck) => deck.format + deck.cards.map(c => `${c.qty} ${c.name} ${c.board}`).join("|");
+function lastGame(deck: Deck): Practice | null {
+  try { const k = JSON.parse(sessionStorage.getItem(KEPT) ?? "null"); return k?.id === deck.id && k.list === listOf(deck) ? k.game : null; } catch { return null; }
 }
+/** How many moves back undo goes */
+const UNDO = 200;
 
-/** Shuffle up a deck: opening hands, mulligans, and draws to see how it plays out. */
+/** Shuffle up a deck: opening hands and mulligans, then the game itself, played alone. */
 export function PracticeHands({ deck }: { deck: Deck }) {
-  const [p, setP] = useState<Practice>(() => newHand(deck));
-  const [bottom, setBottom] = useState<number[]>([]);
-  const [open, setOpen] = useState<HandCard | null>(null);
+  const [p, setP] = useState<Practice>(() => lastGame(deck) ?? newHand(deck)), [past, setPast] = useState<Practice[]>([]);
+  const [bottom, setBottom] = useState<number[]>([]), [open, setOpen] = useState<HandCard | null>(null);
   const [turn, setTurn] = useState(4);
   const owed = toBottom(p.mulligans, deck), next = toBottom(p.mulligans + 1, deck);
   const lands = p.hand.filter(c => isLand(c.card)).length;
-  const go = (to: Practice) => { setP(to); setBottom([]); setOpen(null); };
-  const tap = (c: HandCard) => (p.step === "bottom" ? setBottom(b => (b.includes(c.n) ? b.filter(n => n !== c.n) : b.length < owed ? [...b, c.n] : b)) : setOpen(c));
-  const inHand = !!open && p.hand.includes(open);
+  const go = (to: Practice) => { setP(to); setPast([]); setBottom([]); };
+  const tap = (c: HandCard) => setBottom(b => (b.includes(c.n) ? b.filter(n => n !== c.n) : b.length < owed ? [...b, c.n] : b));
+  useEffect(() => { try { if (p.step === "playing") sessionStorage.setItem(KEPT, JSON.stringify({ id: deck.id, list: listOf(deck), game: p })); else sessionStorage.removeItem(KEPT); } catch { /* full, or private mode */ } }, [deck, p]);
+  const odds = <Odds deck={deck} turn={turn} onTurn={setTurn} />;
 
+  if (p.step === "playing") return (
+    <PlayTable p={p} go={to => { if (to === p) return; setPast(l => [...l, p].slice(-UNDO)); setP(to); }} undo={past.length ? () => { setP(past[past.length - 1]); setPast(past.slice(0, -1)); } : null}
+      again={() => { track("practice", { did: "game", turns: p.turn, won: p.foe <= 0 }); go(newHand(deck)); }}>{odds}</PlayTable>
+  );
   return (
     <div className="grid gap-6 items-start lg:grid-cols-[minmax(0,1fr)_17rem]">
-      <div className="min-w-0">
-        <section aria-labelledby="hand-heading" className="bg-white dark:bg-paper-900 rounded-2xl border border-paper-200 dark:border-paper-800 shadow-sm p-4 md:p-6">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 mb-4">
-            <h2 id="hand-heading" className="font-brand font-bold text-lg">{p.step === "playing" ? (p.turn ? `Turn ${p.turn}` : "Your hand") : p.mulligans ? `Mulligan ${p.mulligans}` : "Opening hand"}</h2>
-            <p aria-live="polite" className="text-sm tabular-nums text-paper-600 dark:text-paper-300">{plural(p.hand.length, "card")}: {plural(lands, "land")}, {plural(p.hand.length - lands, "spell")}</p>
-          </div>
-          {p.hand.length > 0
-            ? <ul className={grid}>{p.hand.map(c => <li key={c.n}><CardButton c={c} picked={bottom.includes(c.n)} onClick={() => tap(c)} label={p.step === "bottom" ? `Put ${c.card.name} on the bottom` : c.card.name} /></li>)}</ul>
-            : <p className="py-8 text-center text-paper-600 dark:text-paper-300">Your hand is empty.</p>}
-          <div className="mt-5 flex flex-wrap items-center gap-2">
-            {p.step === "opening" && <>
-              <button type="button" onClick={() => (owed ? setP({ ...p, step: "bottom" }) : go(keep(p)))} className={primaryBtn}>Keep</button>
-              <button type="button" disabled={next >= HAND} onClick={() => go(mulligan(p))} className={neutralBtn}>Mulligan</button>
-              <p className="text-sm text-paper-600 dark:text-paper-300">{owed ? `Keeping this puts ${plural(owed, "card")} on the bottom.` : next ? "A mulligan costs a card." : "The first mulligan is free."}</p>
-            </>}
-            {p.step === "bottom" && <>
-              <button type="button" disabled={bottom.length !== owed} onClick={() => go(keep(p, bottom))} className={primaryBtn}>Put {owed} on the bottom</button>
-              <button type="button" onClick={() => { setP({ ...p, step: "opening" }); setBottom([]); }} className={quietBtn}>Back</button>
-              <p aria-live="polite" className="text-sm text-paper-600 dark:text-paper-300">{bottom.length < owed ? `Tap ${owed - bottom.length} more.` : "Ready."}</p>
-            </>}
-            {p.step === "playing" && <>
-              <button type="button" disabled={!p.library.length} onClick={() => go(draw(p, true))} className={primaryBtn}>Draw for turn {p.turn + 1}</button>
-              <button type="button" disabled={!p.library.length} onClick={() => go(draw(p, false))} className={neutralBtn}>Draw an extra card</button>
-              <button type="button" onClick={() => go(newHand(deck))} className={quietBtn}>New hand</button>
-            </>}
-          </div>
-        </section>
-        {p.table.length > 0 && (
-          <section aria-labelledby="table-heading" className="mt-6">
-            <h2 id="table-heading" className="font-brand font-bold text-lg mb-3">Played <span className="font-normal text-paper-500 dark:text-paper-400">({p.table.length})</span></h2>
-            <ul className={grid}>{p.table.map(c => <li key={c.n}><CardButton c={c} onClick={() => setOpen(c)} label={c.card.name} /></li>)}</ul>
-          </section>
-        )}
-      </div>
-
-      <Odds deck={deck} turn={turn} onTurn={setTurn} />
-
-      {open && (
-        <Dialog title={open.card.name} onClose={() => setOpen(null)} footer={p.step === "playing" ? <div className="flex justify-end">{inHand
-          ? <button type="button" onClick={() => go(play(p, open.n))} className={primaryBtn}>Play it</button>
-          : <button type="button" onClick={() => go(takeBack(p, open.n))} className={neutralBtn}><Undo2 className="w-4 h-4" aria-hidden /> Back to hand</button>}</div> : undefined}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          {open.card.image ? <img src={open.card.image.replace("/normal/", "/large/")} alt={open.card.name} className="mx-auto w-full max-w-[20rem] aspect-[488/680] rounded-[4.5%/3.2%]" /> : <p>{open.card.type}</p>}
-        </Dialog>
-      )}
+      <section aria-labelledby="hand-heading" className={`${panelCls} min-w-0 p-4 md:p-6`}>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 mb-4">
+          <h2 id="hand-heading" className="font-brand font-bold text-lg">{p.mulligans ? `Mulligan ${p.mulligans}` : "Opening hand"}</h2>
+          <p aria-live="polite" className="text-sm tabular-nums text-paper-600 dark:text-paper-300">{plural(p.hand.length, "card")}: {plural(lands, "land")}, {plural(p.hand.length - lands, "spell")}</p>
+        </div>
+        <ul className={grid}>{p.hand.map(c => <li key={c.n}>{p.step === "bottom" ? <CardButton c={c} picked={bottom.includes(c.n)} onClick={() => tap(c)} label={`Put ${c.card.name} on the bottom`} /> : <CardButton c={c} onClick={() => setOpen(c)} label={c.card.name} />}</li>)}</ul>
+        <div className="mt-5 flex flex-wrap items-center gap-2">
+          {p.step === "opening" ? <>
+            <button type="button" onClick={() => (owed ? setP({ ...p, step: "bottom" }) : go(keep(p)))} className={`${primaryBtn} min-h-11`}>Keep and play</button>
+            <button type="button" disabled={next >= HAND} onClick={() => go(mulligan(p))} className={`${neutralBtn} min-h-11`}>Mulligan</button>
+            <p className="text-sm text-paper-600 dark:text-paper-300">{owed ? `Keeping this puts ${plural(owed, "card")} on the bottom.` : next ? "A mulligan costs a card." : "The first mulligan is free."}</p>
+          </> : <>
+            <button type="button" disabled={bottom.length !== owed} onClick={() => go(keep(p, bottom))} className={`${primaryBtn} min-h-11`}>Put {owed} on the bottom</button>
+            <button type="button" onClick={() => { setP({ ...p, step: "opening" }); setBottom([]); }} className={`${quietBtn} min-h-11`}>Back</button>
+            <p aria-live="polite" className="text-sm text-paper-600 dark:text-paper-300">{bottom.length < owed ? `Tap ${owed - bottom.length} more.` : "Ready."}</p>
+          </>}
+        </div>
+      </section>
+      {odds}
+      {open && <Dialog title={open.card.name} onClose={() => setOpen(null)}><div className="mx-auto w-full max-w-[20rem] aspect-[488/680] rounded-[4.5%/3.2%] overflow-hidden bg-paper-200 dark:bg-paper-800"><Face c={open} /></div></Dialog>}
     </div>
   );
 }

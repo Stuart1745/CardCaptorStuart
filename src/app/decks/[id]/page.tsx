@@ -299,7 +299,7 @@ export default function DeckDetailsPage() {
             {!!deck.cards?.length && (
               <Link href={`/decks/${encodeURIComponent(deck.id)}/hands`}
                 className="flex items-center gap-2 px-3 py-1.5 text-sm bg-paper-100 dark:bg-paper-800 text-paper-700 dark:text-paper-300 rounded-lg hover:bg-paper-200 dark:hover:bg-paper-700 font-medium">
-                <Shuffle className="w-4 h-4" /> Practice hands
+                <Shuffle className="w-4 h-4" /> Practice
               </Link>
             )}
             <button type="button" onClick={() => setIsShareOpen(true)}

@@ -749,6 +749,37 @@ try {
     ok("only a card ID opens a card", s.CARD_ID.test("6904ea20-e504-47da-95a0-08739fdde260") && !s.CARD_ID.test("../sets") && (await fetch(`${SITE}/cards/nope`)).status === 404 && (await fetch(`${SITE}/cards`)).status === 200);
   }
 
+  // --- Practice: playing a deck out alone ---
+  {
+    const g = await import("../src/lib/hands");
+    const c = (name: string, qty: number, board: string, type: string, cmc: number) => ({ name, qty, board: board as "main", type, cmc });
+    const d = { format: "Commander", cards: [c("Boss", 1, "commander", "Legendary Creature", 3), c("Forest", 30, "main", "Basic Land — Forest", 0), c("Cave", 8, "main", "Land", 0), c("Elf", 41, "main", "Creature", 1), c("Bolt", 20, "main", "Instant", 1)] };
+    const everyone = [...g.libraryOf(d).map(x => x.n), 10000].sort((a, b) => a - b).join(), all = (p: ReturnType<typeof g.newHand>) => g.ZONES.flatMap(z => p[z]).filter(x => !x.token).map(x => x.n).sort((a, b) => a - b).join();
+    let p = g.keep(g.mulligan(g.newHand(d)));
+    const into = (name: string) => { const x = p.library.find(y => y.card.name === name)!; p = g.move(p, x.n, "hand"); return x.n; };
+    ok("the commander waits in the command zone, through a mulligan too", p.command.length === 1 && g.isLeader(p.command[0]) && p.life === 40 && g.startLife({ format: "Modern" }) === 20 && all(p) === everyone);
+    for (const l of ["Cave", "Forest", "Forest", "Forest", "Forest"]) p = g.play(p, into(l));
+    const before = p, boss = p.command[0];
+    p = g.play(p, boss.n, g.costOf(p, boss));
+    ok("casting taps that many lands, basics first, and the game before is untouched", g.openLands(p).map(x => x.card.name).join() === "Cave,Forest" && p.table.length === 6 && !p.command.length && g.openLands(before).length === 5 && before.command.length === 1);
+    p = g.move(p, boss.n, "command");
+    ok("a commander costs 2 more each time it is cast again", g.costOf(p, p.command[0]) === 5 && g.costOf(g.move(g.play(p, boss.n), boss.n, "command"), boss) === 7);
+    ok("no tax from the hand", g.costOf(g.move(p, boss.n, "hand"), boss) === 3);
+    const bolt = into("Bolt"); p = g.play(p, bolt, 1);
+    ok("an instant goes to the graveyard", g.zoneOf(p, bolt) === "graveyard" && g.openLands(p).length === 1 && all(p) === everyone);
+    const top = p.library[0], n = p.turn; p = g.nextTurn(p);
+    ok("a turn untaps and draws", g.openLands(p).length === 5 && p.turn === n + 1 && p.hand.at(-1) === top);
+    const elf = into("Elf"); p = g.mark(g.tap(g.play(p, elf), elf), elf, () => ({ counters: 2 }));
+    ok("a card leaving the table loses its counters and is untapped", p.table.at(-1)!.counters === 2 && p.table.at(-1)!.tapped === true && JSON.stringify(Object.keys(g.move(p, elf, "hand").hand.at(-1)!)) === '["n","card"]');
+    p = g.addTokens(g.addTokens(p, g.tokenNamed("Soldier 1/1"), 2), p.table.at(-1)!.card);
+    const tokens = p.table.filter(x => x.token), less = g.move(p, tokens[0].n, "graveyard");
+    ok("tokens are told apart, and are gone once they leave", new Set(tokens.map(x => x.n)).size === 3 && less.table.length === p.table.length - 1 && less.graveyard.length === p.graveyard.length && !g.isLeader(tokens[0]) && all(p) === everyone);
+    const a = p.library[0].n, b = p.library[1].n;
+    ok("the top card goes under, or a deeper one on top", g.move(p, a, "library").library.at(-1)!.n === a && g.move(p, b, "library", true).library[0].n === b && all(g.reshuffle(g.move(p, a, "library"))) === everyone);
+    const empty = g.nextTurn({ ...p, library: [] });
+    ok("an empty library draws nothing, and an unknown card moves nothing", empty.hand.length === p.hand.length && g.move(p, 99999, "exile") === p && g.play(p, 99999) === p);
+  }
+
   // --- Practice hands ---
   {
     const { chance, draw, keep, libraryOf, mulligan, newHand, play, takeBack, toBottom, jobsOf } = await import("../src/lib/hands");
@@ -763,7 +794,7 @@ try {
     const t = draw(draw(k, true), false), first = k.library[0];
     ok("draws from the top, and only a turn's draw counts a turn", t.turn === 1 && t.hand.length === 8 && t.hand[6] === first && all(t) === everyone);
     const pl = play(t, first.n);
-    ok("plays a card and takes it back", pl.table[0] === first && pl.hand.length === 7 && all(takeBack(pl, first.n)) === everyone && !takeBack(pl, first.n).table.length);
+    ok("plays a card and takes it back", pl.table[0].n === first.n && pl.hand.length === 7 && all(takeBack(pl, first.n)) === everyone && !takeBack(pl, first.n).table.length);
     ok("odds: known answers", Math.abs(chance(52, 4, 5, 1) - 0.341158) < 1e-6 && Math.abs(chance(60, 24, 7, 0, 7) - 1) < 1e-9 && chance(99, 0, 7, 1) === 0 && Math.abs(chance(10, 10, 20, 10) - 1) < 1e-9);
     let hits = 0; const N = 20000;
     for (let i = 0; i < N; i++) { const l = newHand(d).hand.filter(x => x.card.type.includes("Land")).length; if (l >= 2 && l <= 4) hits++; }

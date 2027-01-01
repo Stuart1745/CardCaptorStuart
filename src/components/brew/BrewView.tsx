@@ -201,7 +201,7 @@ export function BrewView({ id, api, cards: cardsApi, wantsApi, buying }: { id: s
             <div className="grid sm:grid-cols-2 gap-2">
               {one && <button type="button" onClick={() => setSheet("commander")} className={`${neutralBtn} min-h-11`}>{boss.length ? "Change the commander" : "Pick a commander"}</button>}
               <button type="button" onClick={() => setSheet("paste")} className={`${neutralBtn} min-h-11`}>Paste in a list</button>
-              <button type="button" disabled={t.size < 7} onClick={() => setSheet("hands")} className={`${neutralBtn} min-h-11`}>Practice hands</button>
+              <button type="button" disabled={t.size < 7} onClick={() => setSheet("hands")} className={`${neutralBtn} min-h-11`}>Practice</button>
               <CopyList text={brewText(brew.cards)} />
               {brew.deckId && <Link href={`/decks/${encodeURIComponent(brew.deckId)}`} className={`${neutralBtn} min-h-11`}>See it on the Deck Hub</Link>}
               <button type="button" onClick={() => setSheet("delete")} className={`${dangerBtn} min-h-11 justify-center`}>Delete this deck</button>
@@ -209,7 +209,7 @@ export function BrewView({ id, api, cards: cardsApi, wantsApi, buying }: { id: s
           </div>
         </Dialog>
       )}
-      {sheet === "hands" && <Dialog title="Practice hands" wide onClose={() => setSheet(null)}><PracticeHands deck={{ ...brew, thumbnail: "", colors: [] }} /></Dialog>}
+      {sheet === "hands" && <Dialog title="Practice" wide onClose={() => setSheet(null)}><PracticeHands deck={{ ...brew, thumbnail: "", colors: [] }} /></Dialog>}
       {sheet === "paste" && <PasteDialog onRead={async text => { const lines = parseDecklist(text); if (!lines.length) return "Paste a list first, one card a line."; try { const r = await fromLines(lines, shelf); if (!r.cards.length) return "None of those are cards Scryfall knows."; put(r.cards); setMissed(r.missed); setSheet(null); return null; } catch { return "Scryfall didn't answer. Try again in a moment."; } }} onClose={() => setSheet(null)} />}
       {sheet === "commander" && <Dialog title="Pick a commander" wide onClose={() => setSheet(null)}><PickCommander value={null} owned={null} start="any" brawl={brew.format === "Brawl"} onPick={c => {
         const at = brew.cards.find(x => cardKey(x.name) === cardKey(c.name)), base = at ? brew.cards : [...brew.cards, brewCard(c, { copy: stockOf(shelf, c.name)?.copy })], text = `${frontOf(c.name)} leads the deck`;

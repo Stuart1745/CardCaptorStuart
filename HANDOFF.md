@@ -280,9 +280,15 @@ On every deck page, for everyone who opens it, and in the MCP tool `check_deck` 
 
 ---
 
-## Practice hands
+## Practice: opening hands and playing alone
 
-`/decks/{id}/hands`, for anyone (`src/components/hands/`, shuffling and odds in `src/lib/hands.ts`): opening hands, mulligans (the first is free in Commander), draws, and the chance of having lands and each category by a turn. Nothing is saved. Test: in `test:collection`.
+`/decks/{id}/hands`, for anyone, and in the deck builder (`src/components/hands/`, the game and odds in `src/lib/hands.ts`): opening hands, mulligans (the first is free in Commander), and the chance of having lands and each category by a turn. After "Keep and play" it is a whole game played alone (`PlayTable.tsx`): turns that untap and draw, tapping, every zone, commander tax, counters, tokens, looking at, searching and milling the library, an opponent's life to count down, and undo.
+
+- **It doesn't know the cards' rules.** Lands come in untapped, and "tap 3 lands" counts lands only: not colors, mana rocks or an X. The player does the rest by tapping.
+- **Every move returns a new game**, which is what undo goes back to. The game is kept in `sessionStorage` (`ccs-practice`) until the tab is closed or the deck's list changes; nothing is sent anywhere.
+- Typed token names stay out of the usage log through `data-quiet`, which `UsageLog.tsx` respects anywhere.
+
+Test: in `test:collection`.
 
 ---
 

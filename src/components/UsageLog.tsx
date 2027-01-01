@@ -21,6 +21,7 @@ export function UsageLog() {
 const quiet = (path: string) => /^\/(events|connect|oauth|auth|login|life|decks\/games)(\/|$)/.test(path);
 const pageName = (path: string) => path.replace(/^\/(events|auth|oauth|trades)\/.+/, "/$1/…");
 const short = (s: string | null | undefined) => s?.replace(/\s+/g, " ").trim().slice(0, 60) || undefined;
+/* Elsewhere, data-quiet on an element keeps what it says out of the log */
 /** What an element is, by its tag and first classes: never what it says */
 const named = (n: Node | null) => { const el = n instanceof Element ? n : n?.parentElement; return el ? [el.tagName.toLowerCase(), ...[...el.classList].slice(0, 6)].join(".").slice(0, 120) : "gone"; };
 const vital = (m: { name: string; value: number; rating: string; navigationURL?: string }) => track("vital", {
@@ -39,7 +40,7 @@ export function Recorder({ save }: { save: (batch: UsageBatch) => Promise<void> 
     const where = () => pageName(location.pathname);
     document.addEventListener("click", e => {
       const el = e.target instanceof Element ? e.target.closest("button,a,summary,[role=button]") : null;
-      if (el) track("tap", { on: where(), kind: el.tagName.toLowerCase(), label: quiet(location.pathname) ? undefined : short(el.getAttribute("aria-label") ?? el.textContent) });
+      if (el) track("tap", { on: where(), kind: el.tagName.toLowerCase(), label: quiet(location.pathname) || el.closest("[data-quiet]") ? undefined : short(el.getAttribute("aria-label") ?? el.textContent) });
     }, on);
     // Which field was used, never what was typed into it
     document.addEventListener("change", e => {
