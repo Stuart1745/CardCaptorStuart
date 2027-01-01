@@ -167,6 +167,9 @@ export async function GET(request: Request) {
   if (host === 'moxfield.com') {
     return fail(422, 'Moxfield doesn’t let other sites read its decks. On the Moxfield deck, choose Export, copy the list (tags and all, so key cards come along) and paste it into Decklist below; paste its description too. The link has been filled in for you.');
   }
+  if (host === 'manabox.app') {
+    return fail(422, 'ManaBox doesn’t let other sites read its decks by link. In ManaBox, open the deck, tap the three dots, choose Export, and paste what it gives you into Decklist below.');
+  }
   if (host === 'archidekt.com') {
     if (!isDecks || !afterDecks || !/^[0-9]{1,12}$/.test(afterDecks)) {
       return fail(400, 'That Archidekt link doesn’t point at a deck. It should look like archidekt.com/decks/1234567.');

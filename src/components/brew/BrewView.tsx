@@ -19,6 +19,7 @@ import { useDeckCheck } from "../deckcheck/useDeckCheck";
 import { PracticeHands } from "../hands/PracticeHands";
 import { useCollection, type CollectionApi } from "../collection/useCollection";
 import { Dialog, Problem, plural, todayDate } from "../collection/ui";
+import { useFacts } from "../build/useFile";
 import { HistoryError } from "../decks/historyApi";
 import { dangerBtn, inputCls, labelCls, neutralBtn, primaryBtn, quietBtn } from "../formStyles";
 import type { BuyingApi } from "../order/useBuyingApi";
@@ -33,6 +34,7 @@ import { EditPackage, PackageShelf } from "./Packages";
 import { Suggestions } from "./Suggestions";
 import { ToBuy } from "./ToBuy";
 import { Upgrades } from "./Upgrades";
+import { AimDialog, AimPanel, useBracketCheck } from "./Aim";
 import { askedFor, cardsByName, fromHub, fromLines, knownCard, priceOf } from "./cardsByName";
 import { frontOf, panelCls, soft } from "./parts";
 import { dropBrew, useBrew } from "./useBrew";
@@ -41,8 +43,9 @@ import type { BrewApi } from "./useBrewApi";
 
 const TABS = [["deck", "Deck"], ["find", "Find cards"], ["ideas", "Suggestions"], ["swaps", "Upgrades"], ["packages", "Packages"], ["buy", "To buy"]] as const;
 type Tab = (typeof TABS)[number][0];
-type Sheet = "more" | "hands" | "paste" | "publish" | "commander" | "delete" | "share";
+type Sheet = "aim" | "more" | "hands" | "paste" | "publish" | "commander" | "delete" | "share";
 
+const NONE: BrewCard[] = [];
 /** Build a deck: its cards on one side, ways to find more on the other. On a phone they take turns. */
 export function BrewView({ id, api, cards: cardsApi, wantsApi, buying }: { id: string; api: BrewApi; cards: CollectionApi; wantsApi: WantsApi; buying: BuyingApi }) {
   const router = useRouter(), store = useBrew(api, id), { brew, change, edit } = store, { binders: kept, loadError } = useCollection(cardsApi), placed = useInDecks(api.hub.load, kept, brew?.deckId), { binders } = placed;
@@ -80,7 +83,7 @@ export function BrewView({ id, api, cards: cardsApi, wantsApi, buying }: { id: s
   // Checked once it has been left alone for a moment
   const [settled, setSettled] = useState<Deck | null>(null);
   useEffect(() => { if (!brew) return; const t = setTimeout(() => setSettled({ ...brew, thumbnail: "", colors: [] }), 1000); return () => clearTimeout(t); }, [brew]);
-  const checked = useDeckCheck(settled?.cards.length ? settled : null);
+  const checked = useDeckCheck(settled?.cards.length ? settled : null), check = useBracketCheck(brew?.cards ?? NONE, !!brew?.aim && isCommanderDeck(brew)), facts = useFacts(!!brew?.themes?.length || sheet === "aim");
 
   const tell = useCallback((text: string, undo = true) => setSaid(s => ({ text, undo, n: (s?.n ?? 0) + 1 })), []);
   const put = useCallback((add: BrewCard[], what?: string) => {
@@ -177,13 +180,14 @@ export function BrewView({ id, api, cards: cardsApi, wantsApi, buying }: { id: s
                 <ul className="mt-2 space-y-2 text-sm">{problems.map(p => <li key={p.title}><strong>{p.title}.</strong> {p.detail} {p.cards.map((c, i) => <React.Fragment key={c.name}>{i > 0 && ", "}<button type="button" onClick={() => { const at = brew.cards.find(x => x.name === c.name); if (at) setOpen({ name: at.name, board: at.board }); }} className="font-medium underline underline-offset-2">{frontOf(c.name)}</button></React.Fragment>)}</li>)}</ul>
               </section>
             )}
-            {bracket && <p className={`text-sm ${soft}`} title={bracket.detail}>{bracket.label}, by its Game Changers. Saving it to your Deck Hub checks for combos too.</p>}
+            {one && <AimPanel deck={brew} facts={facts.data} est={check.est} failed={check.failed} onChange={() => setSheet("aim")} onOpen={c => setOpen({ name: c.name, board: c.board })} />}
+            {bracket && !brew.aim && <p className={`text-sm ${soft}`} title={bracket.detail}>{bracket.label}, by its Game Changers. Saving it to your Deck Hub checks for combos too.</p>}
           </DeckPane>
         </div>
         <div className={`min-w-0 ${tab === "deck" ? "hidden lg:block" : ""}`}>
           {side === "find" && <Finder deck={brew} shelf={shelf} search={search} onSearch={setSearch} onAdd={addCard} />}
           {side === "ideas" && <Suggestions key={boss.map(c => c.name).join("|")} deck={brew} shelf={shelf} onAdd={addCard} onAddCards={put} onSearch={() => setTab("find")} />}
-          {side === "swaps" && <Upgrades deck={brew} hub={hub} shelf={shelf} onSwap={(out, add) => { const text = `${frontOf(add.name)} in, ${frontOf(out.name)} out`; change(swapped(brew.cards, out, add, brew.format), text); tell(text); }} onCut={remove} onOpen={c => setOpen({ name: c.name, board: c.board })} onEdit={edit} onAdd={addCard} />}
+          {side === "swaps" && <Upgrades deck={brew} hub={hub} est={check.est} shelf={shelf} onSwap={(out, add) => { const text = `${frontOf(add.name)} in, ${frontOf(out.name)} out`; change(swapped(brew.cards, out, add, brew.format), text); tell(text); }} onCut={remove} onOpen={c => setOpen({ name: c.name, board: c.board })} onEdit={edit} onAdd={addCard} />}
           {side === "packages" && <PackageShelf api={api} packages={packages} onChange={setPackages} binders={binders} into={{ deck: brew, shelf, add: put }} />}
           {side === "buy" && <ToBuy deck={brew} have={have} wants={wants} onWants={setWants} wantsApi={wantsApi} buying={buying} />}
         </div>
@@ -214,6 +218,7 @@ export function BrewView({ id, api, cards: cardsApi, wantsApi, buying }: { id: s
           </div>
         </Dialog>
       )}
+      {sheet === "aim" && <AimDialog deck={brew} facts={facts.data} onSave={a => { edit(a); setSheet(null); track("deck builder", { did: "aim", themes: a.themes?.length ?? 0, bracket: a.aim ?? 0 }); }} onClose={() => setSheet(null)} />}
       {sheet === "share" && <ShareDeck brew={brew.id} name={brew.name} shares={sharing} before={store.save} inDeck={n => brew.cards.some(c => cardKey(c.name) === cardKey(n))} onCard={n => { const c = brew.cards.find(x => cardKey(x.name) === cardKey(n)); if (c) { setSheet(null); setOpen({ name: c.name, board: c.board }); } }}
         onAdd={async n => { try { const c = (await cardsByName([n])).get(cardKey(n)); if (!c) return "Scryfall doesn't know a card by that name."; addCard(c); return null; } catch { return "Scryfall didn't answer. Try again in a moment."; } }} onClose={() => setSheet(null)} />}
       {sheet === "hands" && <Dialog title="Practice" wide onClose={() => setSheet(null)}><PracticeHands deck={{ ...brew, thumbnail: "", colors: [] }} /></Dialog>}

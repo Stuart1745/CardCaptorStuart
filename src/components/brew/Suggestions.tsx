@@ -6,8 +6,10 @@ import { namesIn, stockOf, tally, type Brew, type BrewCard, type Shelf } from "@
 import type { NearCombo } from "@/lib/bracketEdges";
 import { cardKey } from "@/lib/cardName";
 import type { Card } from "@/lib/cardSearch";
-import { suggestionsFor, type Facts, type LandColors } from "@/lib/deckIdeas";
-import { isCommanderDeck } from "@/lib/decks";
+import { LIMITS } from "@/lib/aim";
+import { THEMED, suggestionsFor, type Facts, type LandColors } from "@/lib/deckIdeas";
+import { gameChangersIn, isCommanderDeck } from "@/lib/decks";
+import { isGameChanger } from "@/lib/gameChangers";
 import { track } from "@/lib/usage";
 import { NO_LANDS, useFacts, useLands } from "../build/useFile";
 import { Problem } from "../collection/ui";
@@ -20,8 +22,8 @@ import { Choices, Tile, frontOf, panelCls, soft, tilesCls } from "./parts";
 const FIRST = 6, MORE = 12;
 type Which = "all" | "mine" | "new";
 
-const useSuggested = (names: string, before: string, facts: Facts | null, lands: LandColors | null) =>
-  useMemo(() => (facts && names && lands ? suggestionsFor(names.split("|"), facts, new Set(before.split("|")), lands) : null), [facts, names, before, lands]);
+const useSuggested = (names: string, before: string, facts: Facts | null, lands: LandColors | null, themes: string, bracket: number | undefined) =>
+  useMemo(() => (facts && names && lands ? suggestionsFor(names.split("|"), facts, new Set(before.split("|")), lands, { themes: themes ? themes.split("|") : [], bracket }) : null), [facts, names, before, lands, themes, bracket]);
 
 /** Cards that would go in this deck: by what the commander asks for and how much each is played, combos one card away, and a list from EDHREC */
 export function Suggestions({ deck, shelf, onAdd, onAddCards, onSearch }: { deck: Brew; shelf: Shelf | null; onAdd: (c: Card, maybe?: boolean) => void; onAddCards: (cards: BrewCard[], said: string) => void; onSearch: () => void }) {
@@ -31,9 +33,11 @@ export function Suggestions({ deck, shelf, onAdd, onAddCards, onSearch }: { deck
   const names = boss.map(c => c.name).join("|"), here = deck.cards.filter(c => c.board !== "sideboard").map(c => cardKey(c.name)).sort().join("|"), there = new Set(here.split("|"));
   // A card that goes in stays where it was in the list, so the list doesn't move under a finger
   const [before] = useState(here);
-  const all = useSuggested(names, before, facts.data, lands.data ?? (lands.failed ? NO_LANDS : null));
+  const all = useSuggested(names, before, facts.data, lands.data ?? (lands.failed ? NO_LANDS : null), (deck.themes ?? []).join("|"), deck.aim);
+  // A card that would finish a two-card combo has no place in a deck for Bracket 3 or lower
+  const { aim } = deck, calm = !!aim && aim < 4, finish = (near?.combos ?? []).filter(c => calm && !there.has(cardKey(c.add))), off = new Set(finish.map(c => cardKey(c.add)));
   const free = (n: string) => !!stockOf(shelf, n)?.free, has = tally(deck.cards), group = (g: string) => has.jobs.find(j => j.label === g);
-  const groups = [...Map.groupBy((all ?? []).filter(s => which === "all" || free(s.name) === (which === "mine")), s => s.group)].map(([g, l]) => ({ g, l, shown: l.slice(0, many[g] ?? FIRST) }));
+  const groups = [...Map.groupBy((all ?? []).filter(s => !off.has(cardKey(s.name)) && (which === "all" || free(s.name) === (which === "mine"))), s => s.group)].map(([g, l]) => ({ g, l, shown: l.slice(0, many[g] ?? FIRST) }));
 
   const ask = [...new Set([...groups.flatMap(x => x.shown.map(s => s.name)), ...(near?.combos ?? []).map(c => c.add)])].filter(n => !cards.has(cardKey(n))).join("|");
   useEffect(() => {
@@ -57,14 +61,15 @@ export function Suggestions({ deck, shelf, onAdd, onAddCards, onSearch }: { deck
     if (!l.length) return setNote("No card names were found in that. Copy the card names, or a decklist.");
     setNote(null); setPasted(l); track("deck builder", { did: "pasted suggestions", cards: l.length });
   };
-  const combos = (near?.combos ?? []).filter(c => !there.has(cardKey(c.add)) && (which === "all" || free(c.add) === (which === "mine"))), link = `https://edhrec.com/route/?cc=${encodeURIComponent(frontOf(boss[0]?.name ?? ""))}`;
+  const combos = (calm ? [] : near?.combos ?? []).filter(c => !there.has(cardKey(c.add)) && (which === "all" || free(c.add) === (which === "mine"))), link = `https://edhrec.com/route/?cc=${encodeURIComponent(frontOf(boss[0]?.name ?? ""))}`;
 
   if (!led) return <p className="max-w-prose">{isCommanderDeck(deck) ? "Pick a commander and suggestions for it show up here. " : "Suggestions are for Commander decks: they go by the commander. "}<button type="button" onClick={onSearch} className="font-semibold underline underline-offset-2">Find cards</button> searches all of them.</p>;
   return (
     <div className="space-y-8">
       <div>
         <Choices label="Which cards" className="flex w-full" options={[["all", "All"], ["mine", "I have free"], ["new", "I'd need"]] as const} value={which} onPick={setWhich} />
-        <p className={`mt-2 text-sm ${soft}`}>By what {frontOf(boss[0].name).split(",")[0]}{boss.length > 1 ? " and the other commander ask" : " asks"} for, and how much each card is played in Commander decks on EDHREC. What fits is a guess from what the cards say.</p>
+        <p className={`mt-2 text-sm ${soft}`}>By {deck.themes?.length ? "your themes, " : ""}what {frontOf(boss[0].name).split(",")[0]}{boss.length > 1 ? " and the other commander ask" : " asks"} for, and how much each card is played in Commander decks on EDHREC. What fits is a guess from what the cards say.{aim && ` Cards that Bracket ${aim} has no room for are left out.`}</p>
+        {finish.length > 0 && <p className={`mt-1 text-sm ${soft}`}>Also left out, because {finish.length === 1 ? "it" : "each"} would finish a two-card combo: {finish.map(c => `${frontOf(c.add)} (with ${frontOf(c.have)})`).join(", ")}.</p>}
       </div>
       {note && <Problem>{note}</Problem>}
       {failed && <Problem>Scryfall didn&apos;t answer, so some pictures and prices are missing.</Problem>}
@@ -75,8 +80,9 @@ export function Suggestions({ deck, shelf, onAdd, onAddCards, onSearch }: { deck
         <section key={g}>
           <h3 className="font-brand font-bold text-lg">{g}</h3>
           {(j || g === "Lands") && <p className={`text-sm tabular-nums ${soft}`}>This deck has {j?.n ?? has.lands}. Most have about {j?.about ?? 37}.</p>}
-          <ul className={`mt-3 ${tilesCls}`}>{shown.map(s => tile(s.name, g === "Good in these colors" || g === "Lands" ? undefined : s.why.slice(0, 2).join(", ")))}</ul>
-          {l.length > shown.length && <button type="button" onClick={() => setMany(m => ({ ...m, [g]: shown.length + MORE }))} className={`${neutralBtn} mt-4`}>{g === "Fits the commander" ? "More that fit" : g === "Good in these colors" ? "More in these colors" : `More ${g.toLowerCase()}`}</button>}
+          {g === "Game Changers" && aim && <p className={`text-sm tabular-nums ${soft}`}>This deck has {gameChangersIn(deck.cards).length}. Bracket {aim} allows {LIMITS[aim].changers === Infinity ? "any number" : `up to ${LIMITS[aim].changers}${LIMITS[aim].fast ? `, ${LIMITS[aim].fast} of them fast mana` : ", none of them fast mana"}`}.</p>}
+          <ul className={`mt-3 ${tilesCls}`}>{shown.map(s => tile(s.name, g !== "Game Changers" && isGameChanger(s.name) ? ["Game Changer", ...s.why.slice(0, 1)].join(", ") : g === "Good in these colors" || g === "Lands" ? undefined : s.why.slice(0, 2).join(", ")))}</ul>
+          {l.length > shown.length && <button type="button" onClick={() => setMany(m => ({ ...m, [g]: shown.length + MORE }))} className={`${neutralBtn} mt-4`}>{g === THEMED ? "More for your themes" : g === "Game Changers" ? "More Game Changers" : g === "Fits the commander" ? "More that fit" : g === "Good in these colors" ? "More in these colors" : `More ${g.toLowerCase()}`}</button>}
         </section>
       ); })}
       {combos.length > 0 && (

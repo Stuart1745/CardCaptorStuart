@@ -319,6 +319,19 @@ Test: in `test:collection`.
 - **To buy**: TCGplayer market, Card Kingdom, and the cheaper of the two for each card; onto the want list one at a time or all; or into an order (`/collection/order?deck={id}`).
 - Changes are kept in this browser at once and saved a moment later (`useBrew.ts`), with undo.
 
+### Bringing decks in
+"Import" in the New deck dialog (`importDeck.ts`, `src/lib/deckImport.ts`) takes files (`.txt`, `.csv`, several at once), a pasted list, or an Archidekt link.
+- **ManaBox has no way to read a deck by its link**, and its terms (June 9, 2026) close it to robots and data extraction, so the site never asks it for anything. Its own Export (a deck's three dots) makes the text file. A ManaBox or Moxfield link is answered with what to do instead.
+- **The exact look of ManaBox's file isn't documented** and had not been seen as of 2027-01-01. `parseDecklist` therefore takes headings with or without `//` or a count, groups by card type, and a commander with no heading after it. When nothing says who leads, a legendary card alone at the top or the end does (`aloneIn`).
+- **Shared from the phone:** the installed site is a share target (`app/manifest.ts`). `/share/deck` turns what was shared into a page that puts it in `sessionStorage` and opens the import dialog. Nothing is saved until the owner says so. Phones pick up a changed manifest a day or so after the site is next opened.
+
+### Themes and a bracket to aim for
+Kept on the deck as `themes` and `aim` (`src/lib/aim.ts`). It is `aim`, not `bracket`, because a `bracket` on a deck means the owner set it by hand, and the builder's deck is passed around as one.
+- **Themes** are the letters of `KINDS` in `scripts/build_deck_ideas.py`, or a creature type by name, since the numbers in `cards.json` move when a set brings a new type. Up to four. Cards for them come first in suggestions, drafts and upgrades; what the commander asks for then counts for half.
+- **The bracket** keeps out what it has no room for (`gateFor`): Game Changers, fast mana, extra turns (4 and up) and mass land denial (5). The last two are Scryfall's `otag:` tags, letters `X` and `N` in `cards.json`. It also shifts what counts (`LEANS`): theme more in 1 and 2, strong and cheap cards more in 4 and 5.
+- **The panel on the deck** (`AimPanel`) says what is over the line (`aimCheck`), with Commander Spellbook's check of the deck as it is, asked 1.5 seconds after the last change. Upgrades takes those cards out first, as many as have to go.
+- **Combos one card away** aren't suggested for 3 and lower, and the tab says which were left out.
+
 ### Upgrades
 The builder's Upgrades tab (`src/lib/upgrades.ts`, `components/brew/Upgrades.tsx`; "Find upgrades" on a deck's page opens it) pairs a card to take out with one to put in, and says why.
 - **What it goes by:** what the commander asks for, what 14 or more of the deck's own cards are about, how much each card is played, and the four jobs. It is a guess, and the tab says so. The facts are the ones in `cards.json`.

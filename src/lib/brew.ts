@@ -30,6 +30,8 @@ export interface Brew {
   synced?: string;
   /** Upgrades: cards that stay in, and cards that aren't wanted, by `cardKey` */
   stay?: string[]; skip?: string[];
+  /** What it is built towards (lib/aim.ts): themes, and a Commander bracket, 1 to 5 */
+  themes?: string[]; aim?: number;
   made: string; /** Last changed */ at: string;
 }
 /** users/{uid}/packages: cards that go into decks together */

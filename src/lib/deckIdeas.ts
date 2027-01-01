@@ -2,6 +2,7 @@
 // public/build (scripts/build_deck_ideas.py), and nothing here is a rule of the game: which cards suit a
 // commander is a guess from what the cards say.
 
+import { gateFor, hasTheme, heavy, leanOf, plural, themeLabel, themeLeader, withThemes, type Aim } from "./aim";
 import { addTo, isList, type CollectionBinder, type CollectionCard } from "./collection";
 import { cardKey as front } from "./cardName";
 import { isBasic } from "./deckCopies";
@@ -51,7 +52,7 @@ export function matchPrecons(file: PreconFile, pool: Map<string, Mine>): PreconM
 export interface CardsFile { kinds: Record<string, string>; types: string[]; cards: string[]; commanders: string[] }
 export interface Fact { name: string; colors: string; kind: string; mv: number; /** 0 to 1: how much it is played in Commander */ played: number; does: string; types: Set<string> | "every" }
 export interface Leader { name: string; wants: string; types: string[]; /** How telling each want is, by letter or type number */ weight: Map<string, number> }
-export interface Facts { kinds: Record<string, string>; types: string[]; /** Every card */ names: string[]; card(name: string): Fact | undefined; leaders: Leader[]; /** How telling a kind or a creature type is */ weigh(k: string): number }
+export interface Facts { kinds: Record<string, string>; types: string[]; /** Every card */ names: string[]; card(name: string): Fact | undefined; leaders: Leader[]; leader(name: string): Leader | undefined; /** How telling a kind or a creature type is */ weigh(k: string): number }
 
 export function readFacts(f: CardsFile): Facts {
   // A want few cards meet (Goblins) says more about a deck than one that thousands do (artifacts)
@@ -59,7 +60,9 @@ export function readFacts(f: CardsFile): Facts {
   for (const l of f.cards) { const [, , , , , does, types] = l.split("|"); for (const k of [...does, ...(types ? types.split(",") : [])]) met.set(k, (met.get(k) ?? 0) + 1); }
   const weigh = (k: string) => Math.log(f.cards.length / (met.get(k) ?? 1)) / 3;
   const lines = new Map(f.cards.map(l => [front(l.slice(0, l.indexOf("|"))), l])), read = new Map<string, Fact>();
+  const leaders = f.commanders.map((l): Leader => { const [name, wants, t] = l.split("|"), types = t ? t.split(",") : []; return { name, wants, types, weight: new Map([...wants, ...types].map(k => [k, weigh(k)])) }; }), led = new Map(leaders.map(l => [front(l.name), l]));
   return {
+    leaders, leader: name => led.get(front(name)),
     weigh, kinds: f.kinds, types: f.types, names: f.cards.map(l => l.slice(0, l.indexOf("|"))),
     // A line is taken apart the first time it is asked for: most never are
     card(name) {
@@ -70,7 +73,6 @@ export function readFacts(f: CardsFile): Facts {
       read.set(k, fact);
       return fact;
     },
-    leaders: f.commanders.map(l => { const [name, wants, t] = l.split("|"), types = t ? t.split(",") : []; return { name, wants, types, weight: new Map([...wants, ...types].map(k => [k, weigh(k)])) }; }),
   };
 }
 
@@ -84,21 +86,23 @@ export function meets(l: Leader, f: Fact): { kinds: string[]; types: string[] } 
   const types = l.types.filter(t => f.types === "every" || f.types.has(t));
   return { kinds: [...l.wants].filter(k => f.does.includes(k)), types };
 }
-const heavy = (f: Fact) => 0.05 * Math.max(0, f.mv - 5);
 /** How well a card suits the deck: the most telling want it meets, a little for others, how much it is played, and very expensive cards lose a bit. */
-function suits(l: Leader, f: Fact): number {
+function suits(l: Leader, f: Fact, lean = leanOf()): number {
   const m = meets(l, f), w = [...m.kinds, ...m.types.slice(0, 1)].map(k => l.weight.get(k)!), top = Math.max(0, ...w);
-  return Math.min(1.8, top + 0.25 * (w.reduce((n, x) => n + x, 0) - top)) + f.played - heavy(f);
+  return lean.fit * Math.min(1.8, top + 0.25 * (w.reduce((n, x) => n + x, 0) - top)) + lean.played * f.played - heavy(f, lean);
 }
-export const plural = (type: string) => ({ Elf: "Elves", Dwarf: "Dwarves", Wolf: "Wolves", Werewolf: "Werewolves", Mouse: "Mice", Ally: "Allies", Mercenary: "Mercenaries", Harpy: "Harpies", Hero: "Heroes", Ox: "Oxen", Fox: "Foxes", Sphinx: "Sphinxes", Phoenix: "Phoenixes", Octopus: "Octopuses" } as Record<string, string>)[type] ?? `${type}s`;
+export { plural };
 
-/** The commanders the owner has, with how many of their cards go with each. The best supported come first. */
-export function commanderIdeas(facts: Facts, pool: Map<string, Mine>): Idea[] {
-  const mine = spellsOf(facts, pool);
+/** The commanders the owner has, with how many of their cards go with each. The best supported come first; with themes, those that ask for the most of them. */
+export function commanderIdeas(facts: Facts, pool: Map<string, Mine>, themes?: string[]): Idea[] {
+  const mine = spellsOf(facts, pool), t = themeLeader(themes, facts), keys = [...t?.weight.keys() ?? []], asks = new Map<Idea, number>();
   return facts.leaders.flatMap(l => {
-    const own = pool.get(front(l.name)), idea = own && (l.wants || l.types.length) ? ideaFor(l, facts, mine) : null;
-    return idea ? [{ ...idea, copy: own!.copy }] : [];
-  }).sort((a, b) => b.score - a.score);
+    const own = pool.get(front(l.name)), idea = own && (t || l.wants || l.types.length) ? ideaFor(withThemes(l, t), facts, mine) : null;
+    if (!idea) return [];
+    const i = { ...idea, copy: own!.copy };
+    asks.set(i, keys.filter(k => l.weight.has(k)).length);
+    return [i];
+  }).sort((a, b) => asks.get(b)! - asks.get(a)! || b.score - a.score);
 }
 const spellsOf = (facts: Facts, pool: Map<string, Mine>) => [...pool.values()].flatMap(m => { const f = facts.card(m.name); return f && !f.kind.match(/[LB]/) ? [f] : []; });
 
@@ -130,7 +134,7 @@ function ideaFor(l: Leader, facts: Facts, mine: Fact[]): Idea | null {
     return { name: me.name, colors: me.colors, reasons: [...count].map(([label, cards]) => ({ label, cards })).sort((a, b) => b.cards - a.cards), fits: scores.length, score };
 }
 
-export interface DraftCard { name: string; qty: number; group: string; copy?: CollectionCard; /** How good it is at what it is there for */ score?: number; /** To buy, at this price */ buy?: number }
+export interface DraftCard { name: string; qty: number; group: string; copy?: CollectionCard; /** How good it is at what it is there for */ score?: number; /** To buy, at this price */ buy?: number; /** The theme it is there for */ theme?: string }
 /** The colors a land is for, by front name: Polluted Delta has no color identity, but is no use in a red deck. From the land cycles. */
 export type LandColors = ReadonlyMap<string, string>;
 export const landColors = (cycles: { kind: string; cards: { n: string; colors: string }[] }[]): LandColors => new Map(cycles.filter(c => c.kind === "land").flatMap(c => c.cards.map(s => [front(s.n), s.colors] as const)));
@@ -141,17 +145,18 @@ const BASIC: Record<string, string> = { W: "Plains", U: "Island", B: "Swamp", R:
 /** Lands that make more than one color, or find a basic, worth playing by number of colors; and others, for what they do */
 const COLOR_LANDS = [0, 0, 12, 18, 25, 28], OTHER_LANDS = 4;
 
-/** A first draft of 99 cards for a commander, from owned cards only (basic lands are taken as owned). Fewer when there aren't enough. */
-export function draftFor(name: string, facts: Facts, pool: Map<string, Mine>, lands: LandColors = new Map()): DraftCard[] {
-  const l = facts.leaders.find(x => front(x.name) === front(name)), me = facts.card(name);
-  if (!l || !me) return [];
-  const all = [...pool.values()].flatMap(m => { const f = facts.card(m.name); return f && f !== me && f.kind !== "B" && usable(f, me, lands) ? [{ f, m, s: suits(l, f) }] : []; }).sort((a, b) => b.s - a.s || a.f.name.localeCompare(b.f.name));
+/** A first draft of 99 cards for a commander, from owned cards only (basic lands are taken as owned), towards its themes and within its bracket. Fewer when there aren't enough. */
+export function draftFor(name: string, facts: Facts, pool: Map<string, Mine>, lands: LandColors = new Map(), aim: Aim = {}): DraftCard[] {
+  const asks = facts.leader(name), me = facts.card(name), themes = themeLeader(aim.themes, facts), lean = leanOf(aim.bracket), gate = gateFor(aim.bracket, [name]);
+  if (!asks || !me) return [];
+  const l = withThemes(asks, themes), own = (aim.themes ?? []).map(t => ({ t, label: themeLabel(t, facts) }));
+  const all = [...pool.values()].flatMap(m => { const f = facts.card(m.name); return f && f !== me && f.kind !== "B" && usable(f, me, lands) ? [{ f, m, s: suits(l, f, lean) }] : []; }).sort((a, b) => b.s - a.s || a.f.name.localeCompare(b.f.name));
   const out: DraftCard[] = [], used = new Set<Fact>(), spells = all.filter(x => x.f.kind !== "L");
   const pick = (from: typeof all, group: string, most: number, score = (x: (typeof all)[number]) => x.s) => {
-    for (const x of from) { const { f, m } = x; if (most <= 0) break; if (used.has(f)) continue; used.add(f); most--; out.push({ name: f.name, qty: 1, group, copy: m.copy, score: score(x) }); }
+    for (const x of from) { const { f, m } = x; if (most <= 0) break; if (used.has(f) || !gate.ok(f)) continue; used.add(f); gate.take(f.name); most--; const t = own.find(o => hasTheme(f, o.t, facts)); out.push({ name: f.name, qty: 1, group, copy: m.copy, score: score(x), ...(t && { theme: t.label }) }); }
   };
   // For ramp, draw and removal, being good at it matters more than fitting the theme
-  for (const [letter, group, n] of JOBS) pick(spells.filter(x => x.f.does.includes(letter)).sort((a, b) => job(b) - job(a)), group, n, job);
+  for (const [letter, group, n] of JOBS) pick(spells.filter(x => x.f.does.includes(letter)).sort((a, b) => job(b, lean) - job(a, lean)), group, n, x => job(x, lean));
   const fits = (f: Fact) => { const m = meets(l, f); return m.kinds.length > 0 || m.types.length > 0; };
   pick(spells.filter(x => fits(x.f)), "Fits the commander", SPELLS - out.length);
   pick(spells, "Good in these colors", SPELLS - out.length);
@@ -174,7 +179,7 @@ export function draftFor(name: string, facts: Facts, pool: Map<string, Mine>, la
 // --- What to buy for it ---
 
 /** For ramp, draw and removal, being good at it matters more than fitting the theme */
-const job = (x: { s: number; f: Fact }) => 0.3 * x.s + 1.5 * x.f.played - heavy(x.f);
+const job = (x: { s: number; f: Fact }, lean = leanOf()) => 0.3 * x.s + 1.5 * x.f.played - heavy(x.f, lean);
 const THEME = "theme", BASIC_SCORE = 0.15, SHORT = 0.5, WORTH = 0.3;
 export interface Candidate { name: string; group: string; slot: string; score: number; fixes?: boolean }
 
@@ -193,25 +198,31 @@ export function candidatesFor(name: string, facts: Facts, pool: Map<string, Mine
   ];
 }
 
+/** The group of cards that go with the themes picked for the deck */
+export const THEMED = "Fits your themes";
 /** A card worth a look for a deck, owned or not */
 export interface Suggestion { name: string; group: string; score: number; /** What about the commander it goes with */ why: string[]; played: number }
-/** Cards for a deck with these commanders, by what they are there for, without what is in it. Each group has the best first. */
-export function suggestionsFor(commanders: string[], facts: Facts, inDeck: ReadonlySet<string>, lands: LandColors, most = 60): Suggestion[] {
-  const ls = commanders.flatMap(n => facts.leaders.find(x => front(x.name) === front(n)) ?? []), us = commanders.flatMap(n => facts.card(n) ?? []);
+/** Cards for a deck with these commanders, by what they are there for, without what is in it. Each group has the best first. What the deck's bracket has no room for is left out. */
+export function suggestionsFor(commanders: string[], facts: Facts, inDeck: ReadonlySet<string>, lands: LandColors, aim: Aim = {}, most = 60): Suggestion[] {
+  const themes = themeLeader(aim.themes, facts), lean = leanOf(aim.bracket), gate = gateFor(aim.bracket, [...commanders, ...inDeck]), led = commanders.flatMap(n => facts.leader(n) ?? []);
+  const ls = themes && !led.length ? [themes] : led.map(l => withThemes(l, themes)), us = commanders.flatMap(n => facts.card(n) ?? []);
   if (!us.length) return [];
   const colors = [...new Set(us.flatMap(f => [...f.colors]))].join(""), me: Fact = { ...us[0], colors };
-  const all: { f: Fact; s: number; why: string[] }[] = [];
+  const all: { f: Fact; s: number; why: string[]; on: boolean }[] = [], wanted = aim.themes ?? [];
   for (const n of facts.names) {
     const f = facts.card(n);
-    if (!f || f.kind === "B" || f.played < 0.15 || inDeck.has(front(f.name)) || us.includes(f) || !usable(f, me, lands)) continue;
-    const why = new Set<string>();
+    if (!f || f.kind === "B" || f.played < 0.15 || inDeck.has(front(f.name)) || us.includes(f) || !usable(f, me, lands) || !gate.ok(f)) continue;
+    const why = new Set(wanted.filter(t => hasTheme(f, t, facts)).map(t => themeLabel(t, facts))), on = why.size > 0;
     for (const l of ls) { const m = meets(l, f); for (const k of m.kinds) why.add(facts.kinds[k]); for (const t of m.types) why.add(plural(facts.types[Number(t)])); }
-    all.push({ f, s: ls.length ? Math.max(...ls.map(l => suits(l, f))) : f.played - heavy(f), why: [...why] });
+    all.push({ f, s: ls.length ? Math.max(...ls.map(l => suits(l, f, lean))) : f.played - heavy(f, lean), why: [...why], on });
   }
   const out: Suggestion[] = [], spells = all.filter(x => x.f.kind !== "L");
   const best = (from: typeof all, group: string, by: (x: (typeof all)[number]) => number) => { for (const { x, v } of from.map(x => ({ x, v: by(x) })).sort((a, b) => b.v - a.v || a.x.f.name.localeCompare(b.x.f.name)).slice(0, most)) out.push({ name: x.f.name, group, score: v, why: x.why, played: x.f.played }); };
-  best(spells.filter(x => x.why.length), "Fits the commander", x => x.s);
-  for (const [letter, group] of JOBS) best(spells.filter(x => x.f.does.includes(letter)), group, job);
+  if (themes) best(spells.filter(x => x.on), THEMED, x => x.s);
+  best(spells.filter(x => x.why.length && !x.on), "Fits the commander", x => x.s);
+  // Without a bracket to aim for, they are among the rest
+  if (aim.bracket) best(all.filter(x => isGameChanger(x.f.name)), "Game Changers", x => x.f.played + 0.3 * x.s);
+  for (const [letter, group] of JOBS) best(spells.filter(x => x.f.does.includes(letter)), group, x => job(x, lean));
   best(spells, "Good in these colors", x => x.f.played);
   best(all.filter(x => x.f.kind === "L"), "Lands", x => x.f.played);
   return out;
@@ -270,5 +281,5 @@ export function withBuys(draft: DraftCard[], swaps: Swap[]): DraftCard[] {
 /** The draft as a decklist this site and others read, with the owner's own printings and what each card is for. */
 export function draftText(commander: Idea, cards: DraftCard[]): string {
   const line = (name: string, qty: number, copy?: CollectionCard, tag?: string) => `${qty} ${name}${copy ? ` (${copy.s.toUpperCase()}) ${copy.cn}${copy.f ? (copy.f === "etched" ? " *E*" : " *F*") : ""}` : ""}${tag && tag !== "Lands" && tag !== "Good in these colors" ? ` #${tag}` : ""}`;
-  return ["Commander", line(commander.name, 1, commander.copy), "", "Deck", ...cards.map(c => line(c.name, c.qty, c.copy, c.group === "Fits the commander" ? commander.reasons[0]?.label : c.group))].join("\n");
+  return ["Commander", line(commander.name, 1, commander.copy), "", "Deck", ...cards.map(c => line(c.name, c.qty, c.copy, c.group === "Fits the commander" ? c.theme ?? commander.reasons[0]?.label : c.group))].join("\n");
 }

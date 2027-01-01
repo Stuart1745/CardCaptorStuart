@@ -22,6 +22,7 @@ import math
 import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
@@ -57,6 +58,8 @@ JOBS = {
     "K": r"(destroy|exile) (target|another target|up to one target) (?!land)|deals? \w+ damage to (any target|target creature)|target (creature|permanent|nonland permanent) .{0,40}owner's (hand|library)|counter target",
     "W": r"(destroy|exile) all|all creatures get -|deals? \w+ damage to each creature|each creature .{0,30}owner's hand",
 }
+# What raises a deck's Commander bracket, apart from Game Changers and combos: people tag these at Scryfall. The rules are in src/lib/aim.ts.
+TAGGED = {"X": "extra-turn", "N": "mass-land-denial"}
 IRREGULAR = {"Elf": "Elves", "Dwarf": "Dwarves", "Wolf": "Wolves", "Werewolf": "Werewolves", "Mouse": "Mice", "Ally": "Allies", "Faerie": "Faeries", "Fox": "Foxes", "Octopus": "Octopuses",
              "Sphinx": "Sphinxes", "Phoenix": "Phoenixes", "Mercenary": "Mercenaries", "Harpy": "Harpies", "Fungus": "Funguses", "Hero": "Heroes", "Leech": "Leeches", "Lynx": "Lynxes", "Ox": "Oxen"}
 
@@ -79,6 +82,22 @@ def fetch(url: str) -> bytes:
 def oracle_cards() -> list[dict]:
     bulk = json.loads(fetch("https://api.scryfall.com/bulk-data/oracle-cards"))
     return [json.loads(line) for line in gzip.decompress(fetch(bulk["jsonl_download_uri"])).splitlines() if line.strip()]
+
+
+def tagged() -> dict[str, set[str]]:
+    """The oracle IDs of the cards with each of those tags"""
+    out = {}
+    for letter, tag in TAGGED.items():
+        ids, url = set(), "https://api.scryfall.com/cards/search?unique=cards&q=" + urllib.parse.quote(f"otag:{tag} legal:commander")
+        while url:
+            page = json.loads(fetch(url))
+            ids |= {c["oracle_id"] for c in page["data"] if c.get("oracle_id")}
+            url = page.get("next_page")
+            time.sleep(0.5)
+        if len(ids) < 25:
+            raise SystemExit(f"Scryfall tags only {len(ids)} cards {tag}; keeping what is here")
+        out[letter] = ids
+    return out
 
 
 def text_of(c: dict) -> str:
@@ -107,7 +126,7 @@ def can_lead(line: str, text: str, c: dict) -> bool:
     return ("Legendary" in front and ("Creature" in front or (re.search(r"Vehicle|Spacecraft", front) is not None and power is not None))) or "can be your commander" in text
 
 
-def build_cards(cards: list[dict]) -> dict:
+def build_cards(cards: list[dict], tags: dict[str, set[str]]) -> dict:
     legal = [c for c in cards if c.get("legalities", {}).get("commander") == "legal" and c.get("layout") not in ("token", "emblem", "art_series")]
     lines = {c["name"]: c.get("type_line") or " // ".join(f.get("type_line", "") for f in c["card_faces"]) for c in legal}
     subtypes = sorted({t for l in lines.values() for face in l.split(" // ") if re.search(r"Creature|Kindred", face) and "—" in face
@@ -129,6 +148,7 @@ def build_cards(cards: list[dict]) -> dict:
         does += "".join(k for k, r in jobs.items() if r.search(text) and not (k == "R" and "Land" in front))
         if "Land" in front and (len(set(c.get("produced_mana") or []) & set("WUBRG")) > 1 or re.search(r"search your library for .{0,40}\b(basic|plains|island|swamp|mountain|forest)\b", text, re.I)):
             does += "P"  # helps with colors
+        does += "".join(k for k, ids in tags.items() if c.get("oracle_id") in ids)
         said = mentions(text)
         changeling = "Changeling" in c.get("keywords", [])
         types = "*" if changeling or ANY_TYPE.search(text) else ",".join(str(at[t]) for t in sorted(own | said))
@@ -200,7 +220,7 @@ def main() -> None:
     cards = oracle_cards()
     if len(cards) < 25000:
         raise SystemExit(f"Only {len(cards)} cards from Scryfall; keeping what is here")
-    data = build_cards(cards)
+    data = build_cards(cards, tagged())
     print(f"{len(data['cards'])} cards, {len(data['commanders'])} commanders, {len(data['types'])} creature types")
     save("cards.json", data)
     staples = build_staples(cards)

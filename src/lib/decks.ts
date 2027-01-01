@@ -152,18 +152,27 @@ const SECTION_HEADERS: Record<string, Board> = {
   sideboard: "sideboard", maybeboard: "sideboard", considering: "sideboard", companion: "sideboard",
 };
 
-// "1 Sol Ring", "1x Sol Ring", "Sol Ring", "1 Sol Ring (CMM) 395 *F*", "1 Atraxa (ONC) 2 *CMDR*"
-const LINE_RE = /^(?:(\d+)\s*x?\s+)?(.+?)(?:\s+\(([A-Za-z0-9]{2,6})\)(?:\s+([A-Za-z0-9★-]+))?)?((?:\s+\*[A-Za-z]+\*)*)\s*$/;
+/** Headings that group a deck's cards by type, as some apps write them. They don't name a board. */
+const TYPE_HEADER = /^((non-?)?basic )?(creatures?|lands?|instants?|sorcer(y|ies)|artifacts?|enchantments?|planeswalkers?|battles?|spells?|other( spells)?)$/;
 
-/** Parse a pasted decklist (Moxfield, Arena, MTGO or plain text). */
+// "1 Sol Ring", "1x Sol Ring", "Sol Ring", "1 Sol Ring (CMM) 395 *F*", "1 Atraxa (ONC) 2 *CMDR*"
+const LINE_RE = /^(?:(\d+)\s*x?\s+)?(.+?)(?:\s+\(([A-Za-z0-9]{2,6})\)(?:\s+([A-Za-z0-9★†-]+))?)?((?:\s+\*[A-Za-z]+\*)*)\s*$/;
+
+/** Parse a pasted decklist (Moxfield, ManaBox, Arena, MTGO or plain text). */
 export function parseDecklist(text: string): ParsedLine[] {
   const out: ParsedLine[] = [];
-  let board: Board = "main";
+  // `led`: a commander was listed under its heading, so what comes after an empty line is the deck, heading or not
+  let board: Board = "main", led = false, about = false;
   for (const [row, raw] of text.split(/\r?\n/).entries()) {
     const line = raw.trim();
-    if (!line) continue;
+    if (!line) { if (board === "commander" && led) board = "main"; about = false; continue; }
     const header = line.replace(/^\/\/\s*/, "").replace(/^#+\s*/, "").replace(/:$/, "").replace(/\s*\(\d+\)$/, "").trim().toLowerCase();
-    if (SECTION_HEADERS[header]) { board = SECTION_HEADERS[header]; continue; }
+    if (SECTION_HEADERS[header]) { board = SECTION_HEADERS[header]; led = about = false; continue; }
+    // "Creatures (23)", or any other heading with a count and no cards of its own
+    if (TYPE_HEADER.test(header) || /^[^\d(][^(]*\(\d+\):?$/.test(line)) { if (board === "commander") board = "main"; continue; }
+    // Arena starts a list with "About" and the deck's name
+    if (header === "about") { about = true; continue; }
+    if (about) continue;
     if (line.startsWith("//") || line.startsWith("#")) continue;
     const { rest, tags, categories } = splitExtras(line);
     const m = rest.match(LINE_RE);
@@ -175,6 +184,7 @@ export function parseDecklist(text: string): ParsedLine[] {
       : cats.length && cats[0].noDeck ? "sideboard" : board;
     const key = [...tags, ...cats.map(c => c.name)].some(t => KEY_TAG.test(t));
     const roles = [...new Set([...tags, ...cats.map(c => c.name)].filter(t => t && !KEY_TAG.test(t) && !NOT_A_ROLE.has(t.toLowerCase())))];
+    led ||= board === "commander";
     out.push({
       qty: m[1] ? parseInt(m[1], 10) : 1,
       name: m[2].trim(),

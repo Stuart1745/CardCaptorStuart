@@ -10,7 +10,7 @@ export async function openInBuilder(api: BrewApi, deck: Deck): Promise<string> {
   const had = (await api.brews.load()).find(b => b.deckId === deck.id);
   if (had) return had.id;
   const { cards, missed } = await fromHub(deck), at = new Date().toISOString();
-  const brew: Brew = { id: `brew-${newDeckId(deck.name)}`, name: deck.name, format: deck.format, cards, deckId: deck.id, ...(deck.updatedAt ? { synced: deck.updatedAt } : {}), made: at, at };
+  const brew: Brew = { id: `brew-${newDeckId(deck.name)}`, name: deck.name, format: deck.format, cards, deckId: deck.id, ...(deck.updatedAt ? { synced: deck.updatedAt } : {}), ...(deck.bracket ? { aim: deck.bracket } : {}), made: at, at };
   await api.brews.save(brew); keepBrew(brew);
   if (missed.length) try { sessionStorage.setItem("ccs-brew-missed", JSON.stringify(missed)); } catch { /* it opens without saying so */ }
   return brew.id;

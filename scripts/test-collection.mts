@@ -924,6 +924,55 @@ try {
     ok("builder: suggestions fit the commander, by job", of("Fits the commander") === "Elf A,Maker" && of("Lands") === "Dual" && ideas.find(x => x.name === "Elf A")!.why.join() === "Elves" && ideas.some(x => x.name === "Rampy" && x.group !== "Lands") && !ideas.some(x => /^(Red|In it|Forest|Elf Boss|Fetch)$/.test(x.name)), JSON.stringify(ideas.map(x => [x.name, x.group])));
     ok("builder: no commander, no suggestions made up", suggestionsFor(["Nobody"], facts, new Set(), landColors([])).length === 0);
 
+    // Themes and a bracket to build towards
+    {
+      const A = await import("../src/lib/aim"), { THEMED, commanderIdeas, draftFor, draftText, poolOf } = await import("../src/lib/deckIdeas"), { upgradesFor } = await import("../src/lib/upgrades");
+      const f = readFacts({ kinds: { t: "Tokens", a: "Artifacts" }, types: ["Elf", "Goblin"], commanders: ["Elf Boss|t|0", "Goblin Boss||1"], cards: [line("Elf Boss", "BG", "", "0"), line("Goblin Boss", "BG", "", "1"), line("Elf A", "G", "", "0"), line("Maker", "B", "t"), line("Relic", "", "a", "", ""), line("Gob", "B", "", "1"), line("Gob Relic", "B", "a", "1"), line("Shifter", "", "", "*"),
+        line("Time Warp", "", "X", "", "", 30), line("Armageddon", "", "N", "", "", 30), line("The One Ring", "", "D", "", "", 31), line("Chrome Mox", "", "aR", "", "", 30), line("Rhystic Study", "", "D", "", "", 32), line("Demonic Tutor", "B", "", "", "", 32), line("Cyclonic Rift", "", "K", "", "", 30), line("Plain Draw", "", "D", "", "", 20), ...Array.from({ length: 20 }, (_, i) => line(`Filler ${i}`, "", "", "", "C", 6))] });
+      const none = landColors([]), s = (aim?: object, has: string[] = []) => suggestionsFor(["Elf Boss"], f, new Set(has), none, aim), names = (l: ReturnType<typeof s>, g?: string) => l.filter(x => !g || x.group === g).map(x => x.name);
+      const th = s({ themes: ["Goblin", "a"] });
+      ok("aim: cards for the themes come first, both at once before one, then what the commander asks for", names(th, THEMED).slice(0, 2).includes("Gob Relic") && names(th, THEMED).includes("Gob") && names(th, THEMED).includes("Relic") && !names(th, THEMED).includes("Elf A") && names(th, "Fits the commander").sort().join() === "Elf A,Maker" && th.find(x => x.name === "Gob Relic")!.why.join() === "Goblins,Artifacts", JSON.stringify(th.map(x => [x.group, x.name, x.score])));
+      ok("aim: a theme that isn't known anymore is passed over", names(s({ themes: ["Gone"] })).join() === names(s()).join() && A.themeLabel("t", f) === "Tokens" && A.themeLabel("Elf", f) === "Elves");
+      const at = (b: number, has: string[] = []) => new Set(names(s({ bracket: b }, has)));
+      ok("aim: brackets 1 and 2 get no Game Changers, extra turns or land denial", [1, 2].every(b => { const l = at(b); return l.has("Plain Draw") && !["Time Warp", "Armageddon", "The One Ring", "Chrome Mox", "Rhystic Study"].some(n => l.has(n)); }));
+      ok("aim: bracket 3 gets Game Changers but no fast mana, until it has three", at(3).has("The One Ring") && !at(3).has("Chrome Mox") && !at(3).has("Time Warp") && !at(3, ["rhystic study", "demonic tutor", "cyclonic rift"]).has("The One Ring"));
+      ok("aim: 4 adds fast mana and extra turns, 5 everything, none at all stays as it was", at(4).has("Chrome Mox") && at(4).has("Time Warp") && !at(4).has("Armageddon") && at(5).has("Armageddon") && names(s()).includes("Armageddon") && !s().some(x => x.group === "Game Changers"));
+
+      const own = (n: string, i: number) => ({ id: uuid(500 + i), n, s: "fdn", cn: "1", q: 1 }) as never, pool = poolOf([{ id: "b", binder: "B", kind: "binder", cards: f.names.map(own) } as never], false), count = (l: { name: string }[], n: string[]) => l.filter(c => n.includes(c.name)).length, GC = ["The One Ring", "Chrome Mox", "Rhystic Study", "Demonic Tutor", "Cyclonic Rift"];
+      const d3 = draftFor("Elf Boss", f, pool, none, { bracket: 3, themes: ["Goblin"] }), d2 = draftFor("Elf Boss", f, pool, none, { bracket: 2 });
+      ok("aim: a draft keeps within its bracket", count(d3, GC) === 3 && !count(d3, ["Chrome Mox", "Time Warp", "Armageddon"]) && !count(d2, GC) && count(draftFor("Elf Boss", f, pool, none), GC) === 5, d3.map(c => c.name).join());
+      ok("aim: and its theme's cards are named for it", /1 Gob \(FDN\) 1 #Goblins/.test(draftText({ name: "Elf Boss", colors: "BG", reasons: [{ label: "Tokens", cards: 1 }], fits: 0, score: 0 }, d3)));
+      ok("aim: the commander that asks for the theme comes first", commanderIdeas(f, pool, ["Goblin"])[0].name === "Goblin Boss" && commanderIdeas(f, pool, ["t"])[0].name === "Elf Boss");
+
+      const deck = [bc("Elf Boss", { board: "commander" }), ...GC.map(n => bc(n)), bc("Maker")], over = A.aimCheck(deck, 3, { combos: [{ cards: ["Maker", "Relic"], twoCard: true }, { cards: ["A", "B", "C"], twoCard: false }], extraTurns: ["Time Warp"], massLandDenial: [] } as never);
+      ok("aim: says what is over, and nothing when it fits", over.is === 4 && over.over.length === 3 && over.over[0].title === "5 Game Changers, Bracket 3 allows up to 3" && over.over[1].cards.join() === "Chrome Mox" && over.over[2].cards.join() === "Maker,Relic" && !A.aimCheck(deck, 4).over.length && !A.aimCheck([bc("Maker")], 1, null).over.length && A.aimCheck(deck, 2).over.length === 1, JSON.stringify(over));
+      ok("aim: what a deck is about, and what its commander asks for", A.deckThemes([...Array.from({ length: 9 }, () => "Gob"), "Relic"], f).map(t => t.theme).join() === "Goblin" && A.asksOf(["Elf Boss"], f).join() === "Elf,t");
+
+      const keys = new Set(GC.map(n => n.toLowerCase())), all = (n: number) => [{ title: "", cards: GC, least: n }], full = [bc("Elf Boss", { board: "commander" }), ...GC.map(n => bc(n)), ...Array.from({ length: 8 }, (_, i) => bc(`Filler ${i}`))], u = upgradesFor(full, f, none, { from: f.names, aim: { bracket: 2, themes: ["Goblin"] }, over: all(5) });
+      ok("aim: a swap takes out what is over the bracket first, and puts nothing in that is", u.length > 2 && keys.has(u[0].out.name.toLowerCase()) && u[0].whyOut[0] === "Part of what puts the deck over Bracket 2" && !u.some(x => keys.has(x.add.toLowerCase()) || ["Time Warp", "Armageddon"].includes(x.add)) && u.some(x => x.whyAdd.join().includes("Fits your theme: Goblins")), JSON.stringify(u.map(x => [x.out.name, x.add, x.whyAdd])));
+      const three = upgradesFor(full, f, none, { from: ["Plain Draw", "Gob", "Elf A", "Maker", "Gob Relic", "Relic"], aim: { bracket: 3 }, over: A.aimCheck(full, 3).over });
+      ok("aim: only as many go as have to, fast mana first", three[0].out.name === "Chrome Mox" && three.filter(x => x.whyOut[0].startsWith("Part of")).length === 2, JSON.stringify(three.map(x => [x.out.name, x.add, x.whyOut[0]])));
+      const up = upgradesFor([full[0], bc("Rhystic Study"), bc("Cyclonic Rift"), ...Array.from({ length: 12 }, (_, i) => bc(`Filler ${i}`))], f, none, { from: ["The One Ring", "Demonic Tutor", "Gob"], aim: { bracket: 3 } });
+      ok("aim: swaps together don't go over the Game Changers a bracket allows", up.filter(x => GC.includes(x.add)).length === 1, JSON.stringify(up.map(x => [x.out.name, x.add])));
+    }
+
+    // Decks from other apps
+    {
+      const I = await import("../src/lib/deckImport"), brief = (t: string) => parseDecklist(t).map(l => `${l.board[0]}${l.qty} ${l.name}${l.foil ? "*" : ""}`).join();
+      ok("import: headings by type aren't cards, and end the commander", brief("Commander\n1 Boss (FDN) 7\nCreatures (2)\n1 Elf\n2x Rat (PLST) DOM-130 *F*\n\nLands (36)\nSorceries\n1 Bolt") === "c1 Boss,m1 Elf,m2 Rat*,m1 Bolt");
+      ok("import: after an empty line the deck starts, with no heading for it", brief("// COMMANDER\n1 Boss\n\n1 Elf\n\n// SIDEBOARD\n1 Rat") === "c1 Boss,m1 Elf,s1 Rat" && brief("Commander\n\n1 Boss\n1 Partner") === "c1 Boss,c1 Partner");
+      const arena = "About\nName My Deck\n\nDeck\n1 Elf (FDN) 1";
+      ok("import: Arena's name for the deck isn't a card", brief(arena) === "m1 Elf" && I.nameIn(arena) === "My Deck" && I.nameIn("1 Elf") === "");
+      ok("import: cards whose names look like headings stay", brief("1 Erase (Not the Urza's Legacy One)\n1 Sideboard Plan\nSol Ring (C21) 263").split(",").length === 3);
+      ok("import: a commander alone at the top or the end is found", I.aloneIn(parseDecklist("1 Boss\n\n1 Elf\n1 Rat")).join() === "Boss" && I.aloneIn(parseDecklist("1 Elf\n1 Rat\n\n1 Boss")).join() === "Boss" && !I.aloneIn(parseDecklist("1 Elf\n1 Rat")).length && !I.aloneIn(parseDecklist("Commander\n1 Boss\n\n1 Elf\n\n1 Rat")).length);
+      ok("import: a table is read as a list", I.asList('\uFEFFName,Set code,Set name,Collector number,Foil,Quantity\n"Boss, the First",fdn,Foundations,7,foil,1\nElf,fdn,Foundations,2,normal,3\n') === "1 Boss, the First (fdn) 7 *F*\n3 Elf (fdn) 2" && I.asList("1 Name\n2 Elf") === "1 Name\n2 Elf");
+      ok("import: a file's name becomes the deck's", I.nameFrom("Krenko_goblins (2).txt") === "Krenko goblins" && I.nameFrom("Mr. Foxglove.txt") === "Mr. Foxglove");
+      ok("import: links are told from lists", I.linkIn("My deck\nhttps://archidekt.com/decks/123/x") === "https://archidekt.com/decks/123/x" && I.linkIn("archidekt.com/decks/5") === "archidekt.com/decks/5" && I.linkIn("1 Elf\n1 Rat") === null && I.linkHelp("https://archidekt.com/decks/1") === null && /Export/.test(I.linkHelp("https://manabox.app/decks/abc")!) && /Export/.test(I.linkHelp("https://moxfield.com/decks/x")!) && !!I.linkHelp("https://example.com"));
+      const { GET, POST } = await import("../src/app/share/deck/route"), form = new FormData(); form.append("decks", new File(["1 Elf\n</script><script>alert(1)"], "My_deck.txt", { type: "text/plain" }));
+      const html = await (await POST(new Request("http://x/share/deck", { method: "POST", body: form }))).text(), bare = await POST(new Request("http://x/share/deck", { method: "POST", body: "nonsense" }));
+      ok("import: what a phone shares is handed to the page, and can't run there", html.includes("ccs-shared-decks") && html.includes('"name":"My deck"') && html.split("</script>").length === 2 && html.includes("/decks/brew?shared=1") && bare.status === 200 && GET().headers.get("location") === "/decks/brew");
+    }
+
     // Upgrades: what to take out for what
     {
       const { bestFor, swapped, upgradesFor } = await import("../src/lib/upgrades");

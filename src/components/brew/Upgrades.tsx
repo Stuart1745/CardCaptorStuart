@@ -2,12 +2,13 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { ArrowRight, Loader2 } from "lucide-react";
+import { aimCheck } from "@/lib/aim";
 import { brewCard, pictureOf, stockOf, tally, type Brew, type BrewCard, type Shelf } from "@/lib/brew";
 import { cardKey } from "@/lib/cardName";
 import { formatPrice } from "@/lib/cardPrices";
 import type { Card } from "@/lib/cardSearch";
 import { rulesFor } from "@/lib/deckCheck";
-import { isCommanderDeck, type Deck } from "@/lib/decks";
+import { isCommanderDeck, type BracketEstimate, type Deck } from "@/lib/decks";
 import { bestFor, upgradesFor, type Upgrade } from "@/lib/upgrades";
 import { track } from "@/lib/usage";
 import { NO_LANDS, useFacts, useLands } from "../build/useFile";
@@ -22,14 +23,16 @@ type Cap = (typeof CAPS)[number][0];
 const link = "font-medium underline underline-offset-2 min-h-11 inline-flex items-center text-left";
 
 /** Swaps for a deck that is full: a card to take out, one to put in, and why. Nothing changes until one is made. */
-export function Upgrades({ deck, hub, shelf, onSwap, onCut, onOpen, onEdit, onAdd }: {
-  deck: Brew; /** The deck on the Deck Hub it goes with, for its combos */ hub: Deck | null; shelf: Shelf | null;
+export function Upgrades({ deck, hub, est, shelf, onSwap, onCut, onOpen, onEdit, onAdd }: {
+  deck: Brew; /** The deck on the Deck Hub it goes with, for its combos */ hub: Deck | null; /** The bracket check of the deck as it is */ est: BracketEstimate | null; shelf: Shelf | null;
   onSwap: (out: BrewCard, add: BrewCard) => void; onCut: (c: BrewCard) => void; onOpen: (c: BrewCard) => void; onEdit: (e: Pick<Brew, "stay" | "skip">) => void; onAdd: (c: Card, maybe?: boolean) => void;
 }) {
   const boss = deck.cards.filter(c => c.board === "commander"), led = isCommanderDeck(deck) && boss.length > 0, facts = useFacts(led), landFile = useLands(led), lands = landFile.data ?? (landFile.failed ? NO_LANDS : null);
   const [which, setWhich] = useState<"mine" | "buy">("mine"), [cap, setCap] = useState<Cap>("5"), [changers, setChangers] = useState(false), [open, setOpen] = useState<string | null>(null), [asked, setAsked] = useState(0), [failed, setFailed] = useState(false), [tries, setTries] = useState(0), [note, setNote] = useState<string | null>(null), [swapping, setSwapping] = useState<string | null>(null);
-  const combos = useMemo(() => (hub?.bracketEstimate?.combos ?? []).flatMap(c => c.cards.map(cardKey)), [hub]);
-  const rules = useMemo(() => ({ keep: new Set([...combos, ...deck.stay ?? []]), no: new Set(deck.skip ?? []), changers }), [combos, deck.stay, deck.skip, changers]);
+  const { aim, themes } = deck, tooMuch = useMemo(() => (aim ? aimCheck(deck.cards, aim, est).over : []), [deck.cards, aim, est]);
+  // Combo pieces stay in, unless it's the combo that puts the deck over its bracket
+  const combos = useMemo(() => ((est ?? hub?.bracketEstimate)?.combos ?? []).filter(c => !(c.twoCard && aim && aim < 4)).flatMap(c => c.cards.map(cardKey)), [est, hub, aim]);
+  const rules = useMemo(() => ({ keep: new Set([...combos, ...deck.stay ?? []]), no: new Set(deck.skip ?? []), changers, aim: { themes, bracket: aim }, over: tooMuch }), [combos, deck.stay, deck.skip, changers, themes, aim, tooMuch]);
   const free = useMemo(() => (shelf ? [...shelf.values()].flatMap(s => (s.free && s.copy ? [s.copy.n] : [])) : null), [shelf]);
   // The best of what isn't free, to look up what each costs
   const best = useMemo(() => { if (which !== "buy" || !facts.data || !lands || !free) return null; const mine = new Set(free.map(cardKey)); return bestFor(deck.cards, facts.data, lands, { ...rules, from: facts.data.names.filter(n => !mine.has(cardKey(n))) }); }, [which, facts.data, lands, free, deck.cards, rules]);
@@ -101,8 +104,8 @@ export function Upgrades({ deck, hub, shelf, onSwap, onCut, onOpen, onEdit, onAd
       <div>
         <Choices label="Put in" className="flex w-full" options={[["mine", "Cards I have free"], ["buy", "Cards to buy"]] as const} value={which} onPick={setWhich} />
         {which === "buy" && <div className="mt-3 flex flex-wrap items-center gap-3"><span className="text-sm font-medium">Up to</span><Choices label="The most one card may cost" options={CAPS} value={cap} onPick={setCap} /></div>}
-        <label className="mt-1 flex items-center gap-2 py-2 cursor-pointer w-fit"><input type="checkbox" className="w-5 h-5" checked={changers} onChange={e => setChangers(e.target.checked)} /> <span className="text-sm">Game Changers too. They can raise the bracket.</span></label>
-        <p className={`text-sm max-w-prose ${soft}`}>These are guesses from what the cards say and how much each is played, so a card that works in a way they can&apos;t see may be listed. Commanders, key cards{combos.length ? ", combo pieces" : ""} and what you keep stay in.</p>
+        {!aim && <label className="mt-1 flex items-center gap-2 py-2 cursor-pointer w-fit"><input type="checkbox" className="w-5 h-5" checked={changers} onChange={e => setChangers(e.target.checked)} /> <span className="text-sm">Game Changers too. They can raise the bracket.</span></label>}
+        <p className={`text-sm max-w-prose ${aim ? "mt-3" : ""} ${soft}`}>{aim && `What goes in is within Bracket ${aim} by itself${tooMuch.length ? ", and what puts the deck over it goes out first" : ""}. `}These are guesses from what the cards say and how much each is played, so a card that works in a way they can&apos;t see may be listed. Commanders, key cards{combos.length ? ", combo pieces" : ""} and what you keep stay in.</p>
       </div>
       {over < 0 && <p>The deck is {plural(-over, "card")} short. Suggestions has cards to add; a swap keeps it at the size it is.</p>}
       {over > 0 && <p>The deck has {plural(over, "card")} too many, so you can also only take a card out.</p>}

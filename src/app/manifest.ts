@@ -20,6 +20,11 @@ export default function manifest(): MetadataRoute.Manifest {
       { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
       { src: "/icons/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
+    // "Share" in another app, with a deck's text, file or link: app/share/deck/route.ts
+    share_target: {
+      action: "/share/deck", method: "POST", enctype: "multipart/form-data",
+      params: { title: "title", text: "text", url: "url", files: [{ name: "decks", accept: ["text/plain", "text/csv", ".txt", ".csv", ".dec"] }] },
+    },
     shortcuts: [
       { name: "Play Box", url: "/play-box", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
       { name: "Scan cards", url: "/scan", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
