@@ -1,6 +1,7 @@
 // Event pools (src/lib/pools.ts) and reading a whole mat (src/lib/scan/mat.ts, dots.ts). No network.
 import type { BrewCard } from "../src/lib/brew";
 import { DECK_SIZE, basicsIn, byShade, castable, colorsOf, count, deckOf, deckSize, foiled, forCollection, intoPool, landsIn, move, newPool, poolCards, record, recordText, shadeOf, suggestBasics, without } from "../src/lib/pools";
+import { deckSheet, poolSheet, valueReport } from "../src/lib/printLists";
 import { Sums } from "../src/lib/scan/dots";
 import { Titles, above, gray, middleOf, shrink, turned } from "../src/lib/scan/mat";
 import type { Pixels, Quad } from "../src/lib/scan/vision";
@@ -87,6 +88,24 @@ ok("record", recordText([r(2, 0), r(2, 1), r(1, 2)]) === "2-1" && recordText([r(
   const p: Pixels = { data: new Uint8ClampedArray(6 * 4).map((_, i) => i >> 2), width: 3, height: 2 }, at = (x: Pixels) => Array.from({ length: 6 }, (_, i) => x.data[i * 4]).join("");
   ok("turning a photo", at(turned(p, 1)) === "304152" && at(turned(p, 2)) === "543210" && at(turned(p, 3)) === "251403" && turned(p, 1).width === 2 && at(turned(turned(p, 1), 3)) === at(p));
   const big: Pixels = { data: new Uint8ClampedArray(16 * 4).map((_, i) => (i >> 2) * 4), width: 4, height: 4 }; ok("shrinking averages", shrink(big, 2).data[0] === 10 && shrink(big, 2).width === 2);
+}
+// --- Lists to print ---
+{
+  const d = { cards: [card("Zebra", "{W}", { qty: 2, board: "main" }), card("Plains", "", { qty: 9, board: "main", type: "Basic Land — Plains" }), card("Apple", "{G}", { qty: 1, board: "main", printing: "a1" }), card("Apple", "{G}", { qty: 2, board: "main", printing: "a2" }), card("Apple", "{G}"), card("Boss", "", { board: "commander" })] };
+  const s = deckSheet(d);
+  ok("A to Z, basics last, printings together", s.main.map(l => l.qty + l.name).join() === "3Apple,2Zebra,9Plains", s);
+  ok("counts", s.mainCount === 15 && s.sideCount === 1 && s.commander[0].name === "Boss");
+  const p = poolSheet({ cards: d.cards.filter(c => c.board !== "commander") }, ["Plains"]);
+  ok("a pool: played of opened", p.lines.map(l => `${l.qty}/${l.pool}${l.name}`).join() === "3/4Apple,2/2Zebra,9/9Plains" && p.played === 14, p);
+}
+{
+  const own = (n: string, q: number, o = {}) => ({ n, s: "tst", sn: "Test", cn: "1", r: "R", q, id: n, a: "2026-01-01", ...o }), price: Record<string, number> = { Dear: 50, Mid: 6, Cheap: 0.25 };
+  const bins = [{ id: "a", binder: "A", kind: "binder", cards: [own("Dear", 1, { p: 20 }), own("Cheap", 10), own("Dear", 1, { proxy: true })] }, { id: "b", binder: "B", kind: "deck", cards: [own("Dear", 1, { p: 40 }), own("Mid", 2), own("Dear", 1, { f: "foil" }), own("Odd", 3)] }, { id: "w", binder: "Wish", kind: "list", cards: [own("Dear", 4)] }] as never;
+  const r = valueReport(bins, c => price[c.n] ?? null, 5);
+  ok("dearest first, same copies together over binders", r.rows.map(x => x.card.n + (x.card.f ?? "") + x.qty).join() === "Dear2,Dearfoil1,Mid2" && r.rows[0].binders.join() === "A,B" && r.rows[0].paid === 30, r.rows);
+  ok("adds up", r.worth === 50 * 3 + 12 + 2.5 && r.cards === 18 && r.small.cards === 10 && r.unpriced === 3 && r.paid === 60 && r.paidFor === 2, r);
+  ok("named, small and unpriced are everything", r.rows.reduce((n, x) => n + x.total, 0) + r.small.worth === r.worth && r.rows.reduce((n, x) => n + x.qty, 0) + r.small.cards + r.unpriced === r.cards);
+  ok("wish lists aren't owned", !r.binders.some(b => b.name === "Wish"));
 }
 console.log(`${good} passed, ${bad} failed`);
 if (bad) process.exit(1);

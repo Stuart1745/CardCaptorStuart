@@ -137,7 +137,7 @@ export function PoolView({ id, api, cards: cardsApi }: { id: string; api: PoolsA
           <div className="grid lg:grid-cols-2 gap-8">{poolPane}{deckPane}</div>
           <div className={`p-4 flex flex-wrap items-center justify-between gap-3 ${panelCls}`}>
             {pool.kept ? <p className="text-sm">In your collection since {longDate(pool.kept.at)}, in <strong>{pool.kept.to}</strong>.</p> : <p className="text-sm">Keeping these cards? Put the whole pool in your collection when the event is over.</p>}
-            <button type="button" onClick={() => setDialog("keep")} className={pool.kept ? quietBtn : neutralBtn}>{pool.kept ? "Put them in again" : "Put in the collection"}</button>
+            <span className="flex flex-wrap gap-2"><Link href={`/decks/print?pool=${pool.id}`} className={neutralBtn}>Print the list</Link><button type="button" onClick={() => setDialog("keep")} className={pool.kept ? quietBtn : neutralBtn}>{pool.kept ? "Put them in again" : "Put in the collection"}</button></span>
           </div>
         </>}
         {tab === "practice" && (size >= 7 ? <PracticeHands deck={deck} /> : <p>Put some cards in the deck first, then draw a hand here.</p>)}

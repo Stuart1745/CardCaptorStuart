@@ -62,11 +62,11 @@ export default function RootLayout({
           {/* First, so it is listening before the page starts */}
           <UsageLog />
           <ThemeProvider attribute="class" defaultTheme="light">
-            <Navigation />
+            <div className="contents print:hidden"><Navigation /></div>
             {/* A screen tall at least: the footer would otherwise show, then be pushed away as a page fills */}
             <div className="flex-1 flex flex-col min-h-dvh">{children}</div>
-            <InstallPrompt />
-            <footer className="mt-auto border-t border-paper-200 dark:border-paper-800 px-4 md:px-8 py-6 text-xs text-paper-500 dark:text-paper-400">
+            <div className="print:hidden"><InstallPrompt /></div>
+            <footer className="print:hidden mt-auto border-t border-paper-200 dark:border-paper-800 px-4 md:px-8 py-6 text-xs text-paper-500 dark:text-paper-400">
               <div className="max-w-7xl mx-auto flex flex-col sm:flex-row gap-2 sm:items-center justify-between">
                 <p>Cardcaptor Stuart is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.</p>
                 <nav className="flex gap-4 shrink-0">

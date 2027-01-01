@@ -76,6 +76,9 @@
 }
 
 /* Letter paper: a faint dot grid on blush (plum at night). */
+/* Printed pages (/decks/print, /collection/report) are plain paper, whatever the theme */
+@media print { html, body { background: #fff !important; } @page { margin: 12mm; } }
+
 body {
   background-color: var(--background);
   background-image: radial-gradient(var(--dot) 1px, transparent 1.4px);

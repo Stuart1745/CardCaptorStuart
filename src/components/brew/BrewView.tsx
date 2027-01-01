@@ -207,6 +207,7 @@ export function BrewView({ id, api, cards: cardsApi, wantsApi, buying }: { id: s
               <button type="button" disabled={t.size < 7} onClick={() => setSheet("hands")} className={`${neutralBtn} min-h-11`}>Practice</button>
               <button type="button" onClick={() => setSheet("share")} className={`${neutralBtn} min-h-11`}>{shared ? "Link and comments" : "Share for comments"}</button>
               <CopyList text={brewText(brew.cards)} />
+              <Link href={`/decks/print?brew=${encodeURIComponent(brew.id)}`} className={`${neutralBtn} min-h-11`}>Print a deck list</Link>
               {brew.deckId && <Link href={`/decks/${encodeURIComponent(brew.deckId)}`} className={`${neutralBtn} min-h-11`}>See it on the Deck Hub</Link>}
               <button type="button" onClick={() => setSheet("delete")} className={`${dangerBtn} min-h-11 justify-center`}>Delete this deck</button>
             </div>

@@ -364,6 +364,14 @@ Every save of a Deck Hub deck keeps the version before in `decks/{id}/history`, 
 - Measured on made-up photos of two sets (real card pictures with perspective, tilt, glare, blur; 400 cards): 393 right, no wrong card shown as sure, 12 s on a laptop. Not yet tried on a real mat.
 - Test: `npm run test:pools`.
 
+### Lists to print
+
+Rules in `src/lib/printLists.ts`, the white page in `src/components/print/Paper.tsx`. Printing and saving as a PDF are the browser's own; the menu, footer and controls are `print:hidden`.
+
+- `/decks/print?deck=|brew=|pool=` (`PrintDeck.tsx`): a deck list for a tournament, A to Z with basic lands last. An event pool can list every card opened with how many are played. Linked from a deck page, the builder's "More", and a pool. The player's name and ID are kept only in that browser.
+- `/collection/report` (`collection/ReportView.tsx`), linked from Value over time: each binder's total, every card worth $5 or more (or another limit) by name, the rest as one line. Market prices of the day; wish lists and proxies left out. What was paid shows only when ticked.
+- Test: `npm run test:pools`.
+
 ### Taking a deck apart
 
 "Take apart" on a deck page (`collection/TakeApart.tsx`, `lib/deckApart.ts`) sets `apart` on the deck, then moves its cards out of its place in the collection: each to its set's binder (the same rules as Put away), to Unsorted, or to one binder. The deck stays on the hub, grayed and marked, sorted last. It is left out of event menus and the life counter. "Put it back together" takes the mark off; "My copies" gathers the cards.

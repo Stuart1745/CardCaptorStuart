@@ -38,6 +38,7 @@ Live today:
 - **Practice** (from any deck, for anyone): deal opening hands with mulligans and the odds behind them, then play the deck out alone: turns, tapping, every zone, commander tax, counters, tokens, and undo. It doesn't enforce the rules.
 - **Event pools** (the owner's): one photo of a whole prerelease pool laid out on a mat becomes a list of cards, then a 40-card deck with its curve and basics, practice hands, and the record of the rounds. The cards go into the collection only when asked.
 - **Shared decks** (`/decks/shared/{id}`): a link to a deck still being built, where friends comment without an account, on the deck or a card, or name cards to add. It never shows what Stuart owns.
+- **Lists to print**: a tournament deck list from any deck or event pool, and a report of what the collection is worth for an insurer (the owner's only).
 - **Trade binder** (`/collection/sell`, admin only): the cards Stuart put up for sale or trade, what they would bring, and ways to sell or trade them. Only Stuart picks what goes in: no rules, suggestions or automatic moves.
 - **Events** (`/events`): play nights friends sign up for by link, with a deck each to pick or a vote on the box to open.
 - **Collection** (`/collection`, admin only): CSV import.
