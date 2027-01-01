@@ -65,7 +65,7 @@ export function BrewList({ api, cards }: { api: BrewApi; cards: CollectionApi })
       {failed && <div className="mb-4"><Problem>Your decks couldn&apos;t be loaded{brews ? ", so this is how they were last time" : ""}. Reload to try again.</Problem></div>}
       {notes.length > 0 && <div role="alert" className={`mb-4 p-4 flex items-start justify-between gap-3 ${panelCls}`}><div className="text-sm"><p className="font-semibold">Some lines couldn&apos;t be found and were left out:</p><ul className="mt-1 space-y-1">{notes.map(n => <li key={n}>{n}</li>)}</ul></div><button type="button" aria-label="Dismiss" onClick={() => setNotes([])} className="p-1"><X className="w-4 h-4" aria-hidden /></button></div>}
       {!brews ? !failed && <p role="status" className="flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" aria-hidden /> Loading your decks…</p>
-        : !brews.length ? <p className="max-w-prose">Nothing here yet. Start with a commander, a draft made from your cards, a deck from ManaBox or Archidekt, or a deck from your Deck Hub.</p>
+        : !brews.length ? <p className="max-w-prose">Nothing here yet. Start with a commander, a draft made from your cards, a deck from ManaBox, Moxfield or Archidekt, or a deck from your Deck Hub.</p>
         : (
           <ul className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {shown.map(({ b, size, none, busy }) => {
@@ -180,7 +180,11 @@ function NewDeck({ api, binders, shared, onMany, onClose }: { api: BrewApi; bind
           <div className="space-y-4">
             <div>
               <label className={`${neutralBtn} min-h-11 cursor-pointer focus-within:ring-2 focus-within:ring-sakura-500`}><FileUp className="w-4 h-4" aria-hidden /> Choose files<input type="file" multiple accept=".txt,.csv,.dec,text/plain,text/csv" onChange={e => void choose(e)} className="sr-only" /></label>
-              <p className={`mt-2 text-sm max-w-prose ${soft}`}>From ManaBox: open the deck, tap the three dots, then Export, and choose that file here. Several at once is fine.</p>
+              <ul className={`mt-2 space-y-1 text-sm max-w-prose ${soft}`}>
+                <li><strong className="font-semibold">ManaBox:</strong> open the deck, tap the three dots, then Export, and choose that file here. Several at once is fine.</li>
+                <li><strong className="font-semibold">Archidekt:</strong> paste the deck&apos;s link below.</li>
+                <li><strong className="font-semibold">Moxfield:</strong> on the deck&apos;s page choose Export, copy the list, and paste it below. Its links can&apos;t be read.</li>
+              </ul>
             </div>
             {many ? (
               <div>
@@ -188,7 +192,7 @@ function NewDeck({ api, binders, shared, onMany, onClose }: { api: BrewApi; bind
                 <ul className={`divide-y divide-paper-100 dark:divide-paper-800 ${panelCls}`}>{files.map((f, i) => <li key={`${f.name}${i}`} className="flex items-center justify-between gap-3 pl-4 pr-2 py-1"><span className="min-w-0"><span className="block font-medium truncate">{f.name || `Deck ${i + 1}`}</span><span className={`block text-sm tabular-nums ${soft}`}>{plural(parseDecklist(f.text).reduce((n, l) => n + l.qty, 0), "card")}</span></span><button type="button" disabled={busy} aria-label={`Leave out ${f.name || `deck ${i + 1}`}`} onClick={() => setFiles(l => l.filter(x => x !== f))} className="p-3"><X className="w-4 h-4" aria-hidden /></button></li>)}</ul>
               </div>
             ) : (
-              <div><label className={labelCls} htmlFor="nd-list">Or paste a list or an Archidekt link</label><textarea id="nd-list" rows={9} value={text} onChange={e => setText(e.target.value)} placeholder={"Commander\n1 Kaalia of the Vast\n\nDeck\n1 Sol Ring\n1 Arcane Signet"} className={`${inputCls} font-mono text-sm`} /><p className={`mt-1.5 text-sm ${soft}`}>An export from ManaBox, Archidekt, Moxfield or Arena works. Their categories are kept.</p></div>
+              <div><label className={labelCls} htmlFor="nd-list">Or paste a list or an Archidekt link</label><textarea id="nd-list" rows={9} value={text} onChange={e => setText(e.target.value)} placeholder={"Commander\n1 Kaalia of the Vast\n\nDeck\n1 Sol Ring\n1 Arcane Signet"} className={`${inputCls} font-mono text-sm`} /><p className={`mt-1.5 text-sm ${soft}`}>Lists from Arena and MTGO work too. Categories and tags are kept.</p></div>
             )}
           </div>
         )}

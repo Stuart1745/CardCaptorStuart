@@ -1,6 +1,6 @@
 "use client";
 
-import { type Brew, type BrewCard, type Shelf } from "@/lib/brew";
+import { bossOf, joined, type Brew, type BrewCard, type Shelf } from "@/lib/brew";
 import { cardKey } from "@/lib/cardName";
 import { MOST_LINES, aloneIn, asList, linkHelp, linkIn, nameIn, type Incoming } from "@/lib/deckImport";
 import { isCommanderDeck, newDeckId, parseDecklist } from "@/lib/decks";
@@ -30,9 +30,10 @@ export async function importDeck(api: BrewApi, from: Incoming, as: ImportAs, she
   if (lines.length > MOST_LINES) throw new ImportError(`That has ${lines.length} different cards, too many for a deck. A whole collection goes in under Collection, with Import.`);
   const found = await fromLines(lines, shelf);
   if (!found.cards.length) throw new ImportError("None of those are cards Scryfall knows.");
-  let cards: BrewCard[] = keys.length ? found.cards.map(c => (keys.includes(cardKey(c.name)) ? { ...c, key: true } : c)) : found.cards;
+  let cards: BrewCard[] = joined(found.cards, format);
+  if (keys.length) cards = cards.map(c => (keys.includes(cardKey(c.name)) ? { ...c, key: true } : c));
   if (isCommanderDeck({ format })) {
-    const alone = aloneIn(lines).map(cardKey), boss = cards.find(c => alone.includes(cardKey(c.name)) && /Legendary/.test(c.type) && /Creature|Vehicle|Spacecraft|Planeswalker/.test(c.type));
+    const boss = bossOf(cards, aloneIn(lines).map(cardKey));
     if (boss) cards = [{ ...boss, board: "commander" }, ...cards.filter(c => c !== boss)];
   }
   const called = as.name || name || nameIn(text) || frontOf(cards.find(c => c.board === "commander")?.name ?? "New deck").split(",")[0], at = new Date().toISOString();

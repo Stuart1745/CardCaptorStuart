@@ -85,6 +85,30 @@ export function addCards(cards: BrewCard[], add: BrewCard[], format: string): { 
   }
   return { cards: out, added, had };
 }
+/** Cards as they were brought in, each once on its board. A list can name one twice: two printings of a basic, or a card on both its sideboard and its maybeboard. */
+export function joined(cards: BrewCard[], format: string): BrewCard[] {
+  const out: BrewCard[] = [], one = isCommanderDeck({ format });
+  for (const c of cards) {
+    const at = out.findIndex(x => x.board === c.board && same(x, c));
+    if (at < 0) out.push(c);
+    else out[at] = { ...out[at], qty: one && !anyNumber(c.name) ? Math.max(out[at].qty, c.qty) : out[at].qty + c.qty };
+  }
+  return out;
+}
+/**
+ * The commander of a list that doesn't say who leads. `alone`: names that stood apart from the rest. Without
+ * one it is the first card, as Moxfield writes it, when everything fits its colors and it is either out of the
+ * list's alphabet or the only card that could lead all of it. Null when that isn't clear: better to ask.
+ */
+export function bossOf(cards: BrewCard[], alone: string[]): BrewCard | null {
+  if (cards.some(c => c.board === "commander")) return null;
+  const deck = cards.filter(c => c.board === "main"), could = (c: BrewCard) => c.qty === 1 && /Legendary/.test(c.type) && /Creature|Vehicle|Spacecraft|Planeswalker/.test(c.type);
+  const apart = cards.find(c => alone.includes(cardKey(c.name)) && could(c));
+  if (apart) return apart;
+  const [first, next] = deck, fits = (b: BrewCard) => deck.every(c => [...c.ci].every(l => b.ci.includes(l)));
+  if (!next || deck.reduce((n, c) => n + c.qty, 0) < 60 || !could(first) || !fits(first)) return null;
+  return first.name.localeCompare(next.name) > 0 || !deck.some(c => c !== first && could(c) && fits(c)) ? first : null;
+}
 /** Change a card. No copies takes it out; another board joins it with what is there. */
 export function setCard(cards: BrewCard[], which: Pick<BrewCard, "name" | "board">, patch: Partial<BrewCard>): BrewCard[] {
   const i = cards.findIndex(c => c.board === which.board && same(c, which));

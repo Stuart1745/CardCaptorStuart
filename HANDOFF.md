@@ -322,7 +322,9 @@ Test: in `test:collection`.
 ### Bringing decks in
 "Import" in the New deck dialog (`importDeck.ts`, `src/lib/deckImport.ts`) takes files (`.txt`, `.csv`, several at once), a pasted list, or an Archidekt link.
 - **ManaBox has no way to read a deck by its link**, and its terms (June 9, 2026) close it to robots and data extraction, so the site never asks it for anything. Its own Export (a deck's three dots) makes the text file. A ManaBox or Moxfield link is answered with what to do instead.
-- **The exact look of ManaBox's file isn't documented** and had not been seen as of 2027-01-01. `parseDecklist` therefore takes headings with or without `//` or a count, groups by card type, and a commander with no heading after it. When nothing says who leads, a legendary card alone at the top or the end does (`aloneIn`).
+- **ManaBox's file** (13 real ones read, 2024 to 2026): `// COMMANDER`, an empty line, the deck with no heading, then `// SIDEBOARD` and `// MAYBEBOARD`. Lines are `1 Name (SET) 123 *F*`. Files from 2024 write a foil as a bare `F` and both names of two-faced cards. Both boards become the builder's maybeboard. Never commit a real one.
+- **Moxfield and Archidekt** don't document theirs. Lists: `#tags`, `[Category{noDeck}]`, `^labels^`, `SIDEBOARD:`, MTGO's `SB:`. Tables (`asList`): Moxfield's `Count`/`Edition` (seen), Archidekt's `Finish`/`Edition Code`/`Categories` (not seen). `parseDecklist` also takes headings with or without a count, and groups by card type.
+- **When nothing says who leads** (`bossOf`): a legendary card alone at the top or the end, or else the list's first card, as Moxfield writes it, if the whole deck fits its colors and it is out of the alphabet or the only one that could lead. Otherwise nobody does, and the owner picks.
 - **Shared from the phone:** the installed site is a share target (`app/manifest.ts`). `/share/deck` turns what was shared into a page that puts it in `sessionStorage` and opens the import dialog. Nothing is saved until the owner says so. Phones pick up a changed manifest a day or so after the site is next opened.
 
 ### Themes and a bracket to aim for

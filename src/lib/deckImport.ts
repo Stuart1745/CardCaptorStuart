@@ -11,14 +11,16 @@ export interface Incoming { name: string; text: string }
 export const SHARED_KEY = "ccs-shared-decks";
 export const MOST_FILES = 20, MOST_LINES = 600, MOST_TEXT = 200_000;
 
-/** A table with cards, as ManaBox exports lists and binders, as the lines of a decklist. Anything else as it is. */
+/** A table with cards, as ManaBox, Moxfield and Archidekt export them, as the lines of a decklist. Anything else as it is. */
 export function asList(text: string): string {
   const top = text.replace(/^\uFEFF/, "").trimStart().split("\n", 1)[0];
   if (!/\bname\b/i.test(top) || !/\b(quantity|count)\b/i.test(top) || !/[,;\t]/.test(top)) return text.replace(/^\uFEFF/, "");
   const rows = Papa.parse<Record<string, string>>(text.replace(/^\uFEFF/, "").trim(), { header: true, skipEmptyLines: true, transformHeader: h => h.trim().toLowerCase() }).data;
   return rows.flatMap(r => {
-    const name = r.name?.trim(), set = r["set code"]?.trim(), number = r["collector number"]?.trim(), foil = r.foil?.trim().toLowerCase();
-    return name ? [`${parseInt(r.quantity ?? r.count, 10) || 1} ${name}${set ? ` (${set})${number ? ` ${number}` : ""}` : ""}${foil === "foil" ? " *F*" : foil === "etched" ? " *E*" : ""}`] : [];
+    const name = r.name?.trim(), code = (r["set code"] ?? r["edition code"] ?? r.edition ?? r.set)?.trim(), number = r["collector number"]?.trim(), foil = (r.foil ?? r.finish)?.trim().toLowerCase();
+    // Moxfield's "Edition" is the set's code; elsewhere a column of that name can hold its full name
+    const set = code && /^[a-z0-9]{2,6}$/i.test(code) ? code : "", groups = (r.categories ?? r.category)?.replace(/[[\]]/g, "").trim();
+    return name ? [`${parseInt(r.quantity ?? r.count, 10) || 1} ${name}${set ? ` (${set})${number ? ` ${number}` : ""}` : ""}${foil === "foil" || foil === "true" ? " *F*" : foil === "etched" ? " *E*" : ""}${groups ? ` [${groups}]` : ""}`] : [];
   }).join("\n");
 }
 /** The deck's name from its file's: "Krenko_goblins (1).txt" */

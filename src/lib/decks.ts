@@ -155,8 +155,9 @@ const SECTION_HEADERS: Record<string, Board> = {
 /** Headings that group a deck's cards by type, as some apps write them. They don't name a board. */
 const TYPE_HEADER = /^((non-?)?basic )?(creatures?|lands?|instants?|sorcer(y|ies)|artifacts?|enchantments?|planeswalkers?|battles?|spells?|other( spells)?)$/;
 
-// "1 Sol Ring", "1x Sol Ring", "Sol Ring", "1 Sol Ring (CMM) 395 *F*", "1 Atraxa (ONC) 2 *CMDR*"
-const LINE_RE = /^(?:(\d+)\s*x?\s+)?(.+?)(?:\s+\(([A-Za-z0-9]{2,6})\)(?:\s+([A-Za-z0-9★†-]+))?)?((?:\s+\*[A-Za-z]+\*)*)\s*$/;
+// "1 Sol Ring", "1x Sol Ring", "Sol Ring", "1 Sol Ring (CMM) 395 *F*", "1 Atraxa (ONC) 2 *CMDR*".
+// ManaBox marked foils with a bare F until 2024: "1 Sol Ring (CMM) 395 F"
+const LINE_RE = /^(?:(\d+)\s*x?\s+)?(.+?)(?:\s+\(([A-Za-z0-9]{2,6})\)(?:\s+([A-Za-z0-9★†-]+)(?:\s+([FE]))?)?)?((?:\s+\*[A-Za-z]+\*)*)\s*$/;
 
 /** Parse a pasted decklist (Moxfield, ManaBox, Arena, MTGO or plain text). */
 export function parseDecklist(text: string): ParsedLine[] {
@@ -174,14 +175,15 @@ export function parseDecklist(text: string): ParsedLine[] {
     if (header === "about") { about = true; continue; }
     if (about) continue;
     if (line.startsWith("//") || line.startsWith("#")) continue;
-    const { rest, tags, categories } = splitExtras(line);
+    // MTGO's .dec files: "SB: 2 Duress"
+    const aside = /^SB:\s*/i.test(line), { rest, tags, categories } = splitExtras(line.replace(/^SB:\s*/i, ""));
     const m = rest.match(LINE_RE);
     if (!m) continue;
-    const markers = (m[5] || "").toUpperCase();
+    const markers = `${m[6] || ""}${m[5] ? ` *${m[5]}*` : ""}`.toUpperCase();
     // Archidekt categories carry flags in braces: "Commander{top}", "Maybeboard{noDeck}"
     const cats = categories.map(c => ({ name: c.split("{")[0].trim(), noDeck: c.toLowerCase().includes("{nodeck}") }));
     const lineBoard: Board = markers.includes("*CMDR*") || cats.some(c => c.name.toLowerCase() === "commander") ? "commander"
-      : cats.length && cats[0].noDeck ? "sideboard" : board;
+      : aside || (cats.length && (cats[0].noDeck || SECTION_HEADERS[cats[0].name.toLowerCase()] === "sideboard")) ? "sideboard" : board;
     const key = [...tags, ...cats.map(c => c.name)].some(t => KEY_TAG.test(t));
     const roles = [...new Set([...tags, ...cats.map(c => c.name)].filter(t => t && !KEY_TAG.test(t) && !NOT_A_ROLE.has(t.toLowerCase())))];
     led ||= board === "commander";
