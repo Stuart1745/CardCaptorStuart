@@ -78,6 +78,7 @@ users/{uid}/openings/{id}     — packs that were opened and the cards in them (
 users/{uid}/games/{id}        — the game log (see Game log)
 users/{uid}/wants/{id}        — the want list, a card each (see Want list)
 users/{uid}/brews/{id}        — decks being built; cards as a JSON string (see Deck builder)
+users/{uid}/pools/{id}        — event pools; cards as a JSON string (see Event pools)
 users/{uid}/packages/{id}     — cards that go into decks together (see Deck builder)
 users/{uid}/devices/{id}      — browsers that get price alerts: { token, name, at }
 users/{uid}/settings/shop     — the owner's local store: { name, domain }
@@ -351,6 +352,17 @@ Every save of a Deck Hub deck keeps the version before in `decks/{id}/history`, 
 - **What's new** is counted in the builder and on the list of decks, against when this browser last opened the comments (`shared-{id}` in `lastSeen`).
 - Stopping, or deleting the deck, ends the link for good and deletes the comments. Friends' names and comments never go to AI apps or the usage log (`data-quiet`, and the page is in `quiet`).
 - Test: in `test:events`.
+
+### Event pools
+
+`/decks/pools` and `/decks/pools/{id}`, owner only (`src/components/pools/`, rules in `src/lib/pools.ts`): a prerelease, sealed or draft pool, the 40-card deck made of it, practice hands, the rounds, and then the whole pool into a binder when the owner asks. Linked from the Deck Hub and Events.
+
+- A pool is a list of `BrewCard`s: "main" is the deck, "sideboard" the rest. Basics from the land box are counted apart (`basics`), so they never go into the collection.
+- Filled by a photo of the whole mat, the card scanner (`ScanView` with `into`), or a typed list. Changes are kept in this browser first and sent when there is a connection (`usePools.ts`): stores have poor signal.
+- **The mat photo** (`src/lib/scan/mat.ts`, run by `mat-worker.ts`, all on the phone; the photo is never sent or kept). Needs the set picked, and that set's small pictures (kept in the `ccs-mat` cache). It finds cards in full view from a grid of starting outlines, settles each on its title, then climbs: the title bar just above, compared with the title of every printing in the set, and on from there. `Titles` holds those titles in short (40 numbers) for a quick look and in full to settle. The sums are in WebAssembly (`dots.ts`, from `scripts/scan-wasm/dots.wat`), with plain JavaScript where that is missing; the scanner's `Corners` uses them too.
+- What it can't read but knows is there (a gap about two cards tall) is added as a guess, marked "Check". The Hobbit's book-cover cards are the usual ones: their name isn't at the top. Cards fanned sideways aren't read.
+- Measured on made-up photos of two sets (real card pictures with perspective, tilt, glare, blur; 400 cards): 393 right, no wrong card shown as sure, 12 s on a laptop. Not yet tried on a real mat.
+- Test: `npm run test:pools`.
 
 ### Taking a deck apart
 

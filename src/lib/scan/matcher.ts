@@ -2,6 +2,7 @@
 // (built by scripts/scan-index). The index holds a few dozen small numbers per printing; the
 // first ones say the most, so a quick look at those leaves a short list to compare in full.
 
+import { Sums } from "./dots";
 import { FEATURES, THUMB_H, THUMB_W, features, findCards, homography, shrinkGray, straighten, type Pixels, type Quad } from "./vision";
 
 export interface Match { card: number; score: number }
@@ -79,26 +80,32 @@ export class Matcher {
 export class Corners {
   private sizes: number[];
   private mean: Float32Array;
-  private layers: { w: Float32Array; b: Float32Array }[] = [];
+  /** Each layer's weights, a row for each number it gives, and where they are in `sums` */
+  private layers: { w: number; b: Float32Array; n: number; m: number }[] = [];
+  private sums: Sums; private from: number; private to: number;
   /** `file`: four layer sizes, the mean features, then each layer's weights and offsets */
-  constructor(file: Float32Array) {
+  constructor(file: Float32Array, plain = false) {
     this.sizes = Array.from(file.subarray(0, 4));
     let at = 4 + FEATURES;
     this.mean = file.subarray(4, at);
+    const even = (n: number) => (n + 7) & ~7, s = this.sums = new Sums([0, 1, 2].reduce((v, l) => v + even(this.sizes[l]) * this.sizes[l + 1], 0) + FEATURES * 2 + 100, plain);
+    this.from = s.take(FEATURES + 8); this.to = s.take(FEATURES);
     for (let l = 0; l < 3; l++) {
       const [n, m] = [this.sizes[l], this.sizes[l + 1]];
-      this.layers.push({ w: file.subarray(at, at + n * m), b: file.subarray(at + n * m, at + n * m + m) });
+      const wide = even(n), w = s.take(wide * m);
+      for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) s.f[w + j * wide + i] = file[at + i * m + j];
+      this.layers.push({ w, b: file.subarray(at + n * m, at + n * m + m), n: wide, m });
       at += n * m + m;
     }
     if (at !== file.length || this.sizes[0] !== FEATURES) throw new Error("The corner file is damaged.");
   }
   fix(q: Quad, f: Float32Array): Quad {
-    let x: Float32Array = f.map((v, i) => v - this.mean[i]);
-    this.layers.forEach(({ w, b }, l) => {
-      const out = Float32Array.from(b), m = out.length;
-      for (let i = 0; i < x.length; i++) { const v = x[i], o = i * m; if (v !== 0) for (let j = 0; j < m; j++) out[j] += v * w[o + j]; }
-      if (l < 2) for (let j = 0; j < m; j++) if (out[j] < 0) out[j] = 0;
-      x = out;
+    const s = this.sums, x = s.f.subarray(this.from, this.from + FEATURES + 8);
+    x.fill(0); for (let i = 0; i < FEATURES; i++) x[i] = f[i] - this.mean[i];
+    this.layers.forEach(({ w, b, n, m }, l) => {
+      s.dots(this.from, w, m, n, this.to);
+      x.fill(0);
+      for (let j = 0; j < m; j++) { const v = s.f[this.to + j] + b[j]; x[j] = l < 2 && v < 0 ? 0 : v; }
     });
     const h = homography(q, 1, 1);
     return [0, 1, 2, 3].flatMap(c => {

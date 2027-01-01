@@ -1,0 +1,92 @@
+// Event pools (src/lib/pools.ts) and reading a whole mat (src/lib/scan/mat.ts, dots.ts). No network.
+import type { BrewCard } from "../src/lib/brew";
+import { DECK_SIZE, basicsIn, byShade, castable, colorsOf, count, deckOf, deckSize, foiled, forCollection, intoPool, landsIn, move, newPool, poolCards, record, recordText, shadeOf, suggestBasics, without } from "../src/lib/pools";
+import { Sums } from "../src/lib/scan/dots";
+import { Titles, above, gray, middleOf, shrink, turned } from "../src/lib/scan/mat";
+import type { Pixels, Quad } from "../src/lib/scan/vision";
+
+let bad = 0, good = 0;
+const ok = (what: string, yes: boolean, got?: unknown) => { if (yes) good++; else { bad++; console.log(`FAIL ${what}`, got === undefined ? "" : JSON.stringify(got)); } };
+const card = (name: string, cost = "", o: Partial<BrewCard> = {}): BrewCard => ({ qty: 1, name, board: "sideboard", type: "Creature", cmc: (cost.match(/\{/g) ?? []).length, o: name, ci: [..."WUBRG"].filter(c => cost.includes(c)).join(""), ...(cost ? { cost } : {}), printing: `id-${name}`, set: "tst", cn: "1", ...o });
+
+// --- Moving cards ---
+{
+  const bear = card("Bear", "{1}{G}"), pool = intoPool([], [bear, bear, { ...bear, foil: true }, { ...card("Elf", "{G}"), board: "main" }]);
+  ok("copies go together, foils apart", pool.length === 3 && pool[0].qty === 2);
+  ok("everything new goes in the pool", pool.every(c => c.board === "sideboard"));
+  const one = move(pool, pool[0]);
+  ok("one copy moves", count(one, "main") === 1 && count(one, "sideboard") === 3 && count(one) === 4, one);
+  const two = move(one, one.find(c => c.name === "Bear" && c.board === "sideboard" && !c.foil)!);
+  ok("the second joins it", two.find(c => c.board === "main")!.qty === 2 && two.filter(c => c.board === "main").length === 1);
+  ok("and back", count(move(two, two.find(c => c.board === "main")!), "main") === 1);
+  ok("a card that isn't there changes nothing", move(pool, card("Ghost")) === pool);
+  ok("taking out one of two", count(without(pool, pool[0])) === 3);
+  const f = foiled(pool, pool[0]); ok("one of two turned foil joins the foil", f.find(c => c.name === "Bear" && c.foil)!.qty === 2 && f.find(c => c.name === "Bear" && !c.foil)!.qty === 1, f);
+  ok("and back again", count(foiled(f, f.find(c => c.foil)!)) === 4);
+}
+// --- Colors ---
+ok("one color", shadeOf(card("A", "{2}{W}")) === "W");
+ok("several", shadeOf(card("A", "{W}{U}")) === "M" && shadeOf(card("A", "{W/U}{W/U}")) === "M");
+ok("none", shadeOf(card("A", "{3}")) === "C");
+ok("an artifact that only mentions a color is still colorless", shadeOf(card("A", "{3}", { ci: "R" })) === "C");
+ok("lands apart", shadeOf(card("A", "", { type: "Land", ci: "G" })) === "L");
+ok("castable", castable(card("A", "{2}{W}"), ["W"]) && !castable(card("A", "{W}{U}"), ["W"]) && castable(card("A", "{W/U}"), ["U"]) && castable(card("A", "{5}"), ["R"]) && castable(card("A", "{2/B}"), ["R"]) && castable(card("A", "{B}"), []));
+ok("lands of other colors aren't shown", !castable(card("A", "", { type: "Land", ci: "GU" }), ["G"]));
+ok("by color, cheap first", byShade([card("C", "{3}{R}"), card("B", "{R}"), card("A", "{W}")]).map(g => g.shade + g.cards.map(c => c.name).join("")).join() === "WA,RBC");
+// --- Basics ---
+{
+  const main = (n: number, cost: string) => card(`x${cost}`, cost, { qty: n, board: "main" });
+  const b = suggestBasics([main(12, "{1}{W}"), main(11, "{1}{U}")]);
+  ok("fills up to 40", basicsIn(b) === 17 && b.W === 9 && b.U === 8, b);
+  const s = suggestBasics([main(15, "{1}{R}"), main(7, "{1}{G}"), main(1, "{4}{B}")]);
+  ok("a splash gets a land", basicsIn(s) === 17 && s.B === 1 && s.R! > s.G!, s);
+  ok("nothing to add when full", basicsIn(suggestBasics([main(40, "{W}")])) === 0);
+  ok("nothing for a deck without colors", basicsIn(suggestBasics([main(20, "{3}")])) === 0);
+  ok("its own lands count", basicsIn(suggestBasics([main(22, "{1}{W}"), card("Land", "", { type: "Land", board: "main", qty: 2 })])) === 16);
+  const p = { ...newPool({ name: " ", kind: "Draft", on: "2026-12-31" }), cards: [main(23, "{1}{W}"), card("side", "{U}")], basics: { W: 17 } };
+  ok("deck size and lands", deckSize(p) === DECK_SIZE && landsIn(p) === 17 && p.name === "Draft");
+  const d = deckOf(p); ok("as a deck", d.cards!.filter(c => c.board === "main").reduce((n, c) => n + c.qty, 0) === 40 && d.cards!.some(c => c.name === "Plains" && c.qty === 17) && d.format === "Limited");
+}
+ok("colors, most used first, a splash small", colorsOf([card("a", "{R}", { qty: 9, board: "main" }), card("b", "{G}", { qty: 11, board: "main" }), card("c", "{B}", { board: "main" }), card("d", "{U}")]) === "GRb");
+// --- Rounds ---
+const r = (won: number, lost: number, drawn = 0) => ({ vs: "", won, lost, drawn });
+ok("record", recordText([r(2, 0), r(2, 1), r(1, 2)]) === "2-1" && recordText([r(2, 0), r(1, 1, 1)]) === "1-0-1" && record([]).won === 0);
+// --- In and out ---
+{
+  const known = new Map([["a", { id: "a", name: "Aa", set: "tst", set_name: "Test", collector_number: "7", rarity: "mythic", type_line: "Creature — Bear", cmc: 2, mana_cost: "{1}{G}", color_identity: ["G"], prices: {} }]]) as never;
+  const { cards, lost } = poolCards([{ id: "a", qty: 2 }, { id: "gone", qty: 3 }], known);
+  ok("cards that can't be looked up are counted", cards.length === 1 && cards[0].qty === 2 && lost === 3);
+  ok("undefined never reaches the database", !cards.some(c => Object.values(c).includes(undefined as never)), cards);
+  const c = forCollection([...cards.map(x => ({ ...x, board: "main" as const })), ...cards, { ...cards[0], foil: true }], known, "2026-12-31", x => (x.foil ? 3 : 1));
+  ok("for the collection: deck and pool together, foil apart", c.length === 2 && c[0].q === 4 && c[0].r === "M" && c[0].p === 1 && c[1].f === "foil" && c[1].p === 3, c);
+}
+// --- Sums ---
+{
+  const run = (plain: boolean) => { const s = new Sums(3000, plain), v = s.take(40), m = s.take(40 * 7), o = s.take(8); for (let i = 0; i < 400; i++) s.f[i] = Math.sin(i * 1.3); s.dots(v, m, 7, 40, o); const d = [...s.f.subarray(o, o + 7)]; s.gather(v + 3, 9, 2, 8, o); return [...d, ...s.f.subarray(o, o + 16)]; };
+  const a = run(false), b = run(true); ok("WebAssembly and plain sums agree", a.length === b.length && a.every((x, i) => Math.abs(x - b[i]) < 1e-5), [a, b]);
+  let full = false; try { const s = new Sums(8, true); s.take(4000); } catch { full = true; } ok("asking for too much room is refused", full);
+}
+// --- The mat: made-up cards whose titles are rows of bars, as letters are ---
+{
+  let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const W = 146, H = 204, make = () => { const d = new Uint8ClampedArray(W * H * 4).fill(255), light = 150 + rnd() * 80; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const o = (y * W + x) * 4; d[o] = d[o + 1] = d[o + 2] = y > 25 ? 60 + 50 * Math.sin(x * 0.11 + y * 0.07) : light; }
+    for (let x = 9; x < 60 + rnd() * 50; x += 3 + Math.floor(rnd() * 4)) { const top = 8 + Math.floor(rnd() * 4), tall = 5 + Math.floor(rnd() * 7); for (let y = top; y < top + tall; y++) for (let k = 0; k < 2; k++) { const o = (y * W + x + k) * 4; d[o] = d[o + 1] = d[o + 2] = 20; } } return { data: d, width: W, height: H } as Pixels; };
+  const cards = Array.from({ length: 40 }, make), t = new Titles(cards.map((picture, row) => ({ row, picture })));
+  // A pile of five, 100 pixels wide, a little askew
+  const P = 400, photo: Pixels = { data: new Uint8ClampedArray(P * P * 4).fill(255), width: P, height: P }, w = 100, h = (w * 88) / 63, pile = [3, 17, 8, 30, 21], quads: Quad[] = [];
+  for (let i = 0; i < P * P; i++) { const v = 90 + 20 * Math.sin(i * 0.013); photo.data[i * 4] = photo.data[i * 4 + 1] = photo.data[i * 4 + 2] = v; }
+  pile.forEach((row, i) => { const a = (i % 2 ? 1 : -1) * 0.02, x0 = 120 + (i % 3) * 2, y0 = 60 + i * 23, c = Math.cos(a), s = Math.sin(a); quads.push([x0, y0, x0 + w * c, y0 + w * s, x0 + w * c - h * s, y0 + w * s + h * c, x0 - h * s, y0 + h * c]);
+    for (let y = 0; y < P; y++) for (let x = 0; x < P; x++) { const u = ((x - x0) * c + (y - y0) * s) / w, v = (-(x - x0) * s + (y - y0) * c) / h; if (u < 0 || v < 0 || u >= 1 || v >= 1) continue; const k = (Math.floor(v * H) * W + Math.floor(u * W)) * 4, o = (y * P + x) * 4; for (let n = 0; n < 3; n++) photo.data[o + n] = cards[row].data[k + n] * 0.8; } });
+  const g = gray(photo), read: number[] = []; let q = quads[4];
+  for (let i = 0; i < 6; i++) { const f = above(g, q, t, r => r, i > 0); if (!f) break; read.push(f.row); q = f.quad; }
+  ok("climbs a pile by its titles, nearest first, and stops at the top", read.join() === "30,8,17,3", read);
+  ok("and ends where the top card is", Math.hypot(middleOf(q)[0] - middleOf(quads[0])[0], middleOf(q)[1] - middleOf(quads[0])[1]) < 4);
+  ok("finds nothing above a card on its own", above(g, quads[0], t, r => r, false) === null);
+}
+{
+  const p: Pixels = { data: new Uint8ClampedArray(6 * 4).map((_, i) => i >> 2), width: 3, height: 2 }, at = (x: Pixels) => Array.from({ length: 6 }, (_, i) => x.data[i * 4]).join("");
+  ok("turning a photo", at(turned(p, 1)) === "304152" && at(turned(p, 2)) === "543210" && at(turned(p, 3)) === "251403" && turned(p, 1).width === 2 && at(turned(turned(p, 1), 3)) === at(p));
+  const big: Pixels = { data: new Uint8ClampedArray(16 * 4).map((_, i) => (i >> 2) * 4), width: 4, height: 4 }; ok("shrinking averages", shrink(big, 2).data[0] === 10 && shrink(big, 2).width === 2);
+}
+console.log(`${good} passed, ${bad} failed`);
+if (bad) process.exit(1);

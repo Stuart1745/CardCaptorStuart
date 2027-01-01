@@ -1,0 +1,138 @@
+// A pool from a prerelease, a sealed night or a draft (/decks/pools): the cards opened, which of them are in
+// the deck, the basics added to it, and how the rounds went. No network and no database here.
+
+import { brewCard, byCost, type BrewCard } from "./brew";
+import type { Card } from "./cardSearch";
+import type { CollectionCard } from "./collection";
+import type { Deck } from "./decks";
+
+export const POOL_KINDS = ["Prerelease", "Sealed", "Draft", "Other"] as const;
+export type PoolKind = (typeof POOL_KINDS)[number];
+/** A round against someone: games won, lost and drawn */
+export interface Round { vs: string; won: number; lost: number; drawn: number }
+export type Basics = Partial<Record<"W" | "U" | "B" | "R" | "G", number>>;
+/** users/{uid}/pools. The deck is the cards on "main"; the rest of the pool is on "sideboard". */
+export interface Pool {
+  id: string; name: string; kind: PoolKind; /** The day, YYYY-MM-DD */ on: string;
+  /** The sets it is from, as the scanner's set limit has them */
+  picks: string[];
+  cards: BrewCard[]; /** Basics from the land box, which aren't part of the pool */ basics: Basics;
+  rounds: Round[]; note?: string; /** The site's event it was played at */ eventId?: string;
+  /** When its cards were put in the collection, and where */
+  kept?: { at: string; to: string };
+  made: string; /** Last changed */ at: string;
+}
+export const DECK_SIZE = 40, LANDS = 17;
+export const BASIC_OF = { W: "Plains", U: "Island", B: "Swamp", R: "Mountain", G: "Forest" } as const;
+export const COLORS = ["W", "U", "B", "R", "G"] as const;
+const WORDS = { W: "White", U: "Blue", B: "Black", R: "Red", G: "Green" } as const;
+
+export const newPool = (v: Pick<Pool, "name" | "kind" | "on"> & { eventId?: string }, now = new Date().toISOString()): Pool =>
+  ({ id: crypto.randomUUID(), ...v, name: v.name.trim() || v.kind, picks: [], cards: [], basics: {}, rounds: [], made: now, at: now });
+
+export const count = (cards: BrewCard[], board?: BrewCard["board"]) => cards.reduce((n, c) => n + (!board || c.board === board ? c.qty : 0), 0);
+export const basicsIn = (b: Basics) => COLORS.reduce((n, c) => n + (b[c] ?? 0), 0);
+/** Cards in the deck, basics and all */
+export const deckSize = (p: Pick<Pool, "cards" | "basics">) => count(p.cards, "main") + basicsIn(p.basics);
+const isLand = (c: Pick<BrewCard, "type">) => /\bLand\b/.test(c.type);
+export const landsIn = (p: Pick<Pool, "cards" | "basics">) => p.cards.reduce((n, c) => n + (c.board === "main" && isLand(c) ? c.qty : 0), basicsIn(p.basics));
+
+const like = (a: BrewCard, b: BrewCard) => a.printing === b.printing && !!a.foil === !!b.foil;
+/** Put cards together: the same printing in the same place is one entry */
+function merged(cards: BrewCard[]): BrewCard[] {
+  const out: BrewCard[] = [];
+  for (const c of cards) { if (c.qty < 1) continue; const i = out.findIndex(o => o.board === c.board && like(o, c)); if (i < 0) out.push(c); else out[i] = { ...out[i], qty: out[i].qty + c.qty }; }
+  return out;
+}
+/** New cards go in the pool, not the deck */
+export const intoPool = (cards: BrewCard[], more: BrewCard[]) => merged([...cards, ...more.map(c => ({ ...c, board: "sideboard" as const }))]);
+/** One copy (or `n`) from the pool to the deck, or back */
+export function move(cards: BrewCard[], which: BrewCard, n = 1): BrewCard[] {
+  const i = cards.findIndex(c => c.board === which.board && like(c, which)); if (i < 0) return cards;
+  const q = Math.min(n, cards[i].qty), to = which.board === "main" ? "sideboard" as const : "main" as const;
+  return merged([...cards.slice(0, i), { ...cards[i], qty: cards[i].qty - q }, ...cards.slice(i + 1), { ...cards[i], qty: q, board: to }]);
+}
+/** Take one copy out of the pool, as it was read wrong or belongs to someone else */
+export const without = (cards: BrewCard[], which: BrewCard) => cards.flatMap(c => (c.board === which.board && like(c, which) ? (c.qty > 1 ? [{ ...c, qty: c.qty - 1 }] : []) : [c]));
+/** One copy turned foil, or not */
+export const foiled = (cards: BrewCard[], which: BrewCard) => merged([...without(cards, which), (({ foil, ...c }) => ({ ...c, qty: 1, ...(foil ? {} : { foil: true }) }))(which)]);
+
+/** What a card counts as when sorting a pool: one color, several, none, or a land */
+export type Shade = (typeof COLORS)[number] | "M" | "C" | "L";
+export const SHADES: [Shade, string][] = [...COLORS.map((c): [Shade, string] => [c, WORDS[c]]), ["M", "Multicolor"], ["C", "Colorless"], ["L", "Lands"]];
+export function shadeOf(c: BrewCard): Shade {
+  if (isLand(c)) return "L";
+  // A cost that can be paid with either color is still that of a card of both
+  const own = c.cost ? COLORS.filter(x => c.cost!.includes(x)) : COLORS.filter(x => c.ci.includes(x));
+  return own.length > 1 ? "M" : own[0] ?? "C";
+}
+const order = (a: BrewCard, b: BrewCard) => a.cmc - b.cmc || a.name.localeCompare(b.name);
+/** The pool by color, each from cheap to dear. `only`: nothing but cards these colors can cast. */
+export const byShade = (cards: BrewCard[], only: string[] = []): { shade: Shade; label: string; cards: BrewCard[]; count: number }[] =>
+  SHADES.flatMap(([shade, label]) => {
+    const l = cards.filter(c => c.board === "sideboard" && shadeOf(c) === shade && castable(c, only)).sort(order);
+    return l.length ? [{ shade, label, cards: l, count: count(l) }] : [];
+  });
+/** Whether these colors can pay for it. Costs with a choice need only one side of it. */
+export function castable(c: BrewCard, only: string[]): boolean {
+  if (!only.length) return true;
+  if (isLand(c)) return [...c.ci].every(x => only.includes(x));
+  const needs = (c.cost ?? "").split(" // ")[0].match(/\{[^}]+\}/g) ?? [];
+  return needs.every(s => { const l = COLORS.filter(x => s.includes(x)); return !l.length || l.some(x => only.includes(x)) || /2|P/.test(s); });
+}
+export const deckByCost = (cards: BrewCard[]) => byCost(cards.filter(c => c.board === "main"));
+
+/** Basics to fill the deck up to 40, shared out by the mana symbols in it. At least 17 lands unless the deck is already fuller. */
+export function suggestBasics(cards: BrewCard[], size = DECK_SIZE): Basics {
+  const main = cards.filter(c => c.board === "main"), need = Math.max(0, size - count(main)), pips: Record<string, number> = {};
+  for (const c of main) for (const s of (c.cost ?? "").match(/\{[^}]+\}/g) ?? []) { const l = COLORS.filter(x => s.includes(x)); for (const x of l) pips[x] = (pips[x] ?? 0) + c.qty / l.length; }
+  const used = COLORS.filter(c => pips[c]), all = used.reduce((n, c) => n + pips[c], 0);
+  if (!need || !all) return {};
+  const share = used.map(c => ({ c, exact: (need * pips[c]) / all })), out: Basics = {};
+  for (const s of share) out[s.c] = Math.floor(s.exact);
+  // The largest leftovers get the lands that are left, and a splash gets at least one
+  let left = need - basicsIn(out);
+  for (const s of share.sort((a, b) => b.exact % 1 - a.exact % 1)) if (left > 0) { out[s.c]!++; left--; }
+  for (const c of used) if (!out[c] && need >= used.length) { const most = used.reduce((a, b) => (out[a]! >= out[b]! ? a : b)); out[most]!--; out[c] = 1; }
+  return out;
+}
+
+/** The deck as the rest of the site has decks. `lands`: a printing of each basic, to show it. */
+export const deckOf = (p: Pool, lands: Partial<Record<keyof typeof BASIC_OF, Card>> = {}): Deck => ({
+  id: `pool-${p.id}`, name: p.name, format: "Limited", thumbnail: "", createdAt: p.made,
+  cards: [...p.cards, ...COLORS.flatMap(c => (p.basics[c] ? [lands[c] ? brewCard(lands[c]!, { qty: p.basics[c] }) : { qty: p.basics[c]!, name: BASIC_OF[c], board: "main" as const, type: `Basic Land — ${BASIC_OF[c]}`, cmc: 0 }] : []))],
+} as unknown as Deck);
+
+/** Matches won, lost and drawn */
+export function record(rounds: Round[]): { won: number; lost: number; drawn: number } {
+  const r = { won: 0, lost: 0, drawn: 0 };
+  for (const x of rounds) r[x.won > x.lost ? "won" : x.won < x.lost ? "lost" : "drawn"]++;
+  return r;
+}
+/** As players say it: 3-1, or 3-1-1 with a draw */
+export const recordText = (rounds: Round[]) => { const r = record(rounds); return `${r.won}-${r.lost}${r.drawn ? `-${r.drawn}` : ""}`; };
+/** The colors of the deck, the most used first. A color with only a card or two comes with a small letter, as a splash does. */
+export function colorsOf(cards: BrewCard[]): string {
+  const n: Record<string, number> = {};
+  for (const c of cards) if (c.board === "main" && !isLand(c)) for (const x of COLORS) if ((c.cost ?? "").includes(x)) n[x] = (n[x] ?? 0) + c.qty;
+  const l = COLORS.filter(c => n[c]).sort((a, b) => n[b] - n[a]);
+  return l.map(c => (n[c] <= 2 && l.length > 2 ? c.toLowerCase() : c)).join("");
+}
+
+/** What the scanner and the photo hand over, before Scryfall is asked about the cards */
+export interface Opened { id: string; foil?: boolean; qty: number }
+export const poolCards = (opened: Opened[], known: Map<string, Card>): { cards: BrewCard[]; lost: number } => {
+  const cards = opened.flatMap(o => { const c = known.get(o.id); return c ? [{ ...brewCard(c, { qty: o.qty, foil: o.foil, board: "sideboard" }), tags: undefined }] : []; });
+  return { cards: cards.map(c => { const k = { ...c }; delete k.tags; return k; }), lost: opened.reduce((n, o) => n + (known.has(o.id) ? 0 : o.qty), 0) };
+};
+/** The pool as the collection keeps cards. Basics from the land box aren't in it. */
+export const forCollection = (cards: BrewCard[], known: Map<string, Card>, today: string, priceOf: (c: BrewCard) => number | null | undefined): CollectionCard[] => {
+  const out = new Map<string, CollectionCard>();
+  for (const c of cards) {
+    const k = known.get(c.printing); if (!k) continue;
+    const key = `${c.printing}|${c.foil ? 1 : 0}`, had = out.get(key), p = priceOf(c);
+    if (had) { had.q += c.qty; continue; }
+    out.set(key, { n: c.name, s: k.set, sn: k.set_name, cn: k.collector_number, r: k.rarity === "mythic" ? "M" : k.rarity === "special" ? "S" : k.rarity === "bonus" ? "B" : k.rarity[0].toUpperCase(), q: c.qty, id: c.printing, a: today, ...(c.foil ? { f: "foil" as const } : {}), ...(p ? { p } : {}) } as CollectionCard);
+  }
+  return [...out.values()];
+};

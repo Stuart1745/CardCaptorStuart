@@ -4,7 +4,7 @@ import Link from "next/link";
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { collection, doc, getDocs, writeBatch } from "firebase/firestore";
-import { Hammer, Layers, HeartPulse, Lightbulb, Plus, Shield, Swords, Users } from "lucide-react";
+import { Hammer, Layers, HeartPulse, Lightbulb, Plus, Shield, PackageOpen, Swords, Users } from "lucide-react";
 import { DeckCard } from "@/components/DeckCard";
 import { deckValues } from "@/lib/cardPrices";
 import { DeckEditor } from "@/components/DeckEditor";
@@ -123,7 +123,11 @@ export default function DecksPage() {
                 <Lightbulb className="w-4 h-4" aria-hidden />
                 What can I build?
               </Link>
-              <Link href="/decks/games" className={`${ownerSpot} flex flex-1 sm:flex-none items-center justify-center gap-2 px-4 py-2 font-medium rounded-lg transition-colors bg-paper-100 dark:bg-paper-800 text-paper-700 dark:text-paper-200 hover:bg-paper-200 dark:hover:bg-paper-700`}>
+              <Link href="/decks/pools" className={`${ownerSpot} flex flex-1 sm:flex-none items-center justify-center gap-2 px-4 py-2 font-medium rounded-lg whitespace-nowrap transition-colors bg-paper-100 dark:bg-paper-800 text-paper-700 dark:text-paper-200 hover:bg-paper-200 dark:hover:bg-paper-700`}>
+                <PackageOpen className="w-4 h-4" aria-hidden />
+                Event pools
+              </Link>
+              <Link href="/decks/games" className={`${ownerSpot} flex flex-1 sm:flex-none items-center justify-center gap-2 px-4 py-2 font-medium rounded-lg whitespace-nowrap transition-colors bg-paper-100 dark:bg-paper-800 text-paper-700 dark:text-paper-200 hover:bg-paper-200 dark:hover:bg-paper-700`}>
                 <Swords className="w-4 h-4" aria-hidden />
                 Game log
               </Link>

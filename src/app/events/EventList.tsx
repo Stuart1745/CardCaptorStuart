@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
 import { EventForm } from "@/components/EventForm";
-import { primaryBtn } from "@/components/formStyles";
+import { neutralBtn, primaryBtn } from "@/components/formStyles";
 import { useEventsApi } from "@/components/useEventsApi";
 import { dollars, eventDay, eventTime, isOver, spotsLine, type EventView } from "@/lib/events";
 
@@ -51,7 +51,7 @@ export function EventList() {
       <div className="max-w-3xl mx-auto">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-3xl font-brand font-bold text-paper-900 dark:text-paper-50"><span className="washi">Events</span></h1>
-          {isHost && <button type="button" onClick={() => setIsFormOpen(true)} className={primaryBtn}><Plus className="w-4 h-4" aria-hidden /> New event</button>}
+          {isHost && <div className="flex flex-wrap gap-2"><Link href="/decks/pools" className={neutralBtn}>Event pools</Link><button type="button" onClick={() => setIsFormOpen(true)} className={primaryBtn}><Plus className="w-4 h-4" aria-hidden /> New event</button></div>}
         </div>
 
         {error ? <p role="alert" className="mt-8 text-red-700 dark:text-red-300">{error}</p>
