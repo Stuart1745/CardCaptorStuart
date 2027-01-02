@@ -12,7 +12,7 @@ import type { ScanCard } from "../scan/worker";
 
 /** A card on the mat. `quad` is its corners in fractions of the photo, `sure` is off when it's only a guess. */
 export interface OnMat { card: ScanCard; quad: number[]; sure: boolean; column: number }
-export type ToMat = { type: "sets"; picks: string[] } | { type: "photo"; image: ImageBitmap };
+export type ToMat = { type: "sets"; picks: string[] } | { type: "photo"; image: ImageBitmap; /** Cards in a column, when each is a pack */ each: number | null };
 export type FromMat =
   | { type: "loading"; what: "index" | "pictures"; done: number; total: number }
   | { type: "index"; sets: SetEntry[]; boxes: Boxes }
@@ -62,16 +62,16 @@ async function limit(picks: string[]) {
   post({ type: "ready", cards: rows.map(r => cardOf(index, r)), missing: rows.length - got.length });
 }
 
-function read(image: ImageBitmap) {
+function read(image: ImageBitmap, each: number | null) {
   const t = performance.now(), k = Math.min(1, LONG / Math.max(image.width, image.height)), w = Math.round(image.width * k), h = Math.round(image.height * k);
   const c = new OffscreenCanvas(w, h).getContext("2d", { willReadFrequently: true })!;
   c.imageSmoothingQuality = "high"; c.drawImage(image, 0, 0, w, h); image.close();
   if (!titles) return post({ type: "failed", message: "Pick the set first." });
   const show = (l: MatCard[]) => l.map((f): OnMat => ({ card: cardOf(index, f.row), quad: f.quad.map((v, i) => v / (i % 2 ? h : w)), sure: f.sure, column: f.column }));
-  const found = readMat(c.getImageData(0, 0, w, h), matcher, corners, titles, r => info.name[r], l => post({ type: "found", cards: show(l), done: false, ms: performance.now() - t }));
+  const found = readMat(c.getImageData(0, 0, w, h), matcher, corners, titles, r => info.name[r], l => post({ type: "found", cards: show(l), done: false, ms: performance.now() - t }), each);
   post({ type: "found", cards: show(found), done: true, ms: performance.now() - t });
 }
 
 const failed = (e: unknown) => post({ type: "failed", message: e instanceof Error && /index/.test(e.message) ? e.message : "The photo couldn't be read. Try again, or update Chrome if it keeps happening." });
-self.onmessage = (e: MessageEvent<ToMat>) => { try { if (e.data.type === "photo") read(e.data.image); else limit(e.data.picks).catch(failed); } catch (err) { failed(err); } };
+self.onmessage = (e: MessageEvent<ToMat>) => { try { if (e.data.type === "photo") read(e.data.image, e.data.each); else limit(e.data.picks).catch(failed); } catch (err) { failed(err); } };
 began.catch(failed);

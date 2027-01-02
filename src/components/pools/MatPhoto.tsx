@@ -69,7 +69,7 @@ export function MatPhoto({ each, picks, onPicks, onDone, onSend }: { /** Cards i
     try {
       const image = await createImageBitmap(taken); file.current = taken; read.current = []; setSent("no");
       began.current = performance.now(); setSpots([]); setPhoto(URL.createObjectURL(taken)); setStep({ at: "reading" });
-      send({ type: "photo", image }, [image]);
+      send({ type: "photo", image, each }, [image]);
     } catch { setStep({ at: "failed", why: "That picture couldn't be opened. Use a photo (JPEG or PNG)." }); }
   };
   const unsure = spots.filter(s => !s.sure && !s.checked), names = all && picks.length ? pickNames(picks, all).map(p => p.name).join(", ") : null;
