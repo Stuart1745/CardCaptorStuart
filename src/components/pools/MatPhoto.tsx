@@ -27,7 +27,7 @@ async function jpegOf(file: Blob): Promise<Uint8Array> {
   return new Uint8Array(await out.arrayBuffer());
 }
 
-export function MatPhoto({ each, lone = false, picks, onPicks, onDone, onSend }: { /** Cards in a pack, when every column is one */ each: number | null; /** A promo lies next to the packs */ lone?: boolean; onSend: (jpeg: Uint8Array, about: object) => Promise<void>; picks: string[]; onPicks: (picks: string[]) => void; onDone: (cards: Opened[]) => void }) {
+export function MatPhoto({ each, into = "pool", lone = false, picks, onPicks, onDone, onSend }: { /** Cards in a pack, when every column is one */ each: number | null; /** What the photo is of */ into?: "pool" | "deck"; /** A promo lies next to the packs */ lone?: boolean; onSend: (jpeg: Uint8Array, about: object) => Promise<void>; picks: string[]; onPicks: (picks: string[]) => void; onDone: (cards: Opened[]) => void }) {
   const worker = useRef<Worker | null>(null), [step, setStep] = useState<Step>({ at: "index", part: 0 });
   const [all, setAll] = useState<Release[] | null>(null), [cards, setCards] = useState<ScanCard[]>([]), [choosing, setChoosing] = useState(false);
   const [photo, setPhoto] = useState<string | null>(null), [spots, setSpots] = useState<Spot[]>([]), [fix, setFix] = useState<number | "new" | null>(null);
@@ -121,11 +121,11 @@ export function MatPhoto({ each, lone = false, picks, onPicks, onDone, onSend }:
         <div className="space-y-2 text-sm">
           <h2 className="text-base font-semibold">Lay the cards out</h2>
           <ul className="list-disc pl-5 space-y-1">
-            <li>One column for each pack, six in all, with the promo by itself. Each card covers the one above it up to its name.</li>
+            <li>{each ? "One column for each pack, six in all, with the promo by itself." : "Straight columns, of any length."} Each card covers the one above it up to its name.</li>
             <li>Keep every name in sight, all facing the same way, with a finger&apos;s width between columns.</li>
             <li>Hold the phone flat above the mat and fill the picture with the cards, every name whole and a little mat showing at the sides. Even light works best: watch for glare on foils.</li>
             <li>A mat with a picture on it is fine. If cards go missing, a plain sheet under them helps.</li>
-            <li>Too many for one picture? Take two, each of different cards. They add up.</li>
+            <li>{into === "deck" ? "Get the whole deck in one picture. Basic lands can stay out: add those afterwards." : "Too many for one picture? Take two, each of different cards. They add up."}</li>
           </ul>
           <p className={soft}>The photo is read on this phone and isn&apos;t sent anywhere, unless you send it to be checked.</p>
         </div>
@@ -137,7 +137,7 @@ export function MatPhoto({ each, lone = false, picks, onPicks, onDone, onSend }:
         <>
           <div className="relative rounded-xl overflow-hidden bg-paper-200 dark:bg-paper-800">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={photo} alt="Your pool on the mat" className="block w-full h-auto" />
+            <img src={photo} alt={`Your ${into} on the mat`} className="block w-full h-auto" />
             <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden className="absolute inset-0 w-full h-full">
               {/* Lowest last, as the cards lie */}
               {[...spots].filter(s => s.quad.length).sort((a, b) => a.quad[1] - b.quad[1]).map(s => (
@@ -162,7 +162,7 @@ export function MatPhoto({ each, lone = false, picks, onPicks, onDone, onSend }:
           {step.at === "done" && !spots.length && <p className="text-sm">No cards were found. Check that the right set is picked, that the names are in sight, and that the cards fill the picture.</p>}
           {step.at === "done" && spots.length > 0 && (
             <>
-              <p className={`text-sm ${soft}`}>Count them against your pool: a prerelease pool is usually six packs of 14 and the promo, 85 in all. Tap a card, here or in the picture, to change it.</p>
+              <p className={`text-sm ${soft}`}>{into === "deck" ? "Count them against your deck." : each ? "Count them against your pool: a prerelease pool is usually six packs of 14 and the promo, 85 in all." : "Count them against your pool."} Tap a card, here or in the picture, to change it.</p>
               <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {columns.map((l, i) => (
                   <section key={l[0].key} aria-label={`Column ${i + 1}`} className={`${panelCls} overflow-hidden`}>
@@ -176,7 +176,7 @@ export function MatPhoto({ each, lone = false, picks, onPicks, onDone, onSend }:
                 ))}
               </div>
               <div className="sticky bottom-3 flex flex-wrap gap-2 p-3 rounded-xl shadow-lg bg-white/95 dark:bg-paper-900/95 border border-paper-200 dark:border-paper-800">
-                <button type="button" onClick={finish} className={`${primaryBtn} flex-1`}>Add {plural(spots.length, "card")} to the pool</button>
+                <button type="button" onClick={finish} className={`${primaryBtn} flex-1`}>Add {plural(spots.length, "card")} to the {into}</button>
                 <button type="button" onClick={() => setFix("new")} className={neutralBtn}><Plus className="w-4 h-4" aria-hidden /> One it missed</button>
               </div>
             </>

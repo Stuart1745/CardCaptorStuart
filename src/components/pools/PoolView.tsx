@@ -13,8 +13,9 @@ import { formatPrice } from "@/lib/cardPrices";
 import type { Card } from "@/lib/cardSearch";
 import { isList, newBinderId } from "@/lib/collection";
 import { parseDecklist } from "@/lib/decks";
-import { BASIC_OF, COLORS, DECK_SIZE, LANDS, POOL_KINDS, basicsIn, byShade, colorsOf, costKey, costsOf, count, deckByCost, deckOf, deckSize, foiled, forCollection, intoPool, landsIn, move, poolCards, recordText, suggestBasics, turn, without, type Opened } from "@/lib/pools";
+import { BASIC_OF, COLORS, DECK_SIZE, LANDS, POOL_KINDS, basicsIn, byShade, colorsOf, costKey, costsOf, count, deckByCost, deckOf, deckSize, foiled, forCollection, intoDeck, intoPool, landsIn, move, outOfDeck, poolCards, recordText, suggestBasics, turn, without, type Opened } from "@/lib/pools";
 import { withAdvice } from "@/lib/poolAdvice";
+import { forecast } from "@/lib/poolForecast";
 import { adviseSide } from "@/lib/poolSide";
 import { names, type Texts } from "@/lib/poolWhy";
 import type { SetCard } from "@/lib/setCards";
@@ -35,6 +36,7 @@ import { BuildList, clearPulled } from "./BuildList";
 import { known, learn, useArchetypes, useSetCards, useTexts } from "./known";
 import { SetPick, useDraftSets } from "./SetPick";
 import { Curve, Mix } from "./Curve";
+import { Forecast } from "./Forecast";
 import { KitCost, usePoolPrices, worthOf } from "./KitCost";
 import { CardStrength, PoolAdvice, setOf, useRatings } from "./PoolAdvice";
 import { Colors } from "./PoolList";
@@ -64,18 +66,27 @@ export function PoolView({ id, api, cards: cardsApi }: { id: string; api: PoolsA
   const ready = !!pool && count(pool.cards, "main") >= 15, texts = useTexts(ready ? pool.cards : NONE);
   const rated = ratings && typeof ratings !== "string" ? ratings : null, themes = useArchetypes(pool ? setOf(pool) : ""), setCards = useSetCards(pool && (tab === "primer" || tab === "games" || advice) ? setOf(pool) : "");
   const [main, rest] = useMemo(() => [(pool?.cards ?? NONE).filter(c => c.board === "main").map(card => ({ card, qty: card.qty })), (pool?.cards ?? NONE).filter(c => c.board === "sideboard")], [pool]);
+  const [into, setInto] = useState<Into>("pool"), [others, setOthers] = useState<BrewCard[]>(NONE), kind = pool?.kind ?? "Other";
+  const hope = useMemo(() => (ready && pool ? forecast(pool.cards.filter(c => c.board === "main"), rated, texts, kind) : null), [ready, pool, rated, texts, kind]);
   const bench = useMemo(() => (ready && pool && texts ? adviseSide(pool.cards.filter(c => c.board === "main"), pool.cards.filter(c => c.board === "sideboard"), rated, texts) : null), [ready, pool, texts, rated]);
 
   if (step === "gone") return <div className="space-y-3"><p>This pool isn&apos;t there any more.</p><Link href="/decks/pools" className={neutralBtn}>Your pools</Link></div>;
   if (!pool || !deck) return step === "failed" ? <div className="space-y-3"><Problem>The pool couldn&apos;t be loaded. Check your connection.</Problem><button type="button" onClick={() => void again()} className={neutralBtn}>Try again</button></div> : <p role="status">Opening the pool…</p>;
 
+  const fill = (cards: BrewCard[], where: Into, how: string) => {
+    const n = count(cards); track(where === "deck" ? "deck scanned" : "pool filled", { how, cards: n });
+    if (where === "pool") { change(p => ({ cards: intoPool(p.cards, cards) }), `adding ${plural(n, "card")}`); return setSaid(`${plural(n, "card")} added to the pool.`); }
+    const d = intoDeck(pool, cards), size = deckSize(d);
+    change({ cards: d.cards, basics: d.basics }, "scanning the deck"); clearPulled(pool.id); setPulls(k => k + 1); setOthers(d.others); setTab("build"); setSide("deck"); setAdvice(false);
+    setSaid(`Your deck is in, ${plural(size, "card")}.${d.fresh && count(pool.cards) ? ` ${plural(d.fresh, "card")} ${d.fresh === 1 ? "wasn't" : "weren't"} in the pool yet, so ${d.fresh === 1 ? "it was" : "they were"} added there too.` : ""}${size < DECK_SIZE ? " Add the basic lands below if you didn't scan them." : ""}`);
+  };
   const add = async (opened: Opened[], how: string) => {
     setBusy(true); setProblem(null); setSaid(null);
     await learn(opened.map(o => o.id)).catch(() => { /* counted below */ });
     const { cards, lost } = poolCards(opened, known), n = count(cards);
-    if (n) { change(p => ({ cards: intoPool(p.cards, cards) }), `adding ${plural(n, "card")}`); setSaid(`${plural(n, "card")} added to the pool.`); track("pool filled", { how, cards: n }); }
+    if (n) fill(cards, into, how);
     // A whole pool at once is there to find a deck in
-    if (how === "photo" && n + count(pool.cards) >= 60) { setTab("build"); setAdvice(true); }
+    if (into === "pool" && how === "photo" && n + count(pool.cards) >= 60) { setTab("build"); setAdvice(true); }
     if (lost) setProblem(`${plural(lost, "card")} couldn't be looked up, so ${lost === 1 ? "it isn't" : "they aren't"} in the pool. Check your connection and add ${lost === 1 ? "it" : "them"} again.`);
     setBusy(false); setMode(null);
   };
@@ -88,10 +99,10 @@ export function PoolView({ id, api, cards: cardsApi }: { id: string; api: PoolsA
   if (mode) return (
     <div className="space-y-4">
       <button type="button" onClick={() => setMode(null)} className={`${quietBtn} -ml-3`}><ArrowLeft className="w-4 h-4" aria-hidden /> Back to the pool</button>
-      <h1 className="text-2xl font-brand font-bold">{mode === "photo" ? "The whole pool in one picture" : "Scan the pool card by card"}</h1>
+      <h1 className="text-2xl font-brand font-bold">{mode === "photo" ? `The whole ${into} in one picture` : `Scan the ${into} card by card`}</h1>
       {busy && <p role="status">Adding the cards…</p>}
-      <div hidden={busy}>{mode === "photo" ? <MatPhoto each={pool.kind === "Prerelease" || pool.kind === "Sealed" ? 14 : null} lone={pool.kind === "Prerelease"} onSend={api.photo} picks={pool.picks} onPicks={picks => change({ picks })} onDone={c => void add(c, "photo")} />
-        : <ScanView api={cardsApi} into={{ pile: `pool-${pool.id}`, label: "the pool", ...(pool.picks[0] ? { set: { code: pool.picks[0], extras: false } } : {}), done: l => void add(l.map(c => ({ id: c.id, qty: c.q, foil: !!c.f })), "scan") }} />}</div>
+      <div hidden={busy} className="space-y-4"><IntoChoice value={into} onPick={setInto} deck={size > 0} />{mode === "photo" ? <MatPhoto key={into} into={into} each={into === "deck" ? null : pool.kind === "Prerelease" || pool.kind === "Sealed" ? 14 : null} lone={into === "pool" && pool.kind === "Prerelease"} onSend={api.photo} picks={pool.picks} onPicks={picks => change({ picks })} onDone={c => void add(c, "photo")} />
+        : <ScanView key={into} api={cardsApi} into={{ pile: `pool-${pool.id}${into === "deck" ? "-deck" : ""}`, label: `the ${into}`, ...(pool.picks[0] ? { set: { code: pool.picks[0], extras: false } } : {}), done: l => void add(l.map(c => ({ id: c.id, qty: c.q, foil: !!c.f })), "scan") }} />}</div>
     </div>
   );
 
@@ -134,6 +145,7 @@ export function PoolView({ id, api, cards: cardsApi }: { id: string; api: PoolsA
         <Curve cards={main.map(d => d.card)} />
         {ready && texts && <Mix deck={main} ratings={rated} texts={texts} />}
       </div>
+      {ready && <Forecast pool={pool} hope={hope} ratings={rated} texts={texts} />}
       {view === "pictures" && deckByCost(pool.cards).map(g => <div key={g.label}><h3 className="mb-2 font-semibold">{g.label} <span className={`font-normal tabular-nums ${soft}`}>{g.count}</span></h3><ul className={tiles}>{g.cards.map(tile)}</ul></div>)}
       {count(pool.cards, "main") === 0 && <p className={soft}>Tap a card in the pool to put it in the deck. Tap it here to take it out.</p>}
       {view === "pictures" && bench && bench.groups.length > 0 && <div className="pt-5 border-t border-paper-200 dark:border-paper-800 space-y-4">
@@ -155,9 +167,13 @@ export function PoolView({ id, api, cards: cardsApi }: { id: string; api: PoolsA
       {problem && <Problem>{problem}</Problem>}
       {said && <p role="status" className={`text-sm font-semibold ${good}`}>{said}</p>}
 
+      {others.length > 0 && <div className="flex flex-wrap items-center gap-2 text-sm"><p>{plural(count(others), "card")} in the deck {count(others) === 1 ? "wasn't" : "weren't"} in that scan: {names(others, 8)}.</p><button type="button" onClick={() => { change(p => ({ cards: outOfDeck(p.cards, others) }), "taking out what wasn't scanned"); setOthers(NONE); }} className={neutralBtn}>Take {count(others) === 1 ? "it" : "them"} out</button><button type="button" onClick={() => setOthers(NONE)} className={quietBtn}>Keep {count(others) === 1 ? "it" : "them"}</button></div>}
+      {!total && pool.kind === "Draft" && <p>Scan what you drafted, then scan your deck by itself. You can also do the deck first and then only what&apos;s left over.</p>}
+
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={() => setMode("photo")} className={total ? neutralBtn : primaryBtn}><Camera className="w-4 h-4" aria-hidden /> {total ? "Another photo" : "Photo of the whole pool"}</button>
-        <button type="button" onClick={() => setMode("scan")} className={neutralBtn}><ScanLine className="w-4 h-4" aria-hidden /> Scan cards</button>
+        <button type="button" onClick={() => { setInto("pool"); setMode("photo"); }} className={total ? neutralBtn : primaryBtn}><Camera className="w-4 h-4" aria-hidden /> {total ? "Another photo" : "Photo of the whole pool"}</button>
+        <button type="button" onClick={() => { setInto("deck"); setMode("photo"); }} className={neutralBtn}><Camera className="w-4 h-4" aria-hidden /> Photo of my deck</button>
+        <button type="button" onClick={() => { setInto("pool"); setMode("scan"); }} className={neutralBtn}><ScanLine className="w-4 h-4" aria-hidden /> Scan cards</button>
         <button type="button" onClick={() => setDialog("paste")} className={neutralBtn}><ClipboardPaste className="w-4 h-4" aria-hidden /> Type or paste</button>
       </div>
 
@@ -183,7 +199,7 @@ export function PoolView({ id, api, cards: cardsApi }: { id: string; api: PoolsA
         </>}
         {tab === "primer" && <Primer deck={main} rest={rest} ratings={rated} texts={texts ?? (ready ? null : NO_TEXTS)} themes={themes} set={setCards.cards} again={setCards.again} />}
         {tab === "practice" && (size >= 7 ? <PracticeHands deck={deck} /> : <p>Put some cards in the deck first, then draw a hand here.</p>)}
-        {tab === "games" && <Rounds pool={pool} deck={main} rest={rest} weakest={bench?.out ?? NONE} ratings={rated} texts={texts} themes={themes} set={Array.isArray(setCards.cards) ? setCards.cards : NO_CARDS} onNote={note => change({ note })} onChange={(rounds, what) => { change({ rounds }, what); if (what) track("pool round", { rounds: rounds.length }); }} />}
+        {tab === "games" && <Rounds pool={pool} deck={main} rest={rest} weakest={bench?.out ?? NONE} ratings={rated} texts={texts} themes={themes} set={Array.isArray(setCards.cards) ? setCards.cards : NO_CARDS} odds={hope?.game} aside={<Forecast pool={pool} hope={hope} ratings={rated} texts={texts} />} onNote={note => change({ note })} onChange={(rounds, what) => { change({ rounds }, what); if (what) track("pool round", { rounds: rounds.length }); }} />}
       </>}
 
       {open && <Dialog title={frontOf(open.name)} onClose={() => setOpen(null)}>
@@ -200,7 +216,7 @@ export function PoolView({ id, api, cards: cardsApi }: { id: string; api: PoolsA
           </div>
         </div>
       </Dialog>}
-      {dialog === "paste" && <Paste onClose={() => setDialog(null)} onAdd={(c, missed) => { change(p => ({ cards: intoPool(p.cards, c) }), `adding ${plural(count(c), "card")}`); setSaid(`${plural(count(c), "card")} added to the pool.`); setProblem(missed.length ? `Not found: ${missed.join(", ")}` : null); setDialog(null); track("pool filled", { how: "paste", cards: count(c) }); }} />}
+      {dialog === "paste" && <Paste onClose={() => setDialog(null)} deck={size > 0} onAdd={(c, missed, where) => { fill(c, where, "paste"); setProblem(missed.length ? `Not found: ${missed.join(", ")}` : null); setDialog(null); }} />}
       {dialog === "keep" && <Keep name={pool.name} paid={pool.paid} cards={pool.cards} again={!!pool.kept} api={cardsApi} onClose={() => setDialog(null)} onKept={to => { change({ kept: { at: todayDate(), to } }); track("pool kept", { cards: total }); }} />}
       {dialog === "edit" && <Dialog title="Details" onClose={() => setDialog(null)} footer={<div className="flex justify-between"><button type="button" onClick={() => setDialog("delete")} className={quietBtn}><Trash2 className="w-4 h-4" aria-hidden /> Delete the pool</button><button type="button" onClick={() => setDialog(null)} className={primaryBtn}>Done</button></div>}>
         <div className="space-y-4">
@@ -215,16 +231,23 @@ export function PoolView({ id, api, cards: cardsApi }: { id: string; api: PoolsA
   );
 }
 
-function Paste({ onAdd, onClose }: { onAdd: (c: BrewCard[], missed: string[]) => void; onClose: () => void }) {
-  const [text, setText] = useState(""), [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
+type Into = "pool" | "deck";
+/** Whether what is scanned is the pool or the deck made of it */
+function IntoChoice({ value, onPick, deck }: { value: Into; onPick: (v: Into) => void; /** There is a deck already */ deck: boolean }) {
+  return <div><Choices label="These cards are" options={[["pool", "My pool"], ["deck", "Just my deck"]] as const} value={value} onPick={onPick} className="w-full sm:w-auto min-h-11" />
+    <p className={`mt-1 text-sm ${soft}`}>{value === "deck" ? "Cards already in the pool move into the deck. Any that aren't are added to both." : deck ? "These are added to what's there. Leave out the cards already in your deck." : "Everything you opened or drafted."}</p></div>;
+}
+function Paste({ deck, onAdd, onClose }: { deck: boolean; onAdd: (c: BrewCard[], missed: string[], where: Into) => void; onClose: () => void }) {
+  const [text, setText] = useState(""), [where, setWhere] = useState<Into>("pool"), [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
   const go = async () => {
     const lines = parseDecklist(text);
     if (!lines.length) return setError("Type one card on each line, like: 1 Lightning Bolt");
     setBusy(true); setError(null);
-    try { const { cards, missed } = await fromLines(lines, null); if (cards.length) return onAdd(cards, missed); setError("None of those cards were found. Check their names."); } catch { setError("The cards couldn't be looked up. Check your connection and try again."); }
+    try { const { cards, missed } = await fromLines(lines, null); if (cards.length) return onAdd(cards, missed, where); setError("None of those cards were found. Check their names."); } catch { setError("The cards couldn't be looked up. Check your connection and try again."); }
     setBusy(false);
   };
-  return <Dialog title="Type or paste cards" onClose={onClose} footer={<div className="flex justify-end"><button type="button" disabled={busy || !text.trim()} onClick={() => void go()} className={primaryBtn}>{busy ? "Looking them up…" : "Add to the pool"}</button></div>}>
+  return <Dialog title="Type or paste cards" onClose={onClose} footer={<div className="flex justify-end"><button type="button" disabled={busy || !text.trim()} onClick={() => void go()} className={primaryBtn}>{busy ? "Looking them up…" : `Add to the ${where}`}</button></div>}>
+    <div className="mb-4"><IntoChoice value={where} onPick={setWhere} deck={deck} /></div>
     <label htmlFor="pool-paste" className={labelCls}>One card on each line</label>
     <textarea id="pool-paste" rows={10} value={text} onChange={e => setText(e.target.value)} placeholder={"Lightning Bolt\n2 Giant Growth\n1 Plains (HOB) 272"} className={inputCls} />
     {error && <Problem>{error}</Problem>}

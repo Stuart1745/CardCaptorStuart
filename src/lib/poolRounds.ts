@@ -1,6 +1,7 @@
 // What the rounds of all pools say together: how it goes with each of your colors, against each of theirs, going
 // first or second, and which cards keep beating you. No network here.
 
+import { against as hoped, type Against } from "./poolForecast";
 import { COLORS, colorsOf, type Pool, type Round } from "./pools";
 
 export type Result = "w" | "l" | "d";
@@ -8,13 +9,28 @@ export type Result = "w" | "l" | "d";
 export interface Game {
   /** Left out while it is being played */ r?: Result; /** Whether you went first */ first?: boolean;
   /** Mulligans taken, and lands in the hand that was kept */ mull?: number; lands?: number; /** About that hand */ hand?: string;
+  /** Whether choosing to play or draw was yours, by a coin or a roll. Only for the first game: after that the last one decides. */ choice?: boolean;
+  /** What happened, as in MARKS */ marks?: string[]; /** Mulligans they took */ theirs?: number;
+}
+/** Things that happen in a game, to mark with one tap: whose it was, what the button says, and how it reads in a list */
+export const MARKS: { id: string; who: "me" | "them" | "both"; label: string; said: string }[] = [
+  { id: "me-flood", who: "me", label: "Mana flood", said: "You flooded" }, { id: "me-screw", who: "me", label: "Mana screw", said: "You were mana screwed" }, { id: "me-color", who: "me", label: "Missing a color", said: "You missed a color" }, { id: "me-bomb", who: "me", label: "My bomb won it", said: "Your bomb won it" }, { id: "me-slip", who: "me", label: "My mistake", said: "You made a mistake" },
+  { id: "op-flood", who: "them", label: "Mana flood", said: "They flooded" }, { id: "op-screw", who: "them", label: "Mana screw", said: "They were mana screwed" }, { id: "op-color", who: "them", label: "Missing a color", said: "They missed a color" }, { id: "op-bomb", who: "them", label: "Their bomb won it", said: "Their bomb won it" },
+  { id: "close", who: "both", label: "Close game", said: "It was close" },
+];
+/** What was marked, in a few words. Empty without any. */
+export const marksText = (g: Game) => [...MARKS.filter(m => g.marks?.includes(m.id)).map(m => m.said), ...(g.theirs ? [`They mulliganed to ${7 - g.theirs}`] : [])].map((t, i) => (i ? t[0].toLowerCase() + t.slice(1) : t)).join(", ");
+/** Whether you choose to play or draw in game `i`: the coin for the first, the loser after that, and the same player again after a draw. null while it isn't known. */
+export function choosing(games: Game[], i: number): boolean | null {
+  if (i === 0) return games[0]?.choice ?? null;
+  const r = games[i - 1]?.r; return !r ? null : r === "d" ? choosing(games, i - 1) : r === "l";
 }
 /** Cards kept after so many mulligans: seven are drawn each time, and one for each mulligan goes to the bottom */
 export const handSize = (g: Pick<Game, "mull">) => 7 - (g.mull ?? 0);
 /** A game with something changed. Lands never outnumber the hand, and a last game with nothing left to say goes. */
 export function putGame(games: Game[], i: number, v: Partial<Game>): Game[] {
   const g: Game = { ...games[i], ...v }; if (g.lands !== undefined) g.lands = Math.min(g.lands, handSize(g));
-  const out = [...games.slice(0, i), Object.fromEntries(Object.entries(g).filter(([, x]) => x !== undefined && x !== "")) as Game, ...games.slice(i + 1)];
+  const out = [...games.slice(0, i), Object.fromEntries(Object.entries(g).filter(([, x]) => x !== undefined && x !== "" && !(Array.isArray(x) && !x.length))) as Game, ...games.slice(i + 1)];
   while (out.length && !Object.keys(out.at(-1)!).length) out.pop();
   return out;
 }
@@ -33,11 +49,13 @@ export const playedIn = (t: Tally) => t.won + t.lost + t.drawn;
 export const gameRate = (t: Pick<Tally, "gw" | "gl">) => (t.gw + t.gl ? t.gw / (t.gw + t.gl) : null);
 
 export interface Lessons {
+  /** Games won against what the decks were expected to */ hope: Against | null;
   all: Tally; /** By your colors and by theirs, the most played first */ mine: { colors: string; t: Tally }[]; theirs: { colors: string; t: Tally }[];
   /** By single color of theirs, as pairs take long to add up */ against: { color: string; t: Tally }[];
   first: Pick<Tally, "gw" | "gl">; second: Pick<Tally, "gw" | "gl">;
   /** Cards noted as hard to beat, with the rounds they were in */ hard: { name: string; set: string; times: number; lost: number }[];
-  /** Games by the lands kept and by mulligans, where those were noted */ lands: Hands[]; mulls: Hands[];
+  /** Games by the lands kept and by mulligans, where those were noted */ lands: Hands[]; mulls: Hands[]; /** Games in which each thing was marked */ marks: Hands[];
+  /** Lost games in which your lands let you down */ landLosses: number;
   /** What was written down, on a round or on the hand of one of its games */ notes: { pool: string; id: string; on: string; n: number; game?: number; text: string; round: Round }[];
 }
 export interface Hands { label: string; t: Pick<Tally, "gw" | "gl"> }
@@ -59,7 +77,9 @@ export function lessons(pools: Played[]): Lessons {
     r.games?.forEach((g, k) => { if (g.hand) notes.push({ ...at, game: k + 1, text: g.hand }); });
   }); }
   const list = (m: Map<string, Tally>) => [...m].map(([colors, t]) => ({ colors, t })).sort((a, b) => playedIn(b.t) - playedIn(a.t) || a.colors.localeCompare(b.colors));
-  return { all, mine: list(mine), theirs: list(theirs), against: COLORS.flatMap(color => { const t = against.get(color); return t ? [{ color, t }] : []; }), first, second, lands: split(g => g.lands, LANDS_KEPT), mulls: split(g => g.mull, MULLS), hard: [...hard.values()].sort((a, b) => b.times - a.times || b.lost - a.lost || a.name.localeCompare(b.name)), notes };
+  return { hope: hoped(pools.flatMap(p => p.rounds)), all, mine: list(mine), theirs: list(theirs), against: COLORS.flatMap(color => { const t = against.get(color); return t ? [{ color, t }] : []; }), first, second, lands: split(g => g.lands, LANDS_KEPT), mulls: split(g => g.mull, MULLS),
+    marks: [...MARKS.map(m => ({ label: m.said, t: tally(games.filter(g => g.marks?.includes(m.id))) })), { label: "They mulliganed", t: tally(games.filter(g => g.theirs)) }].filter(m => m.t.gw + m.t.gl).sort((a, b) => b.t.gw + b.t.gl - a.t.gw - a.t.gl),
+    landLosses: games.filter(g => g.r === "l" && g.marks?.some(m => m === "me-flood" || m === "me-screw" || m === "me-color")).length, hard: [...hard.values()].sort((a, b) => b.times - a.times || b.lost - a.lost || a.name.localeCompare(b.name)), notes };
 }
 /** Fewer games than this say little: even at 20, luck alone moves the share won by 10 points or so */
 export const ENOUGH = 20;
@@ -73,6 +93,7 @@ export function findings(l: Lessons, words: (colors: string) => string): string[
     const is = (h: Hands) => (few ? /^(0|2) /.test(h.label) : /^5 /.test(h.label)), a = sum(l.lands.filter(is)), b = sum(l.lands.filter(h => !is(h)));
     if (odd(a, b) <= -1.6) out.push(`You win ${pct(gameRate(a)!)} of games where you keep ${what} and ${pct(gameRate(b)!)} of the others. Look twice before keeping a hand like that.`);
   }
+  if (l.all.gl >= 8 && l.landLosses / l.all.gl >= 0.4) out.push(`Your lands let you down in ${l.landLosses} of your ${l.all.gl} losses. Those say little about your cards or how you played.`);
   for (const h of l.hard.filter(h => h.times >= 2).slice(0, 2)) out.push(`${h.name} has given you trouble ${h.times} times. Keep an answer for it.`);
   return out;
 }

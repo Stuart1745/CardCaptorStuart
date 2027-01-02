@@ -16,6 +16,7 @@ export interface Round {
   /** The colors of their deck, and of yours that round */ colors?: string; mine?: string;
   /** Game by game, when it was filled in that way */ games?: Game[];
   /** Cards of theirs that were hard to beat, by name */ hard?: string[]; note?: string;
+  /** Share of games the deck was expected to win when the round was first filled in, 0 to 1 */ odds?: number;
 }
 export type Basics = Partial<Record<"W" | "U" | "B" | "R" | "G", number>>;
 /** users/{uid}/pools. The deck is the cards on "main"; the rest of the pool is on "sideboard". */
@@ -108,6 +109,26 @@ export function turn(cards: BrewCard[], name: string): BrewCard[] {
   const next = cards.find(c => c.board === "sideboard" && front(c) === name);
   return next ? move(cards, next) : merged(cards.map(c => (front(c) === name ? { ...c, board: "sideboard" as const } : c)));
 }
+/**
+ * A scan of just the deck. Each card comes out of the pool into the deck; one the pool doesn't have yet is new to
+ * both, so the deck and the leftovers can be scanned in either order. Basics the pool doesn't have are from the land
+ * box. `others`: what was in the deck before and isn't in the scan.
+ */
+export function intoDeck(p: Pick<Pool, "cards" | "basics">, scanned: BrewCard[]): { cards: BrewCard[]; basics: Basics; moved: number; fresh: number; land: number; others: BrewCard[] } {
+  let cards = p.cards, moved = 0, fresh = 0, land = 0; const basics = { ...p.basics }, want = Map.groupBy(scanned, front);
+  for (const [name, l] of want) {
+    const basic = COLORS.find(c => BASIC_OF[c] === name); let need = count(l) - count(cards.filter(c => front(c) === name), "main") - (basic ? basics[basic] ?? 0 : 0);
+    // The very printing that was scanned first, then any of that name
+    const take = (is: (c: BrewCard) => boolean, most: number) => { for (let n = Math.min(most, need); n > 0; n--) { const next = cards.find(c => c.board === "sideboard" && is(c)); if (!next) return; cards = move(cards, next); need--; moved++; } };
+    for (const c of l) take(x => like(x, c), c.qty);
+    take(x => front(x) === name, need);
+    if (need > 0 && basic) { basics[basic] = (basics[basic] ?? 0) + need; land += need; }
+    else for (const c of l) { const q = Math.min(need, c.qty); if (q > 0) { cards = merged([...cards, { ...c, board: "main", qty: q }]); need -= q; fresh += q; } }
+  }
+  return { cards, basics, moved, fresh, land, others: p.cards.filter(c => c.board === "main" && !want.has(front(c))) };
+}
+/** These out of the deck again, every copy */
+export const outOfDeck = (cards: BrewCard[], which: BrewCard[]) => merged(cards.map(c => (c.board === "main" && which.some(w => like(w, c)) ? { ...c, board: "sideboard" as const } : c)));
 /** Whether these colors can pay for it. Costs with a choice need only one side of it. */
 export function castable(c: Pick<BrewCard, "type" | "ci" | "cost">, only: string[]): boolean {
   if (!only.length) return true;

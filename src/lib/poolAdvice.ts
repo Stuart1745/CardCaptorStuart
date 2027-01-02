@@ -129,6 +129,18 @@ export function adviseDecks<T extends Spell>(pool: T[], ratings: Ratings | null,
   const place = (a: Advice<T>) => a.score - (a.colors.length > 2 ? PULL : 0);
   return out.sort((a, b) => place(b) - place(a));
 }
+/** A deck as it was built, by hand or not, on the same scale as `Advice.score`. null with fewer than 15 spells. */
+export function gradeDeck<T extends Spell>(deck: T[], ratings: Ratings, fixes: (c: T) => boolean = () => false, kills: (c: T) => boolean = () => false): { score: number; colors: string; splash: string } | null {
+  const spells = deck.filter(c => !isLand(c)), size = spells.reduce((n, c) => n + c.qty, 0); if (size < 15) return null;
+  const needs: Record<string, number> = {};
+  for (const c of spells) for (const x of COLORS) if (((c.cost ?? "").split(" // ")[0].match(/\{[^}]+\}/g) ?? []).some(s => s.includes(x) && COLORS.filter(y => s.includes(y)).length === 1)) needs[x] = (needs[x] ?? 0) + c.qty;
+  const own = COLORS.filter(c => needs[c]).sort((a, b) => needs[b] - needs[a]), main = own.filter((c, i) => i < 2 || needs[c] > SPLASH_MAX), splash = own.filter(c => !main.includes(c)).slice(0, 2);
+  const all = [...main, ...splash], fixers = deck.reduce((n, c) => n + (fixes(c) && (!isLand(c) || !c.ci) || (isLand(c) && [...c.ci].filter(x => (all as string[]).includes(x)).length > 1) ? c.qty : 0), 0);
+  // A deck with more or fewer spells than usual is judged as if it had the usual number, as good as these
+  const worth = spells.reduce((n, c) => n + c.qty * ((ratingOf(ratings, c)?.[0] ?? -1) + (kills(c) ? REMOVAL : 0)), 0) * SPELLS / size;
+  const pairs = main.flatMap((x, i) => main.slice(i + 1).map(y => ratings.pairs?.[COLORS.filter(c => c === x || c === y).join("")]?.[0] ?? 0)), lift = pairs.length ? pairs.reduce((a, b) => a + b, 0) / pairs.length : 0;
+  return { score: WORTH * worth - odd(shapeOf(spells.flatMap(c => Array.from({ length: c.qty }, () => c)))) + lift - (main.length ? manaCost(Math.max(1, main.length), splash.length, fixers) : 0), colors: main.join(""), splash: splash.join("") };
+}
 /** What to say about going past two colors: the best such deck, how far it is ahead of the best of two (or behind, below zero), and whether that is enough */
 export function wider<T extends Spell>(list: Advice<T>[]): { deck: Advice<T>; ahead: number; worth: boolean } | null {
   const deck = list.find(a => a.colors.length > 2), two = list.find(a => a.colors.length < 3);

@@ -390,11 +390,27 @@ Every save of a Deck Hub deck keeps the version before in `decks/{id}/history`, 
 - A prerelease promo is read as the set's ordinary printing: the date-stamped ones aren't in the set's picks.
 - Test: `npm run test:pools`.
 
+### Scanning just the deck
+
+Photo, scanner and paste each ask what the cards are: the pool, or just the deck. `intoDeck` (`pools.ts`) moves the scanned cards out of the pool into the deck, adds what the pool doesn't have to both, and puts basics the pool lacks down as the land box's. So deck and leftovers can come in either order, and the same scan twice changes nothing. Cards that were in the deck and not in the scan are named, and only come out when the owner says so.
+
+### The forecast
+
+`src/lib/poolForecast.ts`, shown by `Forecast.tsx` on the Build and Rounds tabs. `gradeDeck` (`poolAdvice.ts`) grades a built deck on the scale the suggestions use; a grade becomes a share of games for a player as good as the others. Measured 2027-01-02 on 17Lands' public data, with ratings from the other half of the decks and the player's skill taken out:
+
+- 47,500 sealed decks, 19 sets: a point of grade is 0.83 ± 0.04 points of games won. 114,000 drafted decks (HOB, MSH): 0.95 ± 0.02. In ten steps from weak to strong, forecast and result differ by 0.8 points at most.
+- Grades by guess (sets without results) still say something, 1.25 points each, but lie closer together. They're marked rough.
+- The average grade is a constant for sealed and for draft, so a set can be off by up to 2 points.
+
+Each round keeps the forecast of the deck as it was when the round was first filled in (`odds`), so later numbers don't change it. `against` adds them up, per pool and over all pools, and `verdict` only says better or worse past 1.6 standard deviations and 8 games.
+
 ### Rounds and what they teach
 
 The Rounds tab (`Rounds.tsx`, `src/lib/poolRounds.ts`). A round is started when sitting down and saved as it is filled in: their colors, each game (won, lost, drew, who went first), cards that were hard to beat, a note. "Before the next game" then says what in the deck or the pool answers those cards (`answers` in `setCards.ts`: damage against toughness, what a spell may target), a tip for each, and what to bring in against those colors. The deck's colors are kept with the round (`mine`), as the deck may change.
 
 - **Opening hands**: each game keeps `mull`, `lands` and `hand` (a note). Spells are what is left of 7 less the mulligans. A game can be there without a result (`r`) while it is played; `putGame` keeps lands within the hand and drops an empty last game. A round that was only started counts for nothing in the record (it counted as a draw in "What your rounds say" until 2027-01-02).
+- **Who chooses** (`choosing`): a coin flip, or how the roll at the table went, for game 1 (`choice`); after that the loser of the last game, and the same player again after a draw, as in the tournament rules.
+- **What happened** (`MARKS`, kept as `marks` by id, and `theirs` for their mulligans): one tap each. Ids stay as they are, as saved rounds use them. Lessons count wins and losses for each, and say when lands were in 40% of at least 8 losses.
 - **What your rounds say** (`Lessons.tsx`, below the list of pools): record by own colors, by theirs, going first or second, by lands kept and by mulligans, the cards that keep coming back, and the notes. It only claims a difference (`findings`) with 8 games on both sides and a gap luck makes about 1 time in 10.
 - Rounds from before 2027-01-02 have only the games won and lost. A round without games isn't counted.
 - **What it cost** (`Pool.paid`, `KitCost.tsx`): the kit or the entry, shared over the cards by today's price (`costsOf`, the same rule as scan groups). "Put in the collection" uses it as each card's cost; for a pool put in before, a button changes the cost of its cards there. That dialog can also make a binder.

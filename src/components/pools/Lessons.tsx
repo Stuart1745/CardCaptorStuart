@@ -10,6 +10,7 @@ import { colorWords } from "@/lib/poolWhy";
 import { plural } from "../collection/ui";
 import { longDate } from "../collection/ValueChart";
 import { good, panelCls, soft, warm } from "../brew/parts";
+import { AgainstText } from "./Forecast";
 import { Colors } from "./PoolList";
 import { scoreText } from "./Rounds";
 
@@ -32,12 +33,14 @@ export function Lessons({ pools }: { pools: Pool[] }) {
       <div><h2 id="lessons" className="text-lg font-brand font-bold">What your rounds say</h2>
         <p><strong className="tabular-nums">{record(l.all)}</strong> in {plural(rounds, "round")}, <strong className="tabular-nums">{pct(gameRate(l.all))}</strong> of {plural(games, "game")} won.{first !== null && <> Going first {pct(first)}, second {second === null ? "not yet" : pct(second)}.</>}</p>
         {games < ENOUGH && <p className={`text-sm ${soft}`}>It takes about {ENOUGH} games before a difference means much, so read this as notes for now.</p>}</div>
+      {l.hope && <div className="text-sm"><h3 className="font-semibold">Against the forecast</h3><AgainstText a={l.hope} /></div>}
       {said.length > 0 && <ul className="list-disc pl-5 space-y-1 text-sm">{said.map(t => <li key={t}>{t}</li>)}</ul>}
       <div className="grid md:grid-cols-2 gap-x-8 gap-y-5">
         <Rows title="With your colors" rows={l.mine} />
         <div className="space-y-5"><Rows title="Against their colors" rows={l.theirs} />{l.theirs.length > 2 && <Rows title="Against each color" rows={l.against.map(a => ({ colors: a.color, t: a.t }))} />}{!l.theirs.length && <p className={`text-sm ${soft}`}>Open a round and tap their colors to see how you do against each.</p>}</div>
         <HandRows title="Games by lands you kept" rows={l.lands} />
         <HandRows title="Games by mulligans" rows={l.mulls} />
+        <HandRows title="Games where it happened" rows={l.marks} />
         {l.hard.length > 0 && <div><h3 className="font-semibold">Cards that were hard to deal with</h3><ul className="divide-y divide-paper-200 dark:divide-paper-800">{l.hard.slice(0, 12).map(h => <li key={h.name} className="py-2 flex items-center justify-between gap-3 text-sm"><Link href={`/cards?q=${encodeURIComponent(h.name)}`} className="hover:underline">{h.name}</Link><span className={`shrink-0 tabular-nums ${soft}`}>{plural(h.times, "round")}{h.lost > 0 && `, ${h.lost} lost`}</span></li>)}</ul></div>}
         {l.notes.length > 0 && <div><h3 className="font-semibold">What you learned</h3><ul className="divide-y divide-paper-200 dark:divide-paper-800">{l.notes.slice(0, 12).map(n => <li key={`${n.id}-${n.n}-${n.game ?? ""}`} className="py-2 text-sm"><p>{n.text}</p><p className={soft}><Link href={`/decks/pools/${n.id}`} className="hover:underline">{n.pool}</Link>, round {n.n}{n.game ? `, hand in game ${n.game}` : `, ${scoreText(n.round)}`} · {longDate(n.on)}</p></li>)}</ul></div>}
       </div>

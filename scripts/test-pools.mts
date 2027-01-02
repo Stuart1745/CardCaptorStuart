@@ -1,12 +1,13 @@
 // Event pools (src/lib/pools.ts) and reading a whole mat (src/lib/scan/mat.ts, dots.ts). No network.
 import type { BrewCard } from "../src/lib/brew";
-import { DECK_SIZE, basicsIn, byShade, castable, colorsOf, costKey, costsOf, count, deckLines, deckOf, deckSize, foiled, forCollection, intoPool, landsIn, move, newPool, poolCards, poolLines, record, recordText, shadeOf, suggestBasics, turn, without } from "../src/lib/pools";
+import { DECK_SIZE, basicsIn, byShade, castable, colorsOf, costKey, costsOf, count, deckLines, deckOf, deckSize, foiled, forCollection, intoDeck, intoPool, landsIn, move, newPool, outOfDeck, poolCards, poolLines, record, recordText, shadeOf, suggestBasics, turn, without } from "../src/lib/pools";
 import { deckSheet, poolSheet, valueReport } from "../src/lib/printLists";
-import { PULL, adviseDecks, adviseOn, landsOf, manaCost, ratingsFrom, wider, withAdvice, type Ratings } from "../src/lib/poolAdvice";
+import { against, bestOf, forecast, matchOdds, verdict } from "../src/lib/poolForecast";
+import { PULL, adviseDecks, adviseOn, gradeDeck, landsOf, manaCost, ratingsFrom, wider, withAdvice, type Ratings } from "../src/lib/poolAdvice";
 import { adviseSide, roleOf } from "../src/lib/poolSide";
 import { mixOf, twoCurves } from "../src/lib/poolMix";
 import { answersTo, bringIn, holdBack } from "../src/lib/poolPrimer";
-import { ENOUGH, findings, handText, lessons, putGame, scoreOf, type Game } from "../src/lib/poolRounds";
+import { ENOUGH, choosing, findings, handText, lessons, marksText, putGame, scoreOf, type Game } from "../src/lib/poolRounds";
 import { answers, kindOf, pairings, setCardsFrom, tipFor, watchColor, type SetCard } from "../src/lib/setCards";
 import { archetypeOf, colorWords, deckName, fixesMana, goesWith, removes, whyOf, type Says } from "../src/lib/poolWhy";
 import { Sums } from "../src/lib/scan/dots";
@@ -242,6 +243,41 @@ ok("record", recordText([r(2, 0), r(2, 1), r(1, 2)]) === "2-1" && recordText([r(
   ok("notes on a hand are kept with the others", l.notes.length === 1 && l.notes[0].game === 1 && l.notes[0].text === "No blue");
   const many = lessons([P(Array.from({ length: 10 }, () => [{ r: "l", lands: 2 }, { r: "w", lands: 3 }, { r: "w", lands: 3 }] as Game[]))]);
   ok("hands that lose are said", findings(many, colorWords).some(t => /^You win 0% of games where you keep 2 lands or fewer and 100%/.test(t)) && !findings(l, colorWords).length, findings(many, colorWords));
+}
+// --- Who chooses, and what happened ---
+{
+  const g: Game[] = [{ choice: true, r: "w" }, { r: "d" }, { r: "d" }, {}];
+  ok("the coin, then the loser, then the same again after a draw", choosing([], 0) === null && choosing(g, 0) === true && choosing(g, 1) === false && choosing(g, 2) === false && choosing(g, 3) === false && choosing([{ r: "l" }], 1) === true && choosing([{}], 1) === null && choosing([{ r: "d" }], 1) === null);
+  ok("what happened in words", marksText({ marks: ["op-screw", "me-flood"], theirs: 2 }) === "You flooded, they were mana screwed, they mulliganed to 5" && marksText({}) === "");
+  ok("nothing left of a game with its last mark gone", putGame([{ marks: ["close"] }], 0, { marks: [] }).length === 0);
+  const P = (games: Game[]) => ({ id: "1", name: "P", on: "2027-01-01", picks: ["hob"], cards: [], rounds: [{ vs: "", ...scoreOf(games), games }] });
+  const l = lessons([P([{ r: "l", marks: ["me-flood"] }, { r: "l", marks: ["me-flood", "close"] }, { r: "w", theirs: 1 }, { marks: ["close"] }])]);
+  ok("won and lost for each, the most first", l.marks.map(m => `${m.label} ${m.t.gw}-${m.t.gl}`).join() === "You flooded 0-2,It was close 0-1,They mulliganed 1-0" && l.landLosses === 2 && !findings(l, colorWords).length, l.marks);
+  ok("lands that lose many games are said", findings(lessons([P(Array.from({ length: 10 }, (_, i) => ({ r: "l", marks: i < 5 ? ["me-screw"] : [] }) as Game))]), colorWords).some(t => t.startsWith("Your lands let you down in 5 of your 10 losses")));
+}
+// --- Scanning just the deck ---
+{
+  const pool = { cards: [card("Bolt", "{R}", { qty: 2 }), card("Bolt", "{R}", { foil: true }), card("Bear", "{1}{G}"), card("Old", "{W}", { board: "main" }), card("Plains", "", { type: "Basic Land — Plains" })], basics: { W: 2 } };
+  const scan = [card("Bolt", "{R}", { foil: true }), card("Bolt", "{R}"), card("New", "{U}", { qty: 2 }), card("Plains", "", { qty: 5, printing: "box" }), card("Forest", "", { qty: 3 })], d = intoDeck(pool, scan), main = (n: string) => count(d.cards.filter(c => c.name === n), "main");
+  ok("from the pool into the deck, the foil as the foil", main("Bolt") === 2 && d.cards.some(c => c.name === "Bolt" && c.foil && c.board === "main") && count(d.cards.filter(c => c.name === "Bolt")) === 3, d.cards);
+  ok("new cards are in both", main("New") === 2 && d.fresh === 2 && d.moved === 3, d);
+  ok("basics: those in the pool, then the land box", d.basics.W === 4 && d.basics.G === 3 && main("Plains") === 1 && d.land === 5, d.basics);
+  ok("what wasn't in the scan is named, and can come out", d.others.map(c => c.name).join() === "Old" && count(outOfDeck(d.cards, d.others).filter(c => c.name === "Old"), "main") === 0 && count(outOfDeck(d.cards, d.others)) === count(d.cards));
+  const again = intoDeck(d, scan); ok("the same scan twice changes nothing", again.moved === 0 && again.fresh === 0 && again.land === 0 && deckSize(again) === deckSize(d), again);
+  const first = intoDeck({ cards: [], basics: {} }, scan), then = intoPool(first.cards, [card("Bear", "{1}{G}")]); ok("the deck before the pool", count(then, "main") === 4 && count(then) === 5 && first.basics.W === 5);
+}
+// --- The forecast ---
+{
+  const deck = (pts: string) => Array.from({ length: 23 }, (_, i) => card(`${pts}${i}`, i < 12 ? "{1}{W}" : "{2}{U}", { board: "main", type: i % 4 ? "Creature" : "Instant" })), r: Ratings = { set: "X", from: "sealed", games: 9, cards: Object.fromEntries(Array.from({ length: 23 }, (_, i) => [[`good${i}`, [2, 900]], [`poor${i}`, [-2, 900]], [`fine${i}`, [0, 900]]] as [string, [number, number]][]).flat()) }, none = new Map();
+  const at = (p: string, kind: "Sealed" | "Draft" = "Sealed", x = r) => forecast(deck(p), x, none, kind)!;
+  ok("better cards win more, and never beyond what was measured", at("good").game > 0.53 && at("good").game <= 0.58 && at("poor").game < 0.47 && at("poor").game >= 0.42 && Math.abs(at("fine").edge) < 1, [at("good"), at("poor"), at("fine")]);
+  ok("drafted decks are better, so the same deck does worse there", at("fine", "Draft").edge < at("fine").edge && at("fine", "Draft").edge > -3);
+  ok("guesses are marked", at("fine", "Sealed", { ...r, from: "guess" }).rough && !at("fine").rough && forecast(deck("fine").slice(0, 9), r, none, "Draft") === null && forecast(deck("fine"), null, none, "Draft") === null);
+  ok("a third full color costs", gradeDeck([...deck("fine").slice(0, 18), ...Array.from({ length: 5 }, (_, i) => card(`fine${18 + i}`, "{B}"))], r)!.score < gradeDeck(deck("fine"), r)!.score - 2);
+  const pool = [...deck("poor"), ...deck("good").map(c => ({ ...c, board: "sideboard" as const }))]; ok("the best build is ahead of a poor one", bestOf(pool, r, none, "Sealed")!.edge > at("poor").edge + 4, bestOf(pool, r, none, "Sealed"));
+  ok("rounds are a little surer than games", matchOdds(0.5) === 0.5 && Math.abs(matchOdds(0.6) - 0.648) < 1e-9);
+  const a = against([{ won: 2, lost: 1, odds: 0.5 }, { won: 2, lost: 0, odds: 0.6 }, { won: 0, lost: 2 }])!; ok("only rounds with a forecast", a.games === 5 && a.won === 4 && Math.abs(a.expected - 2.7) < 1e-9 && against([{ won: 1, lost: 0 }]) === null && /^Too few/.test(verdict(a)), a);
+  ok("luck first, then a verdict", /luck/.test(verdict(against([{ won: 12, lost: 8, odds: 0.5 }])!)) && /^Clearly better/.test(verdict(against([{ won: 16, lost: 4, odds: 0.5 }])!)) && /^Clearly worse/.test(verdict(against([{ won: 4, lost: 16, odds: 0.5 }])!)));
 }
 // --- The whole pool as a list ---
 {
