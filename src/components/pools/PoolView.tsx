@@ -13,7 +13,7 @@ import { formatPrice } from "@/lib/cardPrices";
 import type { Card } from "@/lib/cardSearch";
 import { isList, newBinderId } from "@/lib/collection";
 import { parseDecklist } from "@/lib/decks";
-import { BASIC_OF, COLORS, DECK_SIZE, LANDS, POOL_KINDS, basicsIn, byShade, colorsOf, costKey, costsOf, count, deckByCost, deckOf, deckSize, foiled, forCollection, intoPool, landsIn, move, poolCards, recordText, suggestBasics, without, type Opened } from "@/lib/pools";
+import { BASIC_OF, COLORS, DECK_SIZE, LANDS, POOL_KINDS, basicsIn, byShade, colorsOf, costKey, costsOf, count, deckByCost, deckOf, deckSize, foiled, forCollection, intoPool, landsIn, move, poolCards, recordText, suggestBasics, turn, without, type Opened } from "@/lib/pools";
 import { withAdvice } from "@/lib/poolAdvice";
 import { adviseSide } from "@/lib/poolSide";
 import { names, type Texts } from "@/lib/poolWhy";
@@ -38,6 +38,7 @@ import { Curve, Mix } from "./Curve";
 import { KitCost, usePoolPrices, worthOf } from "./KitCost";
 import { CardStrength, PoolAdvice, setOf, useRatings } from "./PoolAdvice";
 import { Colors } from "./PoolList";
+import { PoolLines } from "./PoolLines";
 import { Primer } from "./Primer";
 import { Rounds } from "./Rounds";
 import { dropPool, usePool, type PoolsApi } from "./usePools";
@@ -80,6 +81,8 @@ export function PoolView({ id, api, cards: cardsApi }: { id: string; api: PoolsA
   };
   const total = count(pool.cards), size = deckSize(pool), nLands = landsIn(pool), colors = colorsOf(pool.cards);
   const tap = (c: BrewCard) => { change(p => ({ cards: move(p.cards, c) }), `moving ${frontOf(c.name)}`); setSaid(null); };
+  // From a list, where every printing of a card is one line
+  const look = (name: string, board: BrewCard["board"]) => { const own = pool.cards.filter(c => frontOf(c.name) === name); setOpen(own.find(c => c.board === board) ?? own[0] ?? null); };
   const basic = (c: keyof typeof BASIC_OF, by: number) => change(p => ({ basics: { ...p.basics, [c]: Math.max(0, (p.basics[c] ?? 0) + by) } }), `changing ${BASIC_OF[c]}`);
 
   if (mode) return (
@@ -110,17 +113,17 @@ export function PoolView({ id, api, cards: cardsApi }: { id: string; api: PoolsA
         {COLORS.map(c => <button key={c} type="button" aria-pressed={only.includes(c)} aria-label={BASIC_OF[c]} onClick={() => setOnly(l => (l.includes(c) ? l.filter(x => x !== c) : [...l, c]))} className={`p-2 rounded-lg border-2 ${only.includes(c) ? "border-sakura-500 bg-sakura-100 dark:bg-sakura-900" : "border-transparent hover:bg-paper-100 dark:hover:bg-paper-800"}`}><ManaIcon symbol={c} size={24} /></button>)}
         {only.length > 0 && <button type="button" onClick={() => setOnly([])} className={quietBtn}>All</button>}
       </div>
-      {byShade(pool.cards, only).map(g => <div key={g.shade}><h3 className="mb-2 font-semibold">{g.label} <span className={`font-normal tabular-nums ${soft}`}>{g.count}</span></h3><ul className={tiles}>{g.cards.map(tile)}</ul></div>)}
-      {count(pool.cards, "sideboard") === 0 && <p className={soft}>Every card is in the deck.</p>}
+      {view === "list" ? <PoolLines cards={pool.cards} only={only} onLook={name => look(name, "sideboard")} onTurn={name => { change(p => ({ cards: turn(p.cards, name) }), `moving ${name}`); setSaid(null); }} />
+        : byShade(pool.cards, only).map(g => <div key={g.shade}><h3 className="mb-2 font-semibold">{g.label} <span className={`font-normal tabular-nums ${soft}`}>{g.count}</span></h3><ul className={tiles}>{g.cards.map(tile)}</ul></div>)}
+      {view === "pictures" && count(pool.cards, "sideboard") === 0 && <p className={soft}>Every card is in the deck.</p>}
     </section>
   );
   const deckPane = (
     <section aria-label="Deck" className={`space-y-5 ${side === "deck" ? "" : "hidden lg:block"}`}>
-      {count(pool.cards, "main") > 0 && <div data-quiet className="flex flex-wrap items-end gap-3">
-        <div className="flex-1 min-w-[14rem]"><label htmlFor="deck-name" className={labelCls}>Deck name</label><input id="deck-name" key={pool.deck ?? ""} defaultValue={pool.deck ?? ""} maxLength={60} autoComplete="off" placeholder="Name your deck" onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }} onBlur={e => { const name = e.target.value.trim(); if (name !== (pool.deck ?? "")) change({ deck: name }, "naming the deck"); }} className={inputCls} /></div>
-        <Choices label="Show the deck as" options={[["pictures", "Pictures"], ["list", "List"]] as const} value={view} onPick={v => { setView(v); keepLast("pool-view", v); }} className="min-h-11" />
+      {count(pool.cards, "main") > 0 && <div data-quiet>
+        <div><label htmlFor="deck-name" className={labelCls}>Deck name</label><input id="deck-name" key={pool.deck ?? ""} defaultValue={pool.deck ?? ""} maxLength={60} autoComplete="off" placeholder="Name your deck" onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }} onBlur={e => { const name = e.target.value.trim(); if (name !== (pool.deck ?? "")) change({ deck: name }, "naming the deck"); }} className={inputCls} /></div>
       </div>}
-      {view === "list" && <BuildList key={`${pool.id}${pulls}`} cards={pool.cards.filter(c => c.board === "main")} basics={pool.basics} side={bench} ticks={pool.id} />}
+      {view === "list" && <BuildList key={`${pool.id}${pulls}`} cards={pool.cards.filter(c => c.board === "main")} basics={pool.basics} side={bench} ticks={pool.id} onLook={look} />}
       <div className={`p-4 space-y-4 ${panelCls}`}>
         <div><h3 className="text-sm font-semibold mb-2">Basic lands <span className={`font-normal ${soft}`}>{nLands} lands in all, most decks run {LANDS}</span></h3>
           <ul className="flex flex-wrap gap-x-4 gap-y-2">{COLORS.map(c => (
@@ -170,6 +173,7 @@ export function PoolView({ id, api, cards: cardsApi }: { id: string; api: PoolsA
             change(p => ({ cards: withAdvice(p.cards, a), basics: a.basics, deck: p.deck && [...colorsOf(p.cards)].filter(c => c === c.toUpperCase()).sort().join() === [...a.colors].sort().join() ? p.deck : name }), "building a suggested deck");
             clearPulled(pool.id); setPulls(n => n + 1); setAdvice(false); setSide("deck"); setSaid("The deck is built, and you can name it. Undo brings your own back."); track("pool advice used", { colors: a.colors.length, splash: a.splash?.length ?? 0, from: ratings && typeof ratings !== "string" ? ratings.from : "none" }); }} />
             : total >= 30 && <button type="button" onClick={() => { setAdvice(true); setSaid(null); }} className={count(pool.cards, "main") ? neutralBtn : primaryBtn}><Wand2 className="w-4 h-4" aria-hidden /> Suggest a deck</button>}
+          <div><Choices label="Show the cards as" options={[["pictures", "Pictures"], ["list", "List by color and cost"]] as const} value={view} onPick={v => { setView(v); keepLast("pool-view", v); track("pool view", { view: v }); }} className="min-h-11" /></div>
           <div className="grid lg:grid-cols-2 gap-8">{poolPane}{deckPane}</div>
           <KitCost key={pool.id} pool={pool} api={cardsApi} onPaid={paid => { change({ paid }); track("pool cost", { set: paid !== undefined }); }} />
           <div className={`p-4 flex flex-wrap items-center justify-between gap-3 ${panelCls}`}>

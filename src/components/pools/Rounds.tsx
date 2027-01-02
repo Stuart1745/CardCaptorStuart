@@ -4,13 +4,13 @@
 // and what to do about them before the next game
 
 import React, { useId, useMemo, useState } from "react";
-import { Plus, Trash2, X } from "lucide-react";
+import { ChevronDown, Plus, Trash2, X } from "lucide-react";
 import { pictureOf, type BrewCard } from "@/lib/brew";
 import { BASIC_OF, COLORS, colorsOf, type Pool, type Round } from "@/lib/pools";
 import type { Ratings } from "@/lib/poolAdvice";
 import type { Slot } from "@/lib/poolMix";
 import { answersTo, bringIn } from "@/lib/poolPrimer";
-import { scoreOf, type Game, type Result } from "@/lib/poolRounds";
+import { handSize, handText, putGame, scoreOf, type Game, type Result } from "@/lib/poolRounds";
 import { colorWords, names, type Archetype, type Texts } from "@/lib/poolWhy";
 import { pairings, tipFor, watchColor, type SetCard } from "@/lib/setCards";
 import { good, panelCls, soft, warm } from "../brew/parts";
@@ -54,8 +54,9 @@ function OneRound({ r, n, put, onDrop, onClose, deck, rest, weakest, ratings, te
   const id = useId(), colors = r.colors ?? "", games = r.games ?? [], old = !r.games && scored(r);
   const setGames = (g: Game[]) => put({ games: g, ...scoreOf(g) });
   const toggle = (c: string) => put({ colors: COLORS.filter(x => (x === c ? !colors.includes(x) : colors.includes(x))).join("") });
+  const set1 = (i: number, v: Partial<Game>) => setGames(putGame(games, i, v));
   // The next game is there to fill in until someone has won two
-  const over = r.won >= 2 || r.lost >= 2, shown: (Game | null)[] = over || games.length >= 5 ? games : [...games, null];
+  const over = r.won >= 2 || r.lost >= 2, shown: Game[] = over || games.length >= 5 || (games.length > 0 && !games.at(-1)!.r) ? games : [...games, {}];
   return (
     <div className="space-y-5">
       <div className="grid sm:grid-cols-2 gap-4">
@@ -63,17 +64,34 @@ function OneRound({ r, n, put, onDrop, onClose, deck, rest, weakest, ratings, te
         <div><span className={labelCls}>Their colors</span><div role="group" aria-label="Their colors" className="flex gap-1">{COLORS.map(c => <button key={c} type="button" aria-pressed={colors.includes(c)} aria-label={colorWords(c)} title={BASIC_OF[c]} onClick={() => toggle(c)} className={`p-2 rounded-lg border-2 ${colors.includes(c) ? "border-sakura-500 bg-sakura-100 dark:bg-sakura-900" : "border-transparent opacity-60 hover:bg-paper-100 dark:hover:bg-paper-800"}`}><ManaIcon symbol={c} size={26} /></button>)}</div></div>
       </div>
       {old ? <div className="flex flex-wrap items-center gap-3"><p>{scoreText(r)} in games.</p><button type="button" onClick={() => put({ games: [...Array<Game>(r.won).fill({ r: "w" }), ...Array<Game>(r.lost).fill({ r: "l" }), ...Array<Game>(r.drawn).fill({ r: "d" })] })} className={neutralBtn}>Change the games</button></div>
-        : <ol className="space-y-2">{shown.map((g, i) => (
-          <li key={i} className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        : <ol className="divide-y divide-paper-200 dark:divide-paper-800">{shown.map((g, i) => (
+          <li key={i} className="py-3 first:pt-0 space-y-2"><div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <span className="w-16 font-semibold">Game {i + 1}</span>
-            <span role="group" aria-label={`Game ${i + 1}`} className="inline-flex gap-1">{RESULTS.map(([v, label]) => <button key={v} type="button" aria-pressed={g?.r === v} onClick={() => setGames(g ? (g.r === v ? games.filter((_, k) => k !== i) : games.map((x, k) => (k === i ? { ...x, r: v } : x))) : [...games, { r: v }])} className={`min-h-11 px-3.5 rounded-lg text-sm font-semibold border-2 ${g?.r === v ? "border-sakura-500 bg-sakura-100 dark:bg-sakura-900" : "border-transparent bg-paper-100 dark:bg-paper-800"}`}>{label}</button>)}</span>
-            {g && <span role="group" aria-label={`Who went first in game ${i + 1}`} className="inline-flex gap-1">{([[true, "I went first"], [false, "They did"]] as const).map(([v, label]) => <button key={label} type="button" aria-pressed={g.first === v} onClick={() => setGames(games.map((x, k) => (k === i ? (x.first === v ? { r: x.r } : { ...x, first: v }) : x)))} className={`min-h-11 px-3 rounded-lg text-sm border-2 ${g.first === v ? "border-sakura-500 bg-sakura-100 dark:bg-sakura-900 font-semibold" : "border-transparent"}`}>{label}</button>)}</span>}
+            <span role="group" aria-label={`Game ${i + 1}`} className="inline-flex gap-1">{RESULTS.map(([v, label]) => <button key={v} type="button" aria-pressed={g.r === v} onClick={() => set1(i, { r: g.r === v ? undefined : v })} className={`min-h-11 px-3.5 rounded-lg text-sm font-semibold border-2 ${g.r === v ? "border-sakura-500 bg-sakura-100 dark:bg-sakura-900" : "border-transparent bg-paper-100 dark:bg-paper-800"}`}>{label}</button>)}</span>
+            <span role="group" aria-label={`Who went first in game ${i + 1}`} className="inline-flex gap-1">{([[true, "I went first"], [false, "They did"]] as const).map(([v, label]) => <button key={label} type="button" aria-pressed={g.first === v} onClick={() => set1(i, { first: g.first === v ? undefined : v })} className={`min-h-11 px-3 rounded-lg text-sm border-2 ${g.first === v ? "border-sakura-500 bg-sakura-100 dark:bg-sakura-900 font-semibold" : "border-transparent"}`}>{label}</button>)}</span></div>
+            <Hand g={g} n={i + 1} playing={!g.r} put={v => set1(i, v)} />
           </li>
         ))}</ol>}
       <Hard names={r.hard ?? []} set={set} onPut={hard => put({ hard })} />
       <div><label htmlFor={`${id}-note`} className={labelCls}>What did you learn?</label><textarea id={`${id}-note`} rows={2} maxLength={1000} defaultValue={r.note ?? ""} onBlur={e => { const note = e.target.value.trim(); if (note !== (r.note ?? "")) put({ note }); }} placeholder="Kept a slow hand, should have blocked more" className={inputCls} /></div>
       {texts && (colors || !!r.hard?.length) && <Next colors={colors} hard={r.hard ?? []} {...{ deck, rest, weakest, ratings, texts, themes, set }} />}
       <div className="flex flex-wrap justify-between gap-2"><button type="button" onClick={onDrop} aria-label={`Remove round ${n}`} className={`${quietBtn} -ml-3`}><Trash2 className="w-4 h-4" aria-hidden /> Remove</button><button type="button" onClick={onClose} className={neutralBtn}>Done</button></div>
+    </div>
+  );
+}
+
+/** The opening hand of a game: mulligans, lands against spells, and a word about it. Open while the game is on. */
+function Hand({ g, n, playing, put }: { g: Game; n: number; playing: boolean; put: (v: Partial<Game>) => void }) {
+  const id = useId(), [asked, setAsked] = useState<boolean | null>(null), open = asked ?? playing, size = handSize(g), said = handText(g);
+  const pick = (label: string, group: string, on: boolean, go: () => void, full: string) => <button key={label} type="button" aria-pressed={on} aria-label={`${full}, ${group}`} onClick={go} className={`min-h-11 rounded-lg text-sm font-semibold tabular-nums border-2 ${on ? "border-sakura-500 bg-sakura-100 dark:bg-sakura-900" : "border-transparent bg-paper-100 dark:bg-paper-800"}`}>{label}</button>;
+  return (
+    <div>
+      <button type="button" aria-expanded={open} onClick={() => setAsked(!open)} className="min-h-11 w-full flex items-center justify-between gap-3 text-left text-sm"><span className="min-w-0"><span className="font-semibold">Opening hand</span>{said && <span>: {said[0].toLowerCase() + said.slice(1)}</span>}{!open && g.hand && <span className={`block ${soft}`}>{g.hand}</span>}</span><ChevronDown aria-hidden className={`w-5 h-5 shrink-0 ${open ? "rotate-180" : ""}`} /></button>
+      {open && <div className="pt-1 pb-2 space-y-3 max-w-md">
+        <div role="group" aria-label={`Mulligans in game ${n}`}><span className={labelCls}>Mulligans</span><div className="grid grid-cols-8 gap-1">{[0, 1, 2, 3, 4].map(m => pick(`${m}`, `game ${n}`, g.mull === m, () => put({ mull: g.mull === m ? undefined : m }), m === 1 ? "1 mulligan" : `${m} mulligans`))}</div></div>
+        <div role="group" aria-label={`Lands kept in game ${n}`}><span className={labelCls}>Lands in the {size} you kept</span><div className="grid grid-cols-8 gap-1">{Array.from({ length: size + 1 }, (_, k) => pick(`${k}`, `game ${n}`, g.lands === k, () => put({ lands: g.lands === k ? undefined : k }), k === 1 ? "1 land" : `${k} lands`))}</div></div>
+        <div><label htmlFor={`${id}-hand`} className={labelCls}>About that hand</label><input id={`${id}-hand`} key={g.hand ?? ""} defaultValue={g.hand ?? ""} maxLength={300} autoComplete="off" onBlur={e => { const hand = e.target.value.trim(); if (hand !== (g.hand ?? "")) put({ hand }); }} placeholder="Two cheap creatures, no blue mana" className={inputCls} /></div>
+      </div>}
     </div>
   );
 }

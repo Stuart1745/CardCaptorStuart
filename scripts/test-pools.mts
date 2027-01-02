@@ -1,12 +1,12 @@
 // Event pools (src/lib/pools.ts) and reading a whole mat (src/lib/scan/mat.ts, dots.ts). No network.
 import type { BrewCard } from "../src/lib/brew";
-import { DECK_SIZE, basicsIn, byShade, castable, colorsOf, costKey, costsOf, count, deckLines, deckOf, deckSize, foiled, forCollection, intoPool, landsIn, move, newPool, poolCards, record, recordText, shadeOf, suggestBasics, without } from "../src/lib/pools";
+import { DECK_SIZE, basicsIn, byShade, castable, colorsOf, costKey, costsOf, count, deckLines, deckOf, deckSize, foiled, forCollection, intoPool, landsIn, move, newPool, poolCards, poolLines, record, recordText, shadeOf, suggestBasics, turn, without } from "../src/lib/pools";
 import { deckSheet, poolSheet, valueReport } from "../src/lib/printLists";
 import { PULL, adviseDecks, adviseOn, landsOf, manaCost, ratingsFrom, wider, withAdvice, type Ratings } from "../src/lib/poolAdvice";
 import { adviseSide, roleOf } from "../src/lib/poolSide";
 import { mixOf, twoCurves } from "../src/lib/poolMix";
 import { answersTo, bringIn, holdBack } from "../src/lib/poolPrimer";
-import { ENOUGH, findings, lessons, scoreOf } from "../src/lib/poolRounds";
+import { ENOUGH, findings, handText, lessons, putGame, scoreOf, type Game } from "../src/lib/poolRounds";
 import { answers, kindOf, pairings, setCardsFrom, tipFor, watchColor, type SetCard } from "../src/lib/setCards";
 import { archetypeOf, colorWords, deckName, fixesMana, goesWith, removes, whyOf, type Says } from "../src/lib/poolWhy";
 import { Sums } from "../src/lib/scan/dots";
@@ -226,8 +226,31 @@ ok("record", recordText([r(2, 0), r(2, 1), r(1, 2)]) === "2-1" && recordText([r(
   ok("going first and second", l.first.gw === 2 && l.first.gl === 1 && l.second.gw === 1 && l.second.gl === 3, [l.first, l.second]);
   ok("what keeps beating you", l.hard[0].name === "Dragon" && l.hard[0].times === 2 && l.hard[0].lost === 2 && l.notes.length === 1);
   ok("few games lead to no claims about colors", ENOUGH > 9 && findings(l, colorWords).join() === "Dragon has given you trouble 2 times. Keep an answer for it.", findings(l, colorWords));
+  ok("a round just started isn't a draw", l.all.drawn === 0 && l.mine.length === 2, l.all);
   const many = lessons([{ ...pool, rounds: [...Array.from({ length: 10 }, () => round("ll", "R")), ...Array.from({ length: 10 }, () => round("ww", "G"))] }]);
   ok("a clear difference is said", findings(many, colorWords).some(t => /^You win 0% of games against red decks and 100%/.test(t)), findings(many, colorWords));
+}
+// --- Opening hands ---
+{
+  let g: Game[] = putGame([], 0, { mull: 0 }); ok("a hand before the game has a result", g.length === 1 && !g[0].r && scoreOf(g).won === 0 && handText(g[0]) === "Kept 7");
+  g = putGame(g, 0, { lands: 7 }); g = putGame(g, 0, { mull: 1 }); ok("never more lands than cards", g[0].lands === 6 && handText(g[0]) === "1 mulligan, kept 6 with 6 lands and 0 spells", g);
+  g = putGame(g, 0, { lands: 2, r: "l", hand: "No blue" }); g = putGame(g, 1, { lands: 1 }); ok("lands alone", handText(g[1]) === "1 land and 6 spells" && g.length === 2);
+  g = putGame(g, 1, { lands: undefined }); ok("a last game with nothing in it goes", g.length === 1 && handText({}) === "" && putGame(g, 0, { r: undefined, mull: undefined, lands: undefined, hand: "" }).length === 0);
+  const P = (rounds: Game[][]) => ({ id: "1", name: "P", on: "2027-01-01", picks: ["hob"], cards: [], rounds: rounds.map(games => ({ vs: "", ...scoreOf(games), games })) });
+  const l = lessons([P([[...g, { r: "w", lands: 3, mull: 0 }, { r: "d", lands: 3 }, { lands: 4 }]])]);
+  ok("by lands and mulligans, only games someone won", l.lands.map(h => `${h.label} ${h.t.gw}-${h.t.gl}`).join() === "2 lands 0-1,3 lands 1-0" && l.mulls.map(h => `${h.label} ${h.t.gw}-${h.t.gl}`).join() === "No mulligan 1-0,1 mulligan 0-1", [l.lands, l.mulls]);
+  ok("notes on a hand are kept with the others", l.notes.length === 1 && l.notes[0].game === 1 && l.notes[0].text === "No blue");
+  const many = lessons([P(Array.from({ length: 10 }, () => [{ r: "l", lands: 2 }, { r: "w", lands: 3 }, { r: "w", lands: 3 }] as Game[]))]);
+  ok("hands that lose are said", findings(many, colorWords).some(t => /^You win 0% of games where you keep 2 lands or fewer and 100%/.test(t)) && !findings(l, colorWords).length, findings(many, colorWords));
+}
+// --- The whole pool as a list ---
+{
+  const l = [card("Ogre", "{3}{R}"), card("Bolt", "{R}", { qty: 2 }), card("Bolt", "{R}", { foil: true, board: "main" }), card("Bear", "{1}{G}"), card("Front // Back", "{1}{W} // {3}", { board: "main" })], p = poolLines(l), at = (c: BrewCard[], n: string) => poolLines(c).flatMap(g => g.lines).find(x => x.name === n)!;
+  ok("by color, then cost, with what is in the deck", p.map(g => `${g.label} ${g.main}/${g.count}`).join() === "White 1/1,Red 1/4,Green 0/1" && p[1].lines.map(x => `${x.name} ${x.main}/${x.qty}`).join() === "Bolt 1/3,Ogre 0/1", p);
+  ok("only the colors asked for", poolLines(l, ["G"]).map(g => g.label).join() === "Green");
+  const two = turn(l, "Bolt"), three = turn(two, "Bolt"), none = turn(three, "Bolt");
+  ok("a tap puts one more in, and after the last all come out", at(two, "Bolt").main === 2 && at(three, "Bolt").main === 3 && at(none, "Bolt").main === 0 && count(none) === count(l), [two, three, none]);
+  ok("two-faced cards go by their front", at(turn(l, "Front"), "Front").main === 0);
 }
 // --- What the kit cost ---
 {

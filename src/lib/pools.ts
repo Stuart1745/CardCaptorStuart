@@ -96,6 +96,18 @@ export const deckLines = (cards: BrewCard[], basics: Basics): { shade: Shade; la
     if (shade === "L") { for (const c of COLORS) if (basics[c]) { const had = lines.find(l => l.name === BASIC_OF[c]); if (had) had.qty += basics[c]!; else lines.push({ name: BASIC_OF[c], qty: basics[c]!, cmc: 0 }); } lines.sort((a, b) => Number(names.has(a.name)) - Number(names.has(b.name))); }
     return lines.length ? [{ shade, label, count: lines.reduce((n, l) => n + l.qty, 0), lines }] : [];
   });
+const front = (c: BrewCard) => c.name.split(" // ")[0];
+/** Everything opened, as the same kind of list: each card once, with how many of its copies are in the deck. `only` as above. */
+export const poolLines = (cards: BrewCard[], only: string[] = []): { shade: Shade; label: string; count: number; main: number; lines: (Line & { main: number })[] }[] =>
+  SHADES.flatMap(([shade, label]) => {
+    const own = cards.filter(c => shadeOf(c) === shade && castable(c, only)), lines = linesOf(own).map(l => ({ ...l, main: count(own.filter(c => front(c) === l.name), "main") }));
+    return lines.length ? [{ shade, label, count: count(own), main: count(own, "main"), lines }] : [];
+  });
+/** One more copy of a card into the deck. Once all of them are in, all of them come out. */
+export function turn(cards: BrewCard[], name: string): BrewCard[] {
+  const next = cards.find(c => c.board === "sideboard" && front(c) === name);
+  return next ? move(cards, next) : merged(cards.map(c => (front(c) === name ? { ...c, board: "sideboard" as const } : c)));
+}
 /** Whether these colors can pay for it. Costs with a choice need only one side of it. */
 export function castable(c: Pick<BrewCard, "type" | "ci" | "cost">, only: string[]): boolean {
   if (!only.length) return true;

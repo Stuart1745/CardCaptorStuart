@@ -12,22 +12,23 @@ import type { Side } from "@/lib/poolSide";
 import { names } from "@/lib/poolWhy";
 import { Cost, good, soft } from "../brew/parts";
 import { quietBtn } from "../formStyles";
+import { LookButton } from "./PoolLines";
 
 const place = (id: string) => `pulled-${id}`;
 /** A new deck is pulled from the start */
 export const clearPulled = (id: string) => keepLast(place(id), []);
 
-/** `ticks`: the pool whose ticks are kept in this browser. Left out, nothing can be ticked. */
-export function BuildList({ cards, basics, side, ticks }: { cards: BrewCard[]; basics: Basics; side?: Side | null; ticks?: string }) {
+/** `ticks`: the pool whose ticks are kept in this browser. Left out, nothing can be ticked. `onLook`: open a card. */
+export function BuildList({ cards, basics, side, ticks, onLook }: { cards: BrewCard[]; basics: Basics; side?: Side | null; ticks?: string; onLook?: (name: string, board: BrewCard["board"]) => void }) {
   const [pulled, setPulled] = useState<string[]>(() => (ticks && lastSeen<string[]>(place(ticks))) || []);
   const groups = deckLines(cards, basics), extra = (side?.groups ?? []).map(g => ({ when: g.when, lines: linesOf(g.cards.map(c => ({ ...c, qty: 1 }))) }));
   const all = groups.flatMap(g => g.lines), total = all.reduce((n, l) => n + l.qty, 0), got = all.reduce((n, l) => n + (pulled.includes(l.name) ? l.qty : 0), 0);
   const put = (l: string[]) => { setPulled(l); if (ticks) keepLast(place(ticks), l); };
   const row = (l: Line, key: string) => {
     const on = !!ticks && pulled.includes(key), what = <><span className={`w-7 shrink-0 font-bold tabular-nums ${on ? "" : "text-sakura-700 dark:text-sakura-300"}`}>{l.qty > 1 && `${l.qty}x`}</span><span className={`min-w-0 flex-1 leading-snug ${on ? "line-through" : ""}`}>{l.name}</span><Cost text={l.cost} size={ticks ? 20 : 17} /></>;
-    return <li key={key} className="break-inside-avoid">{ticks
-      ? <button type="button" aria-pressed={on} onClick={() => put(on ? pulled.filter(x => x !== key) : [...pulled, key])} className={`w-full min-h-10 py-1.5 flex items-center gap-2 text-left ${on ? soft : ""}`}>{what}<Check aria-hidden className={`w-4 h-4 shrink-0 ${on ? good : "invisible"}`} /></button>
-      : <span className="py-1 flex items-center gap-2 text-sm">{what}</span>}</li>;
+    return <li key={key} className="break-inside-avoid flex items-center">{ticks
+      ? <button type="button" aria-pressed={on} onClick={() => put(on ? pulled.filter(x => x !== key) : [...pulled, key])} className={`flex-1 min-w-0 min-h-11 py-1.5 flex items-center gap-2 text-left ${on ? soft : ""}`}>{what}<Check aria-hidden className={`w-4 h-4 shrink-0 ${on ? good : "invisible"}`} /></button>
+      : <span className="flex-1 min-w-0 py-1 flex items-center gap-2 text-sm">{what}</span>}{onLook && (key !== l.name || cards.some(c => c.name.split(" // ")[0] === l.name) ? <LookButton name={l.name} onLook={n => onLook(n, key === l.name ? "main" : "sideboard")} /> : <span aria-hidden className="w-8 shrink-0" />)}</li>;
   };
   const rows = "divide-y divide-paper-200 dark:divide-paper-800";
   return (
