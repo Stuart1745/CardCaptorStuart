@@ -1,9 +1,10 @@
 // Event pools (src/lib/pools.ts) and reading a whole mat (src/lib/scan/mat.ts, dots.ts). No network.
 import type { BrewCard } from "../src/lib/brew";
-import { DECK_SIZE, basicsIn, byShade, castable, colorsOf, count, deckOf, deckSize, foiled, forCollection, intoPool, landsIn, move, newPool, poolCards, record, recordText, shadeOf, suggestBasics, without } from "../src/lib/pools";
+import { DECK_SIZE, basicsIn, byShade, castable, colorsOf, count, deckLines, deckOf, deckSize, foiled, forCollection, intoPool, landsIn, move, newPool, poolCards, record, recordText, shadeOf, suggestBasics, without } from "../src/lib/pools";
 import { deckSheet, poolSheet, valueReport } from "../src/lib/printLists";
 import { PULL, adviseDecks, adviseOn, landsOf, manaCost, ratingsFrom, wider, withAdvice, type Ratings } from "../src/lib/poolAdvice";
-import { archetypeOf, colorWords, fixesMana, goesWith, removes, whyOf, type Says } from "../src/lib/poolWhy";
+import { adviseSide, roleOf } from "../src/lib/poolSide";
+import { archetypeOf, colorWords, deckName, fixesMana, goesWith, removes, whyOf, type Says } from "../src/lib/poolWhy";
 import { Sums } from "../src/lib/scan/dots";
 import { Titles, above, gray, middleOf, shrink, turned } from "../src/lib/scan/mat";
 import type { Pixels, Quad } from "../src/lib/scan/vision";
@@ -36,6 +37,12 @@ ok("lands apart", shadeOf(card("A", "", { type: "Land", ci: "G" })) === "L");
 ok("castable", castable(card("A", "{2}{W}"), ["W"]) && !castable(card("A", "{W}{U}"), ["W"]) && castable(card("A", "{W/U}"), ["U"]) && castable(card("A", "{5}"), ["R"]) && castable(card("A", "{2/B}"), ["R"]) && castable(card("A", "{B}"), []));
 ok("lands of other colors aren't shown", !castable(card("A", "", { type: "Land", ci: "GU" }), ["G"]));
 ok("by color, cheap first", byShade([card("C", "{3}{R}"), card("B", "{R}"), card("A", "{W}")]).map(g => g.shade + g.cards.map(c => c.name).join("")).join() === "WA,RBC");
+// --- The list to build from ---
+{
+  const l = deckLines([card("Ogre", "{3}{R}", { cmc: 4 }), card("Bolt", "{R}", { qty: 2 }), card("Bolt", "{R}", { foil: true, printing: "other" }), card("Front // Back", "{1}{W} // {3}"), card("Dual", "", { type: "Land" }), card("Mountain", "", { type: "Basic Land — Mountain", foil: true }), card("Rock", "{2}")], { R: 8, W: 7 });
+  ok("by color, cheap first, every copy on one line", l.map(g => `${g.shade}${g.count}:${g.lines.map(x => x.qty + x.name).join("+")}`).join() === "W1:1Front,R4:3Bolt+1Ogre,C1:1Rock,L17:1Dual+9Mountain+7Plains", l);
+  ok("lines have their cost", l[1].lines[0].cost === "{R}" && l[1].lines[1].cmc === 4);
+}
 // --- Basics ---
 {
   const main = (n: number, cost: string) => card(`x${cost}`, cost, { qty: n, board: "main" });
@@ -108,6 +115,22 @@ ok("record", recordText([r(2, 0), r(2, 1), r(1, 2)]) === "2-1" && recordText([r(
   ok("adds up", r.worth === 50 * 3 + 12 + 2.5 && r.cards === 18 && r.small.cards === 10 && r.unpriced === 3 && r.paid === 60 && r.paidFor === 2, r);
   ok("named, small and unpriced are everything", r.rows.reduce((n, x) => n + x.total, 0) + r.small.worth === r.worth && r.rows.reduce((n, x) => n + x.qty, 0) + r.small.cards + r.unpriced === r.cards);
   ok("wish lists aren't owned", !r.binders.some(b => b.name === "Wish"));
+}
+// --- A sideboard ---
+{
+  const says = (text: string, toughness?: string): Says => ({ type: "Creature", text, toughness }), sp = { type: "Instant", cmc: 2 }, cr = { type: "Creature", cmc: 2 };
+  ok("artifacts and enchantments", roleOf(sp, says("Destroy target artifact or enchantment.")) === "artifacts" && roleOf(sp, says("Exile up to one target nontoken artifact or creature.")) === "artifacts" && roleOf(sp, says("Exile target artifact card from your graveyard.")) === null && roleOf(sp, says("Destroy target creature.")) === null);
+  ok("flyers", roleOf(sp, says("This spell deals 4 damage to target creature with flying.")) === "flyers" && roleOf(cr, says("Reach")) === "flyers" && roleOf(cr, says("Vigilance, reach")) === "flyers" && roleOf(cr, says("Flying", "1")) === null);
+  ok("a fast deck", roleOf(cr, says("Defender", "4")) === "fast" && roleOf(sp, says("You gain 4 life.")) === "fast" && roleOf({ type: "Creature", cmc: 5 }, says("", "6")) === null);
+  ok("a slow deck", roleOf(sp, says("Target player discards two cards.")) === "slow" && roleOf({ type: "Creature", cmc: 7 }, says("Trample", "7")) === "slow" && roleOf(sp, says("Draw two cards.")) === "slow");
+  ok("lands and cards nothing is known of have none", roleOf({ type: "Land", cmc: 0 }, says("You gain 2 life")) === null && roleOf(sp, undefined) === null);
+  const P = (n: string, cost = "{1}{W}", o: Partial<BrewCard> = {}) => card(n, cost, { printing: n, ...o }), points: Record<string, [number, number]> = { A: [3, 9], B: [2, 9], C: [1, 9], D: [0.5, 9], Naturalize: [-4, 9], Wall: [-2, 9], Worst: [-5, 9], Fine: [1, 9] }, rate = { set: "tst", from: "sealed", games: 1, cards: points } as Ratings;
+  const deck = [P("Fine", "{1}{W}", { qty: 20, board: "main" }), P("Worst", "{1}{W}", { board: "main" })], rest = [P("A"), P("A", "{1}{W}", { foil: true }), P("B"), P("C"), P("D"), P("Naturalize"), P("Wall"), P("Blue", "{U}"), P("Dual", "", { type: "Land" }), P("Plains", "", { type: "Basic Land — Plains" })];
+  const s = adviseSide(deck, rest, rate, new Map([["Naturalize", says("Destroy target enchantment.")], ["Wall", says("Defender", "5")]])), names = s.groups.map(g => g.cards.map(c => c.name).join("+"));
+  ok("the best few left, then cards for a purpose; each once, in the deck's colors, no lands", names.join() === "A+B+C+D,Naturalize,Wall", names);
+  ok("the weakest make room", s.out.map(c => c.name).join() === "Worst,Fine");
+  ok("no deck, no sideboard", adviseSide([], rest, rate, new Map()).groups.length === 0);
+  ok("a name to start from", deckName({ colors: "WR" }, [{ name: "Artifacts", colors: "RW", desc: "" }]) === "White-Red Artifacts" && deckName({ colors: "UG" }, []) === "Blue-Green");
 }
 // --- Suggested decks ---
 {

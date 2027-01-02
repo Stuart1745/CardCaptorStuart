@@ -16,6 +16,7 @@ export interface Pool {
   id: string; name: string; kind: PoolKind; /** The day, YYYY-MM-DD */ on: string;
   /** The sets it is from, as the scanner's set limit has them */
   picks: string[];
+  /** What the owner calls the deck */ deck?: string;
   cards: BrewCard[]; /** Basics from the land box, which aren't part of the pool */ basics: Basics;
   rounds: Round[]; note?: string; /** The site's event it was played at */ eventId?: string;
   /** When its cards were put in the collection, and where */
@@ -73,6 +74,20 @@ export const byShade = (cards: BrewCard[], only: string[] = []): { shade: Shade;
     const l = cards.filter(c => c.board === "sideboard" && shadeOf(c) === shade && castable(c, only)).sort(order);
     return l.length ? [{ shade, label, cards: l, count: count(l) }] : [];
   });
+/** One line of a list to build the deck from in paper: every copy of a card together, whatever its printing or finish */
+export interface Line { name: string; qty: number; cost?: string; cmc: number }
+export function linesOf(cards: BrewCard[]): Line[] {
+  const by = new Map<string, Line>();
+  for (const c of cards) { const name = c.name.split(" // ")[0], had = by.get(name); if (had) had.qty += c.qty; else by.set(name, { name, qty: c.qty, cmc: c.cmc, ...(c.cost ? { cost: c.cost } : {}) }); }
+  return [...by.values()].sort((a, b) => a.cmc - b.cmc || a.name.localeCompare(b.name));
+}
+/** A deck by color, each from cheap to dear, with the lands last and the basics after the others */
+export const deckLines = (cards: BrewCard[], basics: Basics): { shade: Shade; label: string; count: number; lines: Line[] }[] =>
+  SHADES.flatMap(([shade, label]) => {
+    const names = new Set<string>(Object.values(BASIC_OF)), lines = linesOf(cards.filter(c => shadeOf(c) === shade));
+    if (shade === "L") { for (const c of COLORS) if (basics[c]) { const had = lines.find(l => l.name === BASIC_OF[c]); if (had) had.qty += basics[c]!; else lines.push({ name: BASIC_OF[c], qty: basics[c]!, cmc: 0 }); } lines.sort((a, b) => Number(names.has(a.name)) - Number(names.has(b.name))); }
+    return lines.length ? [{ shade, label, count: lines.reduce((n, l) => n + l.qty, 0), lines }] : [];
+  });
 /** Whether these colors can pay for it. Costs with a choice need only one side of it. */
 export function castable(c: Pick<BrewCard, "type" | "ci" | "cost">, only: string[]): boolean {
   if (!only.length) return true;
@@ -106,7 +121,7 @@ export function suggestBasics(cards: BrewCard[], size = DECK_SIZE, only?: string
 
 /** The deck as the rest of the site has decks. `lands`: a printing of each basic, to show it. */
 export const deckOf = (p: Pool, lands: Partial<Record<keyof typeof BASIC_OF, Card>> = {}): Deck => ({
-  id: `pool-${p.id}`, name: p.name, format: "Limited", thumbnail: "", createdAt: p.made,
+  id: `pool-${p.id}`, name: p.deck || p.name, format: "Limited", thumbnail: "", createdAt: p.made,
   cards: [...p.cards, ...COLORS.flatMap(c => (p.basics[c] ? [lands[c] ? brewCard(lands[c]!, { qty: p.basics[c] }) : { qty: p.basics[c]!, name: BASIC_OF[c], board: "main" as const, type: `Basic Land — ${BASIC_OF[c]}`, cmc: 0 }] : []))],
 } as unknown as Deck);
 

@@ -6,11 +6,13 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Check, TriangleAlert, Wand2, X } from "lucide-react";
 import { pictureOf, type BrewCard } from "@/lib/brew";
 import { count, type Pool } from "@/lib/pools";
-import { adviseOn, landsOf, ratingOf, wider, type Advice, type Ratings } from "@/lib/poolAdvice";
-import { archetypeOf, colorWords, fixesMana, goesWith, names, whyOf, type Archetype, type Texts } from "@/lib/poolWhy";
+import { adviseOn, landsOf, ratingOf, wider, withAdvice, type Advice, type Ratings } from "@/lib/poolAdvice";
+import { adviseSide } from "@/lib/poolSide";
+import { archetypeOf, colorWords, deckName, fixesMana, goesWith, names, whyOf, type Archetype, type Texts } from "@/lib/poolWhy";
 import { Problem, plural } from "../collection/ui";
 import { frontOf, good, panelCls, soft, warm } from "../brew/parts";
 import { neutralBtn, primaryBtn, quietBtn } from "../formStyles";
+import { BuildList } from "./BuildList";
 import { Colors } from "./PoolList";
 import { useArchetypes, useTexts } from "./known";
 
@@ -49,7 +51,7 @@ const upper = (t: string) => t[0].toUpperCase() + t.slice(1);
 const points = (d: number) => `${Math.round(d)} ${Math.round(d) === 1 ? "point" : "points"}`;
 const far = (d: number) => (d < 1 ? "About as good" : `About ${points(d)} of win rate behind`);
 
-interface Shown { a: Advice; list: Advice[]; pool: Pool; ratings: Ratings; texts: Texts; themes: Archetype[]; rank: string; onUse: (a: Advice) => void }
+interface Shown { a: Advice; list: Advice[]; pool: Pool; ratings: Ratings; texts: Texts; themes: Archetype[]; rank: string; onUse: (a: Advice, name: string) => void }
 /** One way to build the pool: what it is, why, and what to know about it */
 function Build({ a, list, pool, ratings, texts, themes, rank, main, onUse }: Shown & { main: boolean }) {
   const theme = archetypeOf(a, themes), why = whyOf(a, list, pool.cards, ratings, texts), fit = theme ? goesWith(theme, a.deck.map(d => d.card), texts) : [];
@@ -71,14 +73,21 @@ function Build({ a, list, pool, ratings, texts, themes, rank, main, onUse }: Sho
   const plan = theme && <div className="text-sm max-w-prose"><h4 className="font-semibold mb-1">How it plays</h4><p>{theme.desc}</p>{fit.length > 0 && <p className="mt-1.5">{fit.length} of its cards go with that: {names(fit, 8)}.</p>}</div>;
   const facts = <><p className="text-sm tabular-nums">{plural(a.creatures, "creature")}, {plural(a.cheap, "spell")} for 2 or less, {landsOf(a)} lands. Average cost {a.average.toFixed(1)}.</p>
     <p className={`text-sm ${soft}`}>Last ones in: {names(a.edge)}.{a.out.length > 0 && ` Just missed: ${names(a.out)}.`}</p></>;
-  const use = <button type="button" onClick={() => onUse(a)} className={`${main ? primaryBtn : neutralBtn} self-start`}><Wand2 className="w-4 h-4" aria-hidden /> Build this deck</button>;
-  if (main) return <div className="space-y-4"><div>{about}</div>{cards}{reasons}{plan}<div className="space-y-1">{facts}</div>{use}</div>;
+  const use = <button type="button" onClick={() => onUse(a, deckName(a, themes))} className={`${main ? primaryBtn : neutralBtn} self-start`}><Wand2 className="w-4 h-4" aria-hidden /> Build this deck</button>;
+  const list40 = <details><summary className="min-h-11 flex items-center cursor-pointer text-sm font-semibold text-sakura-700 dark:text-sakura-300">The whole list, with a sideboard</summary><WholeList a={a} pool={pool} ratings={ratings} texts={texts} /></details>;
+  if (main) return <div className="space-y-4"><div>{about}</div>{cards}{reasons}{plan}<div className="space-y-1">{facts}</div><div className="max-w-xl">{list40}</div>{use}</div>;
   return <div className="flex flex-col gap-3"><div>{about}</div>{cards}
-    <details className="group"><summary className="min-h-11 flex items-center cursor-pointer text-sm font-semibold text-sakura-700 dark:text-sakura-300">Why, and how it plays</summary><div className="space-y-3 pb-1">{reasons}{plan}{facts}</div></details>
+    <details className="group"><summary className="min-h-11 flex items-center cursor-pointer text-sm font-semibold text-sakura-700 dark:text-sakura-300">Why, and how it plays</summary><div className="space-y-3 pb-1">{reasons}{plan}{facts}</div></details>{list40}
     {use}</div>;
 }
 
-export function PoolAdvice({ pool, ratings, again, onUse, onClose }: { pool: Pool; ratings: Strength; again: () => void; onUse: (a: Advice) => void; onClose: () => void }) {
+/** Every card of a suggestion, before it is picked */
+function WholeList({ a, pool, ratings, texts }: Pick<Shown, "a" | "pool" | "ratings" | "texts">) {
+  const built = withAdvice(pool.cards, a), deck = built.filter(c => c.board === "main");
+  return <div className="pt-1 pb-2"><BuildList cards={deck} basics={a.basics} side={adviseSide(deck, built.filter(c => c.board === "sideboard"), ratings, texts)} /></div>;
+}
+
+export function PoolAdvice({ pool, ratings, again, onUse, onClose }: { pool: Pool; ratings: Strength; again: () => void; onUse: (a: Advice, name: string) => void; onClose: () => void }) {
   const chosen = count(pool.cards, "main"), [held, setHeld] = useState(chosen > 0 && chosen < 15), [all, setAll] = useState(false);
   const known = ratings && typeof ratings !== "string" ? ratings : null, keep = held && chosen > 0, texts = useTexts(pool.cards), themes = useArchetypes(setOf(pool));
   const odd = known ? pool.cards.filter(c => !/\bBasic\b/.test(c.type) && !ratingOf(known, c)) : [], strange = odd.reduce((n, c) => n + c.qty, 0);

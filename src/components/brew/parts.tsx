@@ -21,12 +21,12 @@ export function Choices<T extends string>({ label, options, value, onPick, class
   );
 }
 /** A mana cost, small enough for a line of a list. Read out as text. */
-export function Cost({ text }: { text?: string }) {
+export function Cost({ text, size = 15 }: { text?: string; size?: number }) {
   if (!text) return null;
   return (
     <span className="shrink-0 inline-flex items-center gap-px">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      {splitSymbols(text.split(" // ")[0]).filter(p => p.symbol).map((p, i) => <img key={i} src={symbolImage(p.symbol!)} alt={p.text} width={15} height={15} className="w-[15px] h-[15px] rounded-full" />)}
+      {splitSymbols(text.split(" // ")[0]).filter(p => p.symbol).map((p, i) => <img key={i} src={symbolImage(p.symbol!)} alt={p.text} width={size} height={size} style={{ width: size, height: size }} className="rounded-full" />)}
     </span>
   );
 }

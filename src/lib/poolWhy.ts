@@ -6,7 +6,7 @@ import { ratingOf, type Advice, type Ratings } from "./poolAdvice";
 import type { BrewCard } from "./brew";
 
 /** What a card says, both faces of it */
-export interface Says { type: string; text: string }
+export interface Says { type: string; text: string; toughness?: string }
 /** By printing. Empty when Scryfall couldn't be asked: then what depends on it isn't mentioned. */
 export type Texts = ReadonlyMap<string, Says>;
 /** A deck the set was made for, as the Wizards prerelease guide or the site has it */
@@ -45,6 +45,8 @@ const NAMED = { W: "white", U: "blue", B: "black", R: "red", G: "green" } as Rec
 const listed = new Intl.ListFormat("en-US");
 /** "red-white", with the first letter as it is */
 export const colorWords = (letters: string) => COLORS.filter(c => letters.includes(c)).map(c => NAMED[c]).join("-");
+/** A name to start from for a suggested deck: "Red-White Artifacts", or "Blue-Green" when its colors have no theme */
+export const deckName = (a: Pick<Advice, "colors">, all: Archetype[]) => [colorWords(a.colors).replace(/(^|-)[a-z]/g, x => x.toUpperCase()), archetypeOf(a, all)?.name].filter(Boolean).join(" ").slice(0, 60);
 /** Names with a semicolon between, as many have a comma of their own. Two printings of a card are one name. */
 export function names(cards: Pick<BrewCard, "name">[], most = 5): string {
   const l = [...new Set(cards.map(c => front(c.name)))];

@@ -10,11 +10,12 @@ export const known = new Map<string, Card>();
 export async function learn(ids: string[]) { const ask = [...new Set(ids)].filter(id => !known.has(id)); for (let i = 0; i < ask.length; i += 75) for (const c of await collectionCall<Card>(ask.slice(i, i + 75).map(id => ({ id })))) known.set(c.id, c); }
 
 const both = (c: Card, of: "type_line" | "oracle_text", by: string) => c[of] || (c.card_faces ?? []).map(f => f[of] ?? "").join(by);
-const textsOf = (ids: string[]): Texts => new Map(ids.flatMap(id => { const c = known.get(id); return c ? [[id, { type: both(c, "type_line", " // "), text: both(c, "oracle_text", "\n") }] as const] : []; }));
+const textsOf = (ids: string[]): Texts => new Map(ids.flatMap(id => { const c = known.get(id); return c ? [[id, { type: both(c, "type_line", " // "), text: both(c, "oracle_text", "\n"), toughness: c.toughness ?? c.card_faces?.[0]?.toughness }] as const] : []; }));
 /** What the pool's cards say. null while it is being looked up; whatever there is after eight seconds, as shops have poor signal. */
 export function useTexts(cards: BrewCard[]): Texts | null {
   const ids = [...new Set(cards.map(c => c.printing))].sort().join(), [got, setGot] = useState<{ ids: string; texts: Texts } | null>(null);
   useEffect(() => {
+    if (!ids) return;
     const l = ids.split(","); let gone = false;
     const done = () => { if (!gone) setGot({ ids, texts: textsOf(l) }); }, late = setTimeout(done, 8000);
     learn(l).catch(() => { /* goes without */ }).then(() => { clearTimeout(late); done(); });

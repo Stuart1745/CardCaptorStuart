@@ -17,7 +17,7 @@ import { inputCls, labelCls, quietBtn } from "../formStyles";
 import { usePoolsApi } from "../pools/usePools";
 import { Blank, Paper } from "./Paper";
 
-interface Sheet { deck: Pick<Deck, "name" | "format" | "cards">; back: string; /** From an event pool: its basics, and its day */ pool?: { basics: string[]; on: string } }
+interface Sheet { deck: Pick<Deck, "name" | "format" | "cards">; back: string; /** From an event pool: its basics, and its day */ pool?: { basics: string[]; on: string; deck: string } }
 interface Who { first: string; last: string; id: string }
 const WHO = "print-who";
 // Tight enough on paper for a 100-card deck or a whole pool to fit one page
@@ -32,7 +32,7 @@ export function PrintDeck() {
   useEffect(() => {
     let gone = false;
     const get = async (): Promise<Sheet | null | undefined> => {
-      if (poolId) { if (!pools) return undefined; const p = await pools.one(poolId); return p && { deck: { ...deckOf(p), name: p.name }, back: `/decks/pools/${p.id}`, pool: { basics: COLORS.filter(c => p.basics[c]).map(c => BASIC_OF[c]), on: p.on } }; }
+      if (poolId) { if (!pools) return undefined; const p = await pools.one(poolId); return p && { deck: { ...deckOf(p), name: p.name }, back: `/decks/pools/${p.id}`, pool: { basics: COLORS.filter(c => p.basics[c]).map(c => BASIC_OF[c]), on: p.on, deck: p.deck ?? "" } }; }
       // A commander deck's maybeboard isn't a sideboard
       if (brewId) { if (!brews) return undefined; const b = await brews.brews.one(brewId); return b && { deck: { name: b.name, format: b.format, cards: b.cards.filter(c => c.board !== "sideboard" || !/commander|brawl/i.test(b.format)) }, back: `/decks/brew/${b.id}` }; }
       if (!deckId) return null;
@@ -62,7 +62,7 @@ export function PrintDeck() {
         {sheet.pool && <label className="flex items-center gap-2"><input type="checkbox" checked={as} onChange={e => setAs(e.target.checked)} className="w-5 h-5" /> List the whole pool, with what&apos;s played (as sealed events ask)</label>}
       </>}>
         <h2 className="text-lg font-bold">Deck list{sheet.deck.format && `: ${sheet.deck.format}`}</h2>
-        <div className="mt-3 grid sm:grid-cols-2 print:grid-cols-2 gap-x-8 gap-y-2"><Blank label="Last name" value={who.last} /><Blank label="First name" value={who.first} /><Blank label="Event" value={event} /><Blank label="Date" value={on ? longDate(on) : ""} /><Blank label="Deck" value={sheet.pool ? "" : sheet.deck.name} /><Blank label="Companion name or ID" value={who.id} /></div>
+        <div className="mt-3 grid sm:grid-cols-2 print:grid-cols-2 gap-x-8 gap-y-2"><Blank label="Last name" value={who.last} /><Blank label="First name" value={who.first} /><Blank label="Event" value={event} /><Blank label="Date" value={on ? longDate(on) : ""} /><Blank label="Deck" value={sheet.pool ? sheet.pool.deck : sheet.deck.name} /><Blank label="Companion name or ID" value={who.id} /></div>
         {pool ? (
           <section className="mt-4 print:mt-2"><h2 className="font-bold border-b-2 border-black flex justify-between"><span>Pool</span><span className="tabular-nums">{pool.played} played, {pool.opened} listed</span></h2>
             <ol className="columns-1 sm:columns-2 print:columns-2 gap-8"><li aria-hidden className="flex gap-2 text-xs font-semibold"><span className="w-12 text-right">Played</span><span className="w-10 text-right">Total</span></li>{pool.lines.map(x => <li key={x.name} className={ROW}><span className="w-12 shrink-0 text-right tabular-nums font-semibold">{x.qty || ""}</span><span className="w-10 shrink-0 text-right tabular-nums">{x.pool}</span><span className="min-w-0">{x.name}</span></li>)}</ol></section>

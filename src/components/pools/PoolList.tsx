@@ -38,7 +38,7 @@ export function PoolList({ api }: { api: PoolsApi }) {
           const n = count(p.cards), colors = colorsOf(p.cards);
           return (
             <li key={p.id}><Link href={`/decks/pools/${p.id}`} className="flex items-center justify-between gap-4 px-5 py-4 hover:bg-paper-50 dark:hover:bg-paper-800/60">
-              <span className="min-w-0"><span className="block font-bold text-lg leading-tight break-words">{p.name}</span><span className={`block mt-0.5 text-sm ${soft}`}>{p.kind} · {longDate(p.on)} · {n ? plural(n, "card") : "empty"}{n > 0 && deckSize(p) > 0 && `, ${deckSize(p)} in the deck`}</span></span>
+              <span className="min-w-0"><span className="block font-bold text-lg leading-tight break-words">{p.name}</span>{p.deck && <span className="block mt-0.5 font-medium break-words">{p.deck}</span>}<span className={`block mt-0.5 text-sm ${soft}`}>{p.kind} · {longDate(p.on)} · {n ? plural(n, "card") : "empty"}{n > 0 && deckSize(p) > 0 && `, ${deckSize(p)} in the deck`}</span></span>
               <span className="shrink-0 text-right">{p.rounds.length > 0 && <span className="block text-xl font-bold tabular-nums">{recordText(p.rounds)}</span>}{colors && <Colors of={colors} />}</span>
             </Link></li>
           );

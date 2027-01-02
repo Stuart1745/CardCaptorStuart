@@ -15,6 +15,9 @@ import { isList } from "@/lib/collection";
 import { parseDecklist } from "@/lib/decks";
 import { BASIC_OF, COLORS, DECK_SIZE, LANDS, POOL_KINDS, basicsIn, byShade, colorsOf, count, deckByCost, deckOf, deckSize, foiled, forCollection, intoPool, landsIn, move, poolCards, recordText, suggestBasics, without, type Opened, type Round } from "@/lib/pools";
 import { withAdvice } from "@/lib/poolAdvice";
+import { adviseSide } from "@/lib/poolSide";
+import { names } from "@/lib/poolWhy";
+import { keepLast, lastSeen } from "@/lib/lastSeen";
 import { track } from "@/lib/usage";
 import { BinderField } from "../collection/BinderPicker";
 import { StoreNotice } from "../collection/StoreNotice";
@@ -27,7 +30,8 @@ import { ManaIcon } from "../ManaIcon";
 import { Choices, Cost, frontOf, good, panelCls, soft, warm } from "../brew/parts";
 import { cardsByName, fromLines } from "../brew/cardsByName";
 import { MatPhoto } from "./MatPhoto";
-import { known, learn } from "./known";
+import { BuildList, clearPulled } from "./BuildList";
+import { known, learn, useTexts } from "./known";
 import { SetPick, useDraftSets } from "./SetPick";
 import { CardStrength, PoolAdvice, useRatings } from "./PoolAdvice";
 import { Colors } from "./PoolList";
@@ -36,6 +40,7 @@ import { dropPool, usePool, type PoolsApi } from "./usePools";
 const ScanView = dynamic(() => import("../scan/ScanView").then(m => m.ScanView), { loading: () => <p role="status">Opening the scanner…</p> });
 /** What Scryfall says about printings, kept while the site is open */
 
+const NONE: BrewCard[] = [];
 type Tab = "build" | "practice" | "games";
 export function PoolView({ id, api, cards: cardsApi }: { id: string; api: PoolsApi; cards: CollectionApi }) {
   const { pool, step, state, change, undo, last, save, again } = usePool(api, id), router = useRouter();
@@ -44,10 +49,14 @@ export function PoolView({ id, api, cards: cardsApi }: { id: string; api: PoolsA
   const [busy, setBusy] = useState(false), [problem, setProblem] = useState<string | null>(null), [said, setSaid] = useState<string | null>(null);
   const sets = useDraftSets(), setName = sets?.find(s => s.code === pool?.picks[0]?.toUpperCase())?.name;
   const [lands, setLands] = useState<Partial<Record<keyof typeof BASIC_OF, Card>>>({});
-  const [advice, setAdvice] = useState(false), { ratings, again: ratingsAgain } = useRatings(pool);
+  const [pulls, setPulls] = useState(0), [advice, setAdvice] = useState(false), { ratings, again: ratingsAgain } = useRatings(pool);
   const wantLands = !!pool && basicsIn(pool.basics) > 0;
   useEffect(() => { if (!wantLands) return; let gone = false; cardsByName(Object.values(BASIC_OF)).then(m => { if (!gone) setLands(Object.fromEntries(COLORS.flatMap(c => { const k = m.get(cardKey(BASIC_OF[c])); return k ? [[c, k]] : []; }))); }).catch(() => { /* their names will do */ }); return () => { gone = true; }; }, [wantLands]);
   const deck = useMemo(() => pool && deckOf(pool, lands), [pool, lands]);
+  const [view, setView] = useState<"pictures" | "list">(() => lastSeen<"pictures" | "list">("pool-view") ?? "pictures");
+  // Worked out again with every change, so it always fits the deck as it is
+  const ready = !!pool && count(pool.cards, "main") >= 15, texts = useTexts(ready ? pool.cards : NONE);
+  const bench = useMemo(() => (ready && pool && texts ? adviseSide(pool.cards.filter(c => c.board === "main"), pool.cards.filter(c => c.board === "sideboard"), ratings && typeof ratings !== "string" ? ratings : null, texts) : null), [ready, pool, texts, ratings]);
 
   if (step === "gone") return <div className="space-y-3"><p>This pool isn&apos;t there any more.</p><Link href="/decks/pools" className={neutralBtn}>Your pools</Link></div>;
   if (!pool || !deck) return step === "failed" ? <div className="space-y-3"><Problem>The pool couldn&apos;t be loaded. Check your connection.</Problem><button type="button" onClick={() => void again()} className={neutralBtn}>Try again</button></div> : <p role="status">Opening the pool…</p>;
@@ -100,6 +109,11 @@ export function PoolView({ id, api, cards: cardsApi }: { id: string; api: PoolsA
   );
   const deckPane = (
     <section aria-label="Deck" className={`space-y-5 ${side === "deck" ? "" : "hidden lg:block"}`}>
+      {count(pool.cards, "main") > 0 && <div data-quiet className="flex flex-wrap items-end gap-3">
+        <div className="flex-1 min-w-[14rem]"><label htmlFor="deck-name" className={labelCls}>Deck name</label><input id="deck-name" key={pool.deck ?? ""} defaultValue={pool.deck ?? ""} maxLength={60} autoComplete="off" placeholder="Name your deck" onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }} onBlur={e => { const name = e.target.value.trim(); if (name !== (pool.deck ?? "")) change({ deck: name }, "naming the deck"); }} className={inputCls} /></div>
+        <Choices label="Show the deck as" options={[["pictures", "Pictures"], ["list", "List"]] as const} value={view} onPick={v => { setView(v); keepLast("pool-view", v); }} className="min-h-11" />
+      </div>}
+      {view === "list" && <BuildList key={`${pool.id}${pulls}`} cards={pool.cards.filter(c => c.board === "main")} basics={pool.basics} side={bench} ticks={pool.id} />}
       <div className={`p-4 space-y-4 ${panelCls}`}>
         <div><h3 className="text-sm font-semibold mb-2">Basic lands <span className={`font-normal ${soft}`}>{nLands} lands in all, most decks run {LANDS}</span></h3>
           <ul className="flex flex-wrap gap-x-4 gap-y-2">{COLORS.map(c => (
@@ -110,8 +124,12 @@ export function PoolView({ id, api, cards: cardsApi }: { id: string; api: PoolsA
         {t.curve.some(Boolean) && <div><h3 className="text-sm font-semibold mb-1.5">Mana curve <span className={`font-normal tabular-nums ${soft}`}>average {t.average.toFixed(1)}</span></h3>
           <ol className="grid grid-cols-8 gap-1 items-end h-20 text-xs tabular-nums text-center">{t.curve.map((n, i) => <li key={i} className="h-full flex flex-col justify-end"><span>{n || ""}</span><span className="block rounded-t bg-sakura-500" style={{ height: `${(n / tall) * 60}%` }} /><span className={soft}>{i}{i === 7 && "+"}</span></li>)}</ol></div>}
       </div>
-      {deckByCost(pool.cards).map(g => <div key={g.label}><h3 className="mb-2 font-semibold">{g.label} <span className={`font-normal tabular-nums ${soft}`}>{g.count}</span></h3><ul className={tiles}>{g.cards.map(tile)}</ul></div>)}
+      {view === "pictures" && deckByCost(pool.cards).map(g => <div key={g.label}><h3 className="mb-2 font-semibold">{g.label} <span className={`font-normal tabular-nums ${soft}`}>{g.count}</span></h3><ul className={tiles}>{g.cards.map(tile)}</ul></div>)}
       {count(pool.cards, "main") === 0 && <p className={soft}>Tap a card in the pool to put it in the deck. Tap it here to take it out.</p>}
+      {view === "pictures" && bench && bench.groups.length > 0 && <div className="pt-5 border-t border-paper-200 dark:border-paper-800 space-y-4">
+        <div><h3 className="text-lg font-brand font-bold">Suggested sideboard</h3><p className={`text-sm ${soft}`}>Keep these at hand between games. Tap one to bring it in{bench.out.length > 0 && <>, and take out one of your weakest: {names(bench.out)}</>}.</p></div>
+        {bench.groups.map(g => <div key={g.when}><h4 className="mb-2 font-semibold">{g.when}</h4><ul className={tiles}>{g.cards.map(c => tile({ ...c, qty: 1 }))}</ul></div>)}
+      </div>}
     </section>
   );
 
@@ -120,7 +138,7 @@ export function PoolView({ id, api, cards: cardsApi }: { id: string; api: PoolsA
       <Link href="/decks/pools" className={`${quietBtn} -ml-3`}><ArrowLeft className="w-4 h-4" aria-hidden /> Event pools</Link>
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0"><h1 className="text-2xl font-brand font-bold break-words">{pool.name} {colors && <Colors of={colors} />}</h1>
-          <p className={`text-sm ${soft}`}>{setName && `${setName} · `}{pool.kind} · {longDate(pool.on)}{pool.rounds.length > 0 && <> · <strong className="tabular-nums">{recordText(pool.rounds)}</strong></>}{pool.eventId && <> · <Link href={`/events/${pool.eventId}`} className="font-semibold text-sakura-700 dark:text-sakura-300 hover:underline">The event</Link></>}</p></div>
+          <p className={`text-sm ${soft}`}>{pool.deck && <><strong className="text-paper-900 dark:text-paper-50">{pool.deck}</strong> · </>}{setName && `${setName} · `}{pool.kind} · {longDate(pool.on)}{pool.rounds.length > 0 && <> · <strong className="tabular-nums">{recordText(pool.rounds)}</strong></>}{pool.eventId && <> · <Link href={`/events/${pool.eventId}`} className="font-semibold text-sakura-700 dark:text-sakura-300 hover:underline">The event</Link></>}</p></div>
         <div className="flex gap-2"><button type="button" onClick={() => setDialog("edit")} className={neutralBtn}>Details</button>{last && <button type="button" onClick={undo} aria-label={`Undo ${last}`} className={neutralBtn}><Undo2 className="w-4 h-4" aria-hidden /> Undo</button>}</div>
       </header>
       {state === "failed" && <div className="flex flex-wrap items-center gap-2"><p role="status" className={`text-sm ${warm}`}>Kept on this phone. It will be saved when there is a connection.</p><button type="button" onClick={() => void save()} className={quietBtn}>Save now</button></div>}
@@ -140,7 +158,10 @@ export function PoolView({ id, api, cards: cardsApi }: { id: string; api: PoolsA
             <p className="tabular-nums"><strong className={`text-xl ${size === DECK_SIZE ? good : size > DECK_SIZE ? warm : ""}`}>{size}</strong><span className={soft}> of {DECK_SIZE} in the deck · {total} opened</span></p>
             <div className="lg:hidden"><Choices label="Side" options={[["pool", "Pool"], ["deck", "Deck"]] as const} value={side} onPick={setSide} /></div>
           </div>
-          {advice ? <PoolAdvice pool={pool} ratings={ratings} again={ratingsAgain} onClose={() => setAdvice(false)} onUse={a => { change(p => ({ cards: withAdvice(p.cards, a), basics: a.basics }), "building a suggested deck"); setAdvice(false); setSide("deck"); setSaid("The deck is built. Tap cards to change it, or Undo to have your own back."); track("pool advice used", { colors: a.colors.length, splash: a.splash?.length ?? 0, from: ratings && typeof ratings !== "string" ? ratings.from : "none" }); }} />
+          {advice ? <PoolAdvice pool={pool} ratings={ratings} again={ratingsAgain} onClose={() => setAdvice(false)} onUse={(a, name) => {
+            // A name given by hand stays as long as the deck keeps its colors
+            change(p => ({ cards: withAdvice(p.cards, a), basics: a.basics, deck: p.deck && [...colorsOf(p.cards)].filter(c => c === c.toUpperCase()).sort().join() === [...a.colors].sort().join() ? p.deck : name }), "building a suggested deck");
+            clearPulled(pool.id); setPulls(n => n + 1); setAdvice(false); setSide("deck"); setSaid("The deck is built, and you can name it. Undo brings your own back."); track("pool advice used", { colors: a.colors.length, splash: a.splash?.length ?? 0, from: ratings && typeof ratings !== "string" ? ratings.from : "none" }); }} />
             : total >= 30 && <button type="button" onClick={() => { setAdvice(true); setSaid(null); }} className={count(pool.cards, "main") ? neutralBtn : primaryBtn}><Wand2 className="w-4 h-4" aria-hidden /> Suggest a deck</button>}
           <div className="grid lg:grid-cols-2 gap-8">{poolPane}{deckPane}</div>
           <div className={`p-4 flex flex-wrap items-center justify-between gap-3 ${panelCls}`}>

@@ -78,6 +78,6 @@ export function usePool(api: PoolsApi, id: string) {
     if (said) setPast(l => [...l.slice(1 - PAST), { pool: p, said }]);
     put({ ...p, ...(typeof v === "function" ? v(p) : v) });
   }, [put]);
-  const undo = useCallback(() => { const l = past.at(-1), p = now.current; if (l && p) { setPast(past.slice(0, -1)); put({ ...p, cards: l.pool.cards, basics: l.pool.basics, rounds: l.pool.rounds }); } }, [past, put]);
+  const undo = useCallback(() => { const l = past.at(-1), p = now.current; if (l && p) { setPast(past.slice(0, -1)); put({ ...p, cards: l.pool.cards, basics: l.pool.basics, deck: l.pool.deck, rounds: l.pool.rounds }); } }, [past, put]);
   return { pool, step, state, change, undo, last: past.at(-1)?.said ?? null, save: send, again: load };
 }
