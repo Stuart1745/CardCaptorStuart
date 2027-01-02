@@ -188,16 +188,15 @@ export function MatPhoto({ each, picks, onPicks, onDone, onSend }: { /** Cards i
   );
 }
 
-/** Cards by pile, left to right and top to bottom as the cards face. A pile that was read in two goes is one column. */
+/** Cards by pile, left to right and top to bottom as the cards face */
 function inColumns(spots: Spot[]): Spot[][] {
-  const at = spots.map(s => {
-    const q = s.quad; if (!q.length) return { s, x: 1e6, y: 0, w: 1 };
-    // Across the card and down it, whichever way the photo was taken. Fractions of the photo will do for telling columns apart.
-    const ux = q[2] - q[0], uy = q[3] - q[1], w = Math.hypot(ux, uy) || 1, cx = (q[0] + q[4]) / 2, cy = (q[1] + q[5]) / 2;
-    return { s, x: (cx * ux + cy * uy) / w, y: (-cx * uy + cy * ux) / w, w };
-  }).sort((a, b) => a.x - b.x), out: (typeof at)[] = [];
-  for (const c of at) { const l = out.at(-1); if (l && c.x - l.reduce((n, o) => n + o.x, 0) / l.length < c.w * 0.5) l.push(c); else out.push([c]); }
-  return out.map(l => l.sort((a, b) => a.y - b.y).map(c => c.s));
+  // Which way they face, all together: by its own tilt, a card that lies crooked would seem to be elsewhere. Fractions of the photo will do.
+  let ux = 0, uy = 0; for (const { quad: q } of spots) if (q.length) { const w = Math.hypot(q[2] - q[0], q[3] - q[1]) || 1; ux += (q[2] - q[0]) / w; uy += (q[3] - q[1]) / w; }
+  // By the middle of the top edge, where the name is
+  const at = (s: Spot) => { const q = s.quad; if (!q.length) return { s, x: 1e6, y: 0 }; const x = (q[0] + q[2]) / 2, y = (q[1] + q[3]) / 2; return { s, x: x * ux + y * uy, y: y * ux - x * uy }; };
+  const out = new Map<number, ReturnType<typeof at>[]>(); for (const s of spots) out.set(s.column, [...out.get(s.column) ?? [], at(s)]);
+  const middle = (l: { x: number }[]) => l.reduce((n, o) => n + o.x, 0) / l.length;
+  return [...out.values()].sort((a, b) => middle(a) - middle(b)).map(l => l.sort((a, b) => a.y - b.y).map(c => c.s));
 }
 
 /** The piece of the photo a card was read from, large */
