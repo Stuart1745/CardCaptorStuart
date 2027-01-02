@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
 import { isOver, type EventView } from "@/lib/events";
-import { POOL_KINDS, colorsOf, count, deckSize, newPool, record, recordText, type Pool, type PoolKind } from "@/lib/pools";
+import { POOL_KINDS, colorsOf, count, deckSize, newPool, recordText, type Pool, type PoolKind } from "@/lib/pools";
 import { track } from "@/lib/usage";
 import { Dialog, Problem, plural, todayDate } from "../collection/ui";
 import { longDate } from "../collection/ValueChart";
@@ -14,6 +14,7 @@ import { ManaIcon } from "../ManaIcon";
 import { Choices, panelCls, soft } from "../brew/parts";
 import { SetPick, useDraftSets } from "./SetPick";
 import { useEventsApi } from "../useEventsApi";
+import { Lessons } from "./Lessons";
 import { keepPool, type PoolsApi } from "./usePools";
 
 export const Colors = ({ of }: { of: string }) => <span className="inline-flex items-center gap-1 align-middle">{[...of].map(c => <ManaIcon key={c} symbol={c.toUpperCase()} size={c === c.toUpperCase() ? 20 : 14} />)}</span>;
@@ -22,7 +23,7 @@ export function PoolList({ api }: { api: PoolsApi }) {
   const [pools, setPools] = useState<Pool[] | null>(null), [failed, setFailed] = useState(false), [adding, setAdding] = useState(false);
   const load = React.useCallback(() => { api.load().then(l => { setPools(l); setFailed(false); }).catch(() => setFailed(true)); }, [api]);
   useEffect(load, [load]);
-  const played = pools?.filter(p => p.rounds.length) ?? [], all = record(played.flatMap(p => p.rounds));
+  const played = pools?.filter(p => p.rounds.some(r => r.won + r.lost + r.drawn)) ?? [];
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -31,7 +32,6 @@ export function PoolList({ api }: { api: PoolsApi }) {
       </div>
       {failed && <div className="space-y-2"><Problem>Your pools couldn&apos;t be loaded. Check your connection.</Problem><button type="button" onClick={load} className={neutralBtn}>Try again</button></div>}
       {!pools && !failed && <p role="status">Loading your pools…</p>}
-      {played.length > 1 && <p><strong className="tabular-nums">{all.won}-{all.lost}{all.drawn ? `-${all.drawn}` : ""}</strong> in matches over {plural(played.length, "event")}</p>}
       {pools?.length === 0 && <div className={`p-6 max-w-prose ${panelCls}`}><p className="font-semibold">No pools yet</p><p className={`mt-1 ${soft}`}>At your next prerelease, lay the whole pool out on your mat, take one picture of it, and build your deck here.</p></div>}
       {pools && pools.length > 0 && (
         <ul className={`divide-y divide-paper-200 dark:divide-paper-800 overflow-hidden ${panelCls}`}>{pools.map(p => {
@@ -39,11 +39,12 @@ export function PoolList({ api }: { api: PoolsApi }) {
           return (
             <li key={p.id}><Link href={`/decks/pools/${p.id}`} className="flex items-center justify-between gap-4 px-5 py-4 hover:bg-paper-50 dark:hover:bg-paper-800/60">
               <span className="min-w-0"><span className="block font-bold text-lg leading-tight break-words">{p.name}</span>{p.deck && <span className="block mt-0.5 font-medium break-words">{p.deck}</span>}<span className={`block mt-0.5 text-sm ${soft}`}>{p.kind} · {longDate(p.on)} · {n ? plural(n, "card") : "empty"}{n > 0 && deckSize(p) > 0 && `, ${deckSize(p)} in the deck`}</span></span>
-              <span className="shrink-0 text-right">{p.rounds.length > 0 && <span className="block text-xl font-bold tabular-nums">{recordText(p.rounds)}</span>}{colors && <Colors of={colors} />}</span>
+              <span className="shrink-0 text-right">{p.rounds.some(r => r.won + r.lost + r.drawn) && <span className="block text-xl font-bold tabular-nums">{recordText(p.rounds)}</span>}{colors && <Colors of={colors} />}</span>
             </Link></li>
           );
         })}</ul>
       )}
+      {played.length > 0 && <Lessons pools={played} />}
       {adding && <NewPool api={api} taken={pools?.map(p => p.name) ?? []} onClose={() => setAdding(false)} />}
     </div>
   );

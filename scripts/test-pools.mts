@@ -1,9 +1,13 @@
 // Event pools (src/lib/pools.ts) and reading a whole mat (src/lib/scan/mat.ts, dots.ts). No network.
 import type { BrewCard } from "../src/lib/brew";
-import { DECK_SIZE, basicsIn, byShade, castable, colorsOf, count, deckLines, deckOf, deckSize, foiled, forCollection, intoPool, landsIn, move, newPool, poolCards, record, recordText, shadeOf, suggestBasics, without } from "../src/lib/pools";
+import { DECK_SIZE, basicsIn, byShade, castable, colorsOf, costKey, costsOf, count, deckLines, deckOf, deckSize, foiled, forCollection, intoPool, landsIn, move, newPool, poolCards, record, recordText, shadeOf, suggestBasics, without } from "../src/lib/pools";
 import { deckSheet, poolSheet, valueReport } from "../src/lib/printLists";
 import { PULL, adviseDecks, adviseOn, landsOf, manaCost, ratingsFrom, wider, withAdvice, type Ratings } from "../src/lib/poolAdvice";
 import { adviseSide, roleOf } from "../src/lib/poolSide";
+import { mixOf, twoCurves } from "../src/lib/poolMix";
+import { answersTo, bringIn, holdBack } from "../src/lib/poolPrimer";
+import { ENOUGH, findings, lessons, scoreOf } from "../src/lib/poolRounds";
+import { answers, kindOf, pairings, setCardsFrom, tipFor, watchColor, type SetCard } from "../src/lib/setCards";
 import { archetypeOf, colorWords, deckName, fixesMana, goesWith, removes, whyOf, type Says } from "../src/lib/poolWhy";
 import { Sums } from "../src/lib/scan/dots";
 import { Titles, above, gray, middleOf, shrink, turned } from "../src/lib/scan/mat";
@@ -166,7 +170,7 @@ ok("record", recordText([r(2, 0), r(2, 1), r(1, 2)]) === "2-1" && recordText([r(
   // In words
   const says = (type: string, text: string): Says => ({ type, text });
   ok("what gets rid of a creature", ["Destroy target creature.", "Exile target nontoken creature.", "Shock deals 2 damage to any target.", "Target creature an opponent controls gets -2/-2 until end of turn.", "One or two target creatures you control each deal damage equal to their power to target creature an opponent controls.", "Target creature's owner puts it on their choice of the top or bottom of their library.", "Target creature you control fights target creature you don't control."].every(t => removes(says("Instant", t)))
-    && !["Target creature gets +3/+2 until end of turn.", "Destroy target artifact.", "Tea deals 2 damage to target opponent.", "Exile target card from a graveyard.", "Target creature gets -2/-0 until end of turn.", "Counter target spell. (Destroy target creature.)"].some(t => removes(says("Instant", t))));
+    && !["Target creature gets +3/+2 until end of turn.", "Destroy target artifact.", "Tea deals 2 damage to target opponent.", "Exile target card from a graveyard.", "Target creature gets -2/-0 until end of turn.", "Counter target spell. (Destroy target creature.)", "Exile up to one target creature you control. Return it.", "Exile target creature card from a graveyard.", "Exile all the cards from your hand."].some(t => removes(says("Instant", t))));
   ok("what fixes mana", fixesMana(says("Land", "{T}: Add one mana of any color.")) && fixesMana(says("Creature", "Basic landcycling {2}")) && !fixesMana(says("Creature", "{T}: Add {G}.")));
   const elves = { name: "Elves and Counters", colors: "GU", desc: "Play W0 early." }, kin = [card("Ann", "", { printing: "1", type: "Creature — Elf Scout" }), card("Bob", "", { printing: "2" }), card("W0", "", { printing: "3" }), card("No", "", { printing: "4" })];
   ok("cards an archetype wants: its kind, its words, those it names", goesWith(elves, kin, new Map([["2", says("Creature", "Put a +1/+1 counter on target creature.")], ["4", says("Instant", "Counter target spell.")]])).map(c => c.name).join() === "Ann,Bob,W0");
@@ -176,6 +180,59 @@ ok("record", recordText([r(2, 0), r(2, 1), r(1, 2)]) === "2-1" && recordText([r(
   const b = suggestBasics([card("A", "{1}{B}{B}", { qty: 20, board: "main" }), card("H", "{U/B}{R/B}", { qty: 3, board: "main" })]);
   ok("a cost with a choice asks for no third color", b.B === 17 && !b.U && !b.R, b);
   ok("nor is the deck that color", colorsOf([card("A", "{B}", { qty: 9, board: "main" }), card("R", "{R}", { qty: 9, board: "main" }), card("H", "{W/B}", { board: "main" })]) === "BR");
+}
+// --- The curve in two, and the mix ---
+{
+  const c = twoCurves([card("Bear", "{1}{G}", { qty: 2 }), card("Aura", "{1}{G}", { type: "Enchantment — Aura" }), card("Bolt", "{R}", { type: "Instant" }), card("Wave", "{7}{U}", { type: "Sorcery", cmc: 8 }), card("Giant // Stomp", "{2}{R}", { type: "Creature — Giant // Instant — Adventure", cmc: 3 }), card("Forest", "", { type: "Basic Land — Forest", qty: 9 })]);
+  ok("played on your turn above, held below, no lands", c.play.join("") === "00310000" && c.hold.join("") === "01000001" && c.plays === 4 && c.holds === 2, c);
+  const says = (type: string, text: string): Says => ({ type, text }), texts = new Map([["f", says("Creature", "Flying")], ["k", says("Instant", "Destroy target creature.")], ["v", says("Creature", "")]]);
+  const r: Ratings = { set: "X", from: "sealed", games: 1, cards: { Bird: [5, 900], Kill: [1, 900], Bad: [-3, 900], Ok: [0, 900] } };
+  const m = mixOf([{ card: card("Bird", "{U}", { printing: "f" }), qty: 1 }, { card: card("Kill", "{B}", { printing: "k", type: "Instant" }), qty: 3 }, { card: card("Bad", "{B}", { printing: "v" }), qty: 6 }, { card: card("Ok", "{B}", { printing: "v" }), qty: 4 }, { card: card("Forest", "", { type: "Land", printing: "x" }), qty: 17 }], r, texts);
+  ok("bombs, removal, evasion, the rest, duds", m.map(p => p.letter + p.n).join() === "B1,R3,E1,A4,D6" && m[4].how === "bad" && m[1].how === "fine", m.map(p => [p.letter, p.n, p.how]));
+  ok("without numbers or texts it says less", mixOf([{ card: card("Ok"), qty: 1 }], null, new Map()).map(p => p.letter).join() === "A");
+}
+// --- What the others may hold, and what to do about it ---
+{
+  const raw = (name: string, mana_cost: string, type_line: string, oracle_text: string, rarity = "common", pt?: [string, string]) => ({ id: name, name, mana_cost, type_line, oracle_text, rarity, cmc: (mana_cost.match(/\{/g) ?? []).length, ...(pt ? { power: pt[0], toughness: pt[1] } : {}) });
+  const set = setCardsFrom([raw("Plains", "", "Basic Land — Plains", ""), raw("Trick", "{G}", "Instant", "Target creature gets +3/+3 until end of turn."), raw("No", "{U}{U}", "Instant", "Counter target spell."), raw("Wipe", "{2}{W}{W}", "Sorcery", "Destroy all creatures.", "rare"), raw("Fire", "{1}{R}", "Instant", "Fire deals 3 damage to target creature."), raw("Dragon", "{4}{R}", "Creature — Dragon", "Flying", "mythic", ["5", "5"]), raw("Bear", "{1}{G}", "Creature — Bear", "", "common", ["2", "2"]), raw("Ghost", "{1}{U}", "Creature — Spirit", "Hexproof", "uncommon", ["2", "2"]), raw("Sign", "{G}{U}", "Creature — Elf", "", "uncommon", ["2", "2"]), raw("Sword", "{2}", "Artifact — Equipment", "Equipped creature gets +2/+2."), raw("Bear", "{1}{G}", "Creature — Bear", "")]);
+  const at = (n: string): SetCard => set.find(c => c.n === n)!;
+  ok("no basics, each card once", set.length === 9, set.map(c => c.n));
+  ok("what a card does to you", ["Trick", "No", "Wipe", "Fire", "Bear", "Sword"].map(n => kindOf(at(n))).join() === "trick,counter,sweeper,removal,,");
+  const r: Ratings = { set: "X", from: "sealed", games: 9, cards: { Dragon: [6, 900], Bear: [0, 900] }, met: { UG: 300, WR: 100 } };
+  const red = watchColor("R", set, r); ok("a color: its instants by mana, its threats", red.open.map(o => o.mana + o.cards.map(c => c.card.n).join()).join() === "2Fire" && red.threats.map(c => c.n).join() === "Dragon" && watchColor("W", set, r).sweepers[0].n === "Wipe", red);
+  const elves = { name: "Ramp Elves", colors: "GU", desc: "Ramp into expensive creatures. Key cards: Flying Aggro Bear." }, p = pairings(set, r, [elves]);
+  ok("pairs, the most played first, with their theme", p.length === 10 && p[0].colors === "UG" && p[0].share === 0.75 && p[0].theme === elves && p[0].signs.map(c => c.n).join() === "Sign" && p[0].styles.join() === "big", p[0]);
+  const says = (type: string, text: string): Says => ({ type, text }), fire = says("Instant", "Fire deals 3 damage to target creature."), kill = says("Sorcery", "Destroy target creature.");
+  ok("damage against toughness", answers(fire, at("Bear")) && !answers(fire, at("Dragon")) && answers(kill, at("Dragon")));
+  ok("not what can't be targeted, unless it hits all", !answers(kill, at("Ghost")) && answers(says("Sorcery", "Destroy all creatures."), at("Ghost")));
+  ok("what it asks of its target", answers(says("Instant", "Destroy target creature with flying."), at("Dragon")) && !answers(says("Instant", "Destroy target creature with flying."), at("Bear")) && !answers(says("Instant", "Destroy target creature with power 4 or greater."), at("Bear")) && answers(says("Instant", "Destroy target creature with mana value 3 or less."), at("Bear")));
+  ok("artifacts need their own", !answers(kill, at("Sword")) && answers(says("Instant", "Destroy target artifact."), at("Sword")) && answers(says("Instant", "Exile target nonland permanent."), at("Sword")));
+  ok("only a counterspell stops a spell", answers(says("Instant", "Counter target spell."), at("Wipe")) && !answers(says("Instant", "Counter target creature spell."), at("Wipe")) && !answers(kill, at("Trick")));
+  ok("a tip for every card", set.every(c => /\.$/.test(tipFor(c))));
+  const texts = new Map([["k", kill], ["f", fire], ["a", says("Instant", "Destroy target artifact.")], ["r", says("Creature", "Reach")]]), deck = [{ card: card("Kill", "{B}", { printing: "k", type: "Sorcery", board: "main" }), qty: 1 }, { card: card("Filler", "{1}{B}", { printing: "z", board: "main", qty: 9 }), qty: 9 }, { card: card("Fire", "{R}", { printing: "f", type: "Instant", board: "main", qty: 9 }), qty: 9 }], rest = [card("Smash", "{R}", { printing: "a", type: "Instant" }), card("Spider", "{R}", { printing: "r" }), card("Green", "{G}", { printing: "r" })];
+  const h = holdBack(deck, r, texts, set); ok("the strong kept, the small ones spent", h[0].cards[0].name === "Kill" && /beat you/.test(h[0].title) && h[1].cards[0].name === "Fire" && /freely/.test(h[1].title) && /^10 in 40/.test(h.at(-1)!.say), h);
+  ok("nothing to hold is said too", /^None/.test(holdBack([{ card: card("Filler", "{B}", { printing: "r" }), qty: 1 }], r, texts, set).at(-1)!.say));
+  ok("brought in by what they play, in your colors", bringIn(["things"], deck, rest, r, texts).map(c => c.name).join() === "Smash" && bringIn(["fly"], deck, rest, r, texts).map(c => c.name).join() === "Spider" && !bringIn(["life"], deck, rest, r, texts).length);
+  const a = answersTo(at("Sword"), deck, rest, r, texts); ok("what stops a card: in the deck, and in the pool", a.have.length === 0 && a.bring.map(c => c.name).join() === "Smash" && answersTo(at("Dragon"), deck, rest, r, texts).have.map(c => c.name).join() === "Kill", a);
+}
+// --- Rounds over time ---
+{
+  const round = (games: string, colors: string, more = {}) => ({ vs: "", ...scoreOf([...games].map(g => ({ r: g as "w" }))), games: [...games].map((g, i) => ({ r: g as "w", first: i === 0 })), colors, ...more });
+  const pool = { id: "1", name: "P", on: "2027-01-01", picks: ["hob"], cards: [card("A", "{B}", { board: "main", qty: 9 })], rounds: [round("ww", "UG"), round("wll", "WR", { hard: ["Dragon"], note: "Mulligan more" }), { vs: "", won: 0, lost: 0, drawn: 0, games: [] }] };
+  const l = lessons([pool, { ...pool, id: "2", on: "2027-01-02", rounds: [round("ll", "GU", { hard: ["Dragon"], mine: "WUb" }), { vs: "old", won: 2, lost: 0, drawn: 0 }] }]);
+  ok("rounds and games, without the one just started", l.all.won === 2 && l.all.lost === 2 && l.all.gw === 5 && l.all.gl === 4 && recordText(pool.rounds) === "1-1", l.all);
+  ok("against a pair, however it was written", l.theirs[0].colors === "UG" && l.theirs[0].t.won === 1 && l.theirs[0].t.lost === 1 && l.theirs.length === 2, l.theirs);
+  ok("with the colors played that round", l.mine.map(m => m.colors).join() === "B,WU", l.mine);
+  ok("going first and second", l.first.gw === 2 && l.first.gl === 1 && l.second.gw === 1 && l.second.gl === 3, [l.first, l.second]);
+  ok("what keeps beating you", l.hard[0].name === "Dragon" && l.hard[0].times === 2 && l.hard[0].lost === 2 && l.notes.length === 1);
+  ok("few games lead to no claims about colors", ENOUGH > 9 && findings(l, colorWords).join() === "Dragon has given you trouble 2 times. Keep an answer for it.", findings(l, colorWords));
+  const many = lessons([{ ...pool, rounds: [...Array.from({ length: 10 }, () => round("ll", "R")), ...Array.from({ length: 10 }, () => round("ww", "G"))] }]);
+  ok("a clear difference is said", findings(many, colorWords).some(t => /^You win 0% of games against red decks and 100%/.test(t)), findings(many, colorWords));
+}
+// --- What the kit cost ---
+{
+  const l = [card("A", "", { printing: "a", qty: 2 }), card("A", "", { printing: "a", board: "main" }), card("B", "", { printing: "b", foil: true }), card("C", "", { printing: "c" })], m = costsOf(l, 30, c => ({ a: 1, b: 7 } as Record<string, number>)[c.printing]);
+  ok("shared by what they're worth, and it adds up", Math.abs(l.reduce((n, c) => n + m.get(costKey(c))! * c.qty, 0) - 30) < 0.031 && m.get("b|1")! > 6 * m.get("a|0")! && m.get("c|0")! > 0 && m.size === 3, [...m]);
 }
 console.log(`${good} passed, ${bad} failed`);
 if (bad) process.exit(1);

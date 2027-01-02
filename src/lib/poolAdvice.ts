@@ -15,6 +15,8 @@ export interface Ratings {
   cards: Record<string, [points: number, seen: number]>;
   /** By pair of colors, as in "WR": points of win rate its decks do better or worse than their cards say, and the games behind it */
   pairs?: Record<string, [points: number, games: number]>;
+  /** How many games decks of each pair of colors played */
+  met?: Record<string, number>;
 }
 type Spell = Pick<BrewCard, "name" | "cost" | "cmc" | "type" | "ci" | "qty">;
 export interface Advice<T extends Spell = BrewCard> {
@@ -45,6 +47,9 @@ interface Shape { two: number; early: number; creatures: number; top: number }
 /** What an odd curve costs. Nothing at all for most decks. */
 const odd = (s: Shape) => 0.4 * Math.max(0, 3 - s.two) + 0.3 * Math.max(0, 6 - s.early) + 0.3 * Math.max(0, 9 - s.creatures) + 0.5 * Math.max(0, s.creatures - 18) + 0.25 * Math.max(0, s.top - 7);
 const shapeOf = (l: Spell[]): Shape => l.reduce((s, c) => ({ two: s.two + Number(isCreature(c) && c.cmc <= 2), early: s.early + Number(c.cmc <= 2), creatures: s.creatures + Number(isCreature(c)), top: s.top + Number(c.cmc >= 5) }), { two: 0, early: 0, creatures: 0, top: 0 });
+/** Decks with more removal win more than their cards alone would say: about 0.2 points of win rate for each, over 285,000 sealed decks (2027-01-01).
+ *  Half of that counts here, as better players may also be the ones who play it. In rating points. */
+const REMOVAL = 0.8;
 /** Mana symbols these colors can't pay */
 const foreign = (c: Spell, only: string[]) => ((c.cost ?? "").split(" // ")[0].match(/\{[^}]+\}/g) ?? []).filter(s => { const l = COLORS.filter(x => s.includes(x)); return l.length && !l.some(x => only.includes(x)) && !/2|P/.test(s); }).length;
 
@@ -64,8 +69,8 @@ const DOUBLE = 1.5, doubled = (c: Spell) => COLORS.some(x => ((c.cost ?? "").spl
  * colors could do. `keep`: how many of a card have to be in. `fixes`: whether a card that isn't a land makes
  * mana of other colors, or a land makes any.
  */
-export function adviseDecks<T extends Spell>(pool: T[], ratings: Ratings | null, keep: Map<T, number> = new Map(), fixes: (c: T) => boolean = () => false): Advice<T>[] {
-  const of = new Map<T, number>(pool.map(c => [c, ratingOf(ratings, c)?.[0] ?? -1]));
+export function adviseDecks<T extends Spell>(pool: T[], ratings: Ratings | null, keep: Map<T, number> = new Map(), fixes: (c: T) => boolean = () => false, kills: (c: T) => boolean = () => false): Advice<T>[] {
+  const of = new Map<T, number>(pool.map(c => [c, (ratingOf(ratings, c)?.[0] ?? -1) + (kills(c) ? REMOVAL : 0)]));
   const copies = (l: T[]) => l.flatMap(c => Array.from({ length: c.qty }, () => c));
   const spells = copies(pool.filter(c => !isLand(c))).sort((a, b) => of.get(b)! - of.get(a)!), lands = copies(pool.filter(c => isLand(c) && !/\bBasic\b/.test(c.type)));
   const must = [...keep].flatMap(([c, n]) => (isLand(c) ? [] : Array.from({ length: n }, () => c))), out: Advice<T>[] = [];
@@ -133,10 +138,10 @@ export function wider<T extends Spell>(list: Advice<T>[]): { deck: Advice<T>; ah
 export const landsOf = (a: Advice) => basicsIn(a.basics) + a.deck.reduce((n, x) => n + (isLand(x.card) ? x.qty : 0), 0);
 
 /** Advice on a pool as it's kept. `held`: what is in the deck now stays in. */
-export function adviseOn(cards: BrewCard[], ratings: Ratings | null, held: boolean, fixes?: (c: BrewCard) => boolean): Advice[] {
+export function adviseOn(cards: BrewCard[], ratings: Ratings | null, held: boolean, fixes?: (c: BrewCard) => boolean, kills?: (c: BrewCard) => boolean): Advice[] {
   const pool = intoPool([], cards), keep = new Map<BrewCard, number>();
   if (held) for (const c of cards) if (c.board === "main") { const p = pool.find(x => x.printing === c.printing && !!x.foil === !!c.foil); if (p) keep.set(p, (keep.get(p) ?? 0) + c.qty); }
-  return adviseDecks(pool, ratings, keep, fixes);
+  return adviseDecks(pool, ratings, keep, fixes, kills);
 }
 /** The pool with that deck built */
 export const withAdvice = (cards: BrewCard[], a: Advice): BrewCard[] => a.deck.reduce((l, x) => move(l, { ...x.card, board: "sideboard" }, x.qty), intoPool([], cards));

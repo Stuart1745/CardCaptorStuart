@@ -5,11 +5,18 @@ import { brewCard, byCost, type BrewCard } from "./brew";
 import type { Card } from "./cardSearch";
 import type { CollectionCard } from "./collection";
 import type { Deck } from "./decks";
+import type { Game } from "./poolRounds";
+import { shareCost } from "./scan/groups";
 
 export const POOL_KINDS = ["Prerelease", "Sealed", "Draft", "Other"] as const;
 export type PoolKind = (typeof POOL_KINDS)[number];
 /** A round against someone: games won, lost and drawn */
-export interface Round { vs: string; won: number; lost: number; drawn: number }
+export interface Round {
+  vs: string; won: number; lost: number; drawn: number;
+  /** The colors of their deck, and of yours that round */ colors?: string; mine?: string;
+  /** Game by game, when it was filled in that way */ games?: Game[];
+  /** Cards of theirs that were hard to beat, by name */ hard?: string[]; note?: string;
+}
 export type Basics = Partial<Record<"W" | "U" | "B" | "R" | "G", number>>;
 /** users/{uid}/pools. The deck is the cards on "main"; the rest of the pool is on "sideboard". */
 export interface Pool {
@@ -19,6 +26,7 @@ export interface Pool {
   /** What the owner calls the deck */ deck?: string;
   cards: BrewCard[]; /** Basics from the land box, which aren't part of the pool */ basics: Basics;
   rounds: Round[]; note?: string; /** The site's event it was played at */ eventId?: string;
+  /** What the kit, or the entry with its packs, cost */ paid?: number;
   /** When its cards were put in the collection, and where */
   kept?: { at: string; to: string };
   made: string; /** Last changed */ at: string;
@@ -128,19 +136,19 @@ export const deckOf = (p: Pool, lands: Partial<Record<keyof typeof BASIC_OF, Car
 /** Matches won, lost and drawn */
 export function record(rounds: Round[]): { won: number; lost: number; drawn: number } {
   const r = { won: 0, lost: 0, drawn: 0 };
-  for (const x of rounds) r[x.won > x.lost ? "won" : x.won < x.lost ? "lost" : "drawn"]++;
+  for (const x of rounds) if (x.won + x.lost + x.drawn) r[x.won > x.lost ? "won" : x.won < x.lost ? "lost" : "drawn"]++;
   return r;
 }
 /** As players say it: 3-1, or 3-1-1 with a draw */
 export const recordText = (rounds: Round[]) => { const r = record(rounds); return `${r.won}-${r.lost}${r.drawn ? `-${r.drawn}` : ""}`; };
-/** The colors of the deck, the most used first. A color with only a card or two comes with a small letter, as a splash does. */
+/** The colors of the deck, the most used first. A color with three cards or fewer comes with a small letter, as a splash does. */
 export function colorsOf(cards: BrewCard[]): string {
   const n: Record<string, number> = {};
   const seen = new Map<BrewCard, Set<string>>();
   for (const { c, l } of symbolsOf(cards.filter(c => c.board === "main" && !isLand(c)))) { const s = seen.get(c) ?? new Set(); for (const x of l) s.add(x); seen.set(c, s); }
   for (const [c, s] of seen) for (const x of s) n[x] = (n[x] ?? 0) + c.qty;
   const l = COLORS.filter(c => n[c]).sort((a, b) => n[b] - n[a]);
-  return l.map(c => (n[c] <= 2 && l.length > 2 ? c.toLowerCase() : c)).join("");
+  return l.map(c => (n[c] <= 3 && l.length > 2 ? c.toLowerCase() : c)).join("");
 }
 
 /** What the scanner and the photo hand over, before Scryfall is asked about the cards */
@@ -149,6 +157,12 @@ export const poolCards = (opened: Opened[], known: Map<string, Card>): { cards: 
   const cards = opened.flatMap(o => { const c = known.get(o.id); return c ? [{ ...brewCard(c, { qty: o.qty, foil: o.foil, board: "sideboard" }), tags: undefined }] : []; });
   return { cards: cards.map(c => { const k = { ...c }; delete k.tags; return k; }), lost: opened.reduce((n, o) => n + (known.has(o.id) ? 0 : o.qty), 0) };
 };
+/** What each card cost when they cost `total` together, by printing and finish: in proportion to what they're worth today */
+export function costsOf(cards: BrewCard[], total: number, priceOf: (c: BrewCard) => number | null | undefined): Map<string, number> {
+  const l = [...Map.groupBy(cards, costKey).values()], each = shareCost(l.map(g => ({ q: count(g), value: priceOf(g[0]) ?? null })), total);
+  return new Map(l.map((g, i) => [costKey(g[0]), each[i]]));
+}
+export const costKey = (c: Pick<BrewCard, "printing" | "foil">) => `${c.printing}|${c.foil ? 1 : 0}`;
 /** The pool as the collection keeps cards. Basics from the land box aren't in it. */
 export const forCollection = (cards: BrewCard[], known: Map<string, Card>, today: string, priceOf: (c: BrewCard) => number | null | undefined): CollectionCard[] => {
   const out = new Map<string, CollectionCard>();

@@ -6,17 +6,18 @@ import React, { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Camera, ClipboardPaste, Eye, Minus, Plus, ScanLine, Sparkles, Trash2, Undo2, Wand2 } from "lucide-react";
-import { pictureOf, tally, type BrewCard } from "@/lib/brew";
+import { ArrowLeft, Camera, ClipboardPaste, Eye, FolderPlus, Minus, Plus, ScanLine, Sparkles, Trash2, Undo2, Wand2 } from "lucide-react";
+import { pictureOf, type BrewCard } from "@/lib/brew";
 import { cardKey } from "@/lib/cardName";
-import { cardPrice, formatPrice, pricePrintings, type PriceRows } from "@/lib/cardPrices";
+import { formatPrice } from "@/lib/cardPrices";
 import type { Card } from "@/lib/cardSearch";
-import { isList } from "@/lib/collection";
+import { isList, newBinderId } from "@/lib/collection";
 import { parseDecklist } from "@/lib/decks";
-import { BASIC_OF, COLORS, DECK_SIZE, LANDS, POOL_KINDS, basicsIn, byShade, colorsOf, count, deckByCost, deckOf, deckSize, foiled, forCollection, intoPool, landsIn, move, poolCards, recordText, suggestBasics, without, type Opened, type Round } from "@/lib/pools";
+import { BASIC_OF, COLORS, DECK_SIZE, LANDS, POOL_KINDS, basicsIn, byShade, colorsOf, costKey, costsOf, count, deckByCost, deckOf, deckSize, foiled, forCollection, intoPool, landsIn, move, poolCards, recordText, suggestBasics, without, type Opened } from "@/lib/pools";
 import { withAdvice } from "@/lib/poolAdvice";
 import { adviseSide } from "@/lib/poolSide";
-import { names } from "@/lib/poolWhy";
+import { names, type Texts } from "@/lib/poolWhy";
+import type { SetCard } from "@/lib/setCards";
 import { keepLast, lastSeen } from "@/lib/lastSeen";
 import { track } from "@/lib/usage";
 import { BinderField } from "../collection/BinderPicker";
@@ -31,17 +32,21 @@ import { Choices, Cost, frontOf, good, panelCls, soft, warm } from "../brew/part
 import { cardsByName, fromLines } from "../brew/cardsByName";
 import { MatPhoto } from "./MatPhoto";
 import { BuildList, clearPulled } from "./BuildList";
-import { known, learn, useTexts } from "./known";
+import { known, learn, useArchetypes, useSetCards, useTexts } from "./known";
 import { SetPick, useDraftSets } from "./SetPick";
-import { CardStrength, PoolAdvice, useRatings } from "./PoolAdvice";
+import { Curve, Mix } from "./Curve";
+import { KitCost, usePoolPrices, worthOf } from "./KitCost";
+import { CardStrength, PoolAdvice, setOf, useRatings } from "./PoolAdvice";
 import { Colors } from "./PoolList";
+import { Primer } from "./Primer";
+import { Rounds } from "./Rounds";
 import { dropPool, usePool, type PoolsApi } from "./usePools";
 
 const ScanView = dynamic(() => import("../scan/ScanView").then(m => m.ScanView), { loading: () => <p role="status">Opening the scanner…</p> });
 /** What Scryfall says about printings, kept while the site is open */
 
-const NONE: BrewCard[] = [];
-type Tab = "build" | "practice" | "games";
+const NONE: BrewCard[] = [], NO_CARDS: SetCard[] = [], NO_TEXTS: Texts = new Map();
+type Tab = "build" | "primer" | "practice" | "games";
 export function PoolView({ id, api, cards: cardsApi }: { id: string; api: PoolsApi; cards: CollectionApi }) {
   const { pool, step, state, change, undo, last, save, again } = usePool(api, id), router = useRouter();
   const [tab, setTab] = useState<Tab>("build"), [side, setSide] = useState<"pool" | "deck">("pool"), [only, setOnly] = useState<string[]>([]);
@@ -56,7 +61,9 @@ export function PoolView({ id, api, cards: cardsApi }: { id: string; api: PoolsA
   const [view, setView] = useState<"pictures" | "list">(() => lastSeen<"pictures" | "list">("pool-view") ?? "pictures");
   // Worked out again with every change, so it always fits the deck as it is
   const ready = !!pool && count(pool.cards, "main") >= 15, texts = useTexts(ready ? pool.cards : NONE);
-  const bench = useMemo(() => (ready && pool && texts ? adviseSide(pool.cards.filter(c => c.board === "main"), pool.cards.filter(c => c.board === "sideboard"), ratings && typeof ratings !== "string" ? ratings : null, texts) : null), [ready, pool, texts, ratings]);
+  const rated = ratings && typeof ratings !== "string" ? ratings : null, themes = useArchetypes(pool ? setOf(pool) : ""), setCards = useSetCards(pool && (tab === "primer" || tab === "games" || advice) ? setOf(pool) : "");
+  const [main, rest] = useMemo(() => [(pool?.cards ?? NONE).filter(c => c.board === "main").map(card => ({ card, qty: card.qty })), (pool?.cards ?? NONE).filter(c => c.board === "sideboard")], [pool]);
+  const bench = useMemo(() => (ready && pool && texts ? adviseSide(pool.cards.filter(c => c.board === "main"), pool.cards.filter(c => c.board === "sideboard"), rated, texts) : null), [ready, pool, texts, rated]);
 
   if (step === "gone") return <div className="space-y-3"><p>This pool isn&apos;t there any more.</p><Link href="/decks/pools" className={neutralBtn}>Your pools</Link></div>;
   if (!pool || !deck) return step === "failed" ? <div className="space-y-3"><Problem>The pool couldn&apos;t be loaded. Check your connection.</Problem><button type="button" onClick={() => void again()} className={neutralBtn}>Try again</button></div> : <p role="status">Opening the pool…</p>;
@@ -71,7 +78,7 @@ export function PoolView({ id, api, cards: cardsApi }: { id: string; api: PoolsA
     if (lost) setProblem(`${plural(lost, "card")} couldn't be looked up, so ${lost === 1 ? "it isn't" : "they aren't"} in the pool. Check your connection and add ${lost === 1 ? "it" : "them"} again.`);
     setBusy(false); setMode(null);
   };
-  const total = count(pool.cards), size = deckSize(pool), nLands = landsIn(pool), t = tally(pool.cards), tall = Math.max(1, ...t.curve), colors = colorsOf(pool.cards);
+  const total = count(pool.cards), size = deckSize(pool), nLands = landsIn(pool), colors = colorsOf(pool.cards);
   const tap = (c: BrewCard) => { change(p => ({ cards: move(p.cards, c) }), `moving ${frontOf(c.name)}`); setSaid(null); };
   const basic = (c: keyof typeof BASIC_OF, by: number) => change(p => ({ basics: { ...p.basics, [c]: Math.max(0, (p.basics[c] ?? 0) + by) } }), `changing ${BASIC_OF[c]}`);
 
@@ -80,7 +87,7 @@ export function PoolView({ id, api, cards: cardsApi }: { id: string; api: PoolsA
       <button type="button" onClick={() => setMode(null)} className={`${quietBtn} -ml-3`}><ArrowLeft className="w-4 h-4" aria-hidden /> Back to the pool</button>
       <h1 className="text-2xl font-brand font-bold">{mode === "photo" ? "The whole pool in one picture" : "Scan the pool card by card"}</h1>
       {busy && <p role="status">Adding the cards…</p>}
-      <div hidden={busy}>{mode === "photo" ? <MatPhoto each={pool.kind === "Prerelease" || pool.kind === "Sealed" ? 14 : null} onSend={api.photo} picks={pool.picks} onPicks={picks => change({ picks })} onDone={c => void add(c, "photo")} />
+      <div hidden={busy}>{mode === "photo" ? <MatPhoto each={pool.kind === "Prerelease" || pool.kind === "Sealed" ? 14 : null} lone={pool.kind === "Prerelease"} onSend={api.photo} picks={pool.picks} onPicks={picks => change({ picks })} onDone={c => void add(c, "photo")} />
         : <ScanView api={cardsApi} into={{ pile: `pool-${pool.id}`, label: "the pool", ...(pool.picks[0] ? { set: { code: pool.picks[0], extras: false } } : {}), done: l => void add(l.map(c => ({ id: c.id, qty: c.q, foil: !!c.f })), "scan") }} />}</div>
     </div>
   );
@@ -121,8 +128,8 @@ export function PoolView({ id, api, cards: cardsApi }: { id: string; api: PoolsA
           ))}</ul>
           {size !== DECK_SIZE && count(pool.cards, "main") > 0 && count(pool.cards, "main") < DECK_SIZE && <button type="button" onClick={() => change(p => ({ basics: suggestBasics(p.cards) }), "filling up with basics")} className={`${neutralBtn} mt-2`}>Fill up to {DECK_SIZE} with basics</button>}
         </div>
-        {t.curve.some(Boolean) && <div><h3 className="text-sm font-semibold mb-1.5">Mana curve <span className={`font-normal tabular-nums ${soft}`}>average {t.average.toFixed(1)}</span></h3>
-          <ol className="grid grid-cols-8 gap-1 items-end h-20 text-xs tabular-nums text-center">{t.curve.map((n, i) => <li key={i} className="h-full flex flex-col justify-end"><span>{n || ""}</span><span className="block rounded-t bg-sakura-500" style={{ height: `${(n / tall) * 60}%` }} /><span className={soft}>{i}{i === 7 && "+"}</span></li>)}</ol></div>}
+        <Curve cards={main.map(d => d.card)} />
+        {ready && texts && <Mix deck={main} ratings={rated} texts={texts} />}
       </div>
       {view === "pictures" && deckByCost(pool.cards).map(g => <div key={g.label}><h3 className="mb-2 font-semibold">{g.label} <span className={`font-normal tabular-nums ${soft}`}>{g.count}</span></h3><ul className={tiles}>{g.cards.map(tile)}</ul></div>)}
       {count(pool.cards, "main") === 0 && <p className={soft}>Tap a card in the pool to put it in the deck. Tap it here to take it out.</p>}
@@ -138,7 +145,7 @@ export function PoolView({ id, api, cards: cardsApi }: { id: string; api: PoolsA
       <Link href="/decks/pools" className={`${quietBtn} -ml-3`}><ArrowLeft className="w-4 h-4" aria-hidden /> Event pools</Link>
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0"><h1 className="text-2xl font-brand font-bold break-words">{pool.name} {colors && <Colors of={colors} />}</h1>
-          <p className={`text-sm ${soft}`}>{pool.deck && <><strong className="text-paper-900 dark:text-paper-50">{pool.deck}</strong> · </>}{setName && `${setName} · `}{pool.kind} · {longDate(pool.on)}{pool.rounds.length > 0 && <> · <strong className="tabular-nums">{recordText(pool.rounds)}</strong></>}{pool.eventId && <> · <Link href={`/events/${pool.eventId}`} className="font-semibold text-sakura-700 dark:text-sakura-300 hover:underline">The event</Link></>}</p></div>
+          <p className={`text-sm ${soft}`}>{pool.deck && <><strong className="text-paper-900 dark:text-paper-50">{pool.deck}</strong> · </>}{setName && `${setName} · `}{pool.kind} · {longDate(pool.on)}{pool.rounds.some(r => r.won + r.lost + r.drawn) && <> · <strong className="tabular-nums">{recordText(pool.rounds)}</strong></>}{pool.eventId && <> · <Link href={`/events/${pool.eventId}`} className="font-semibold text-sakura-700 dark:text-sakura-300 hover:underline">The event</Link></>}</p></div>
         <div className="flex gap-2"><button type="button" onClick={() => setDialog("edit")} className={neutralBtn}>Details</button>{last && <button type="button" onClick={undo} aria-label={`Undo ${last}`} className={neutralBtn}><Undo2 className="w-4 h-4" aria-hidden /> Undo</button>}</div>
       </header>
       {state === "failed" && <div className="flex flex-wrap items-center gap-2"><p role="status" className={`text-sm ${warm}`}>Kept on this phone. It will be saved when there is a connection.</p><button type="button" onClick={() => void save()} className={quietBtn}>Save now</button></div>}
@@ -152,25 +159,27 @@ export function PoolView({ id, api, cards: cardsApi }: { id: string; api: PoolsA
       </div>
 
       {total > 0 && <>
-        <Choices label="Show" options={[["build", "Build"], ["practice", "Practice"], ["games", "Rounds"]] as const} value={tab} onPick={setTab} className="w-full sm:w-auto" />
+        <Choices label="Show" options={[["build", "Build"], ["primer", "Primer"], ["practice", "Practice"], ["games", "Rounds"]] as const} value={tab} onPick={setTab} className="w-full sm:w-auto" />
         {tab === "build" && <>
           <div className="sticky top-0 md:top-16 z-20 -mx-4 px-4 py-2 md:mx-0 md:px-0 bg-paper-50/95 dark:bg-paper-950/95 flex items-center justify-between gap-3">
             <p className="tabular-nums"><strong className={`text-xl ${size === DECK_SIZE ? good : size > DECK_SIZE ? warm : ""}`}>{size}</strong><span className={soft}> of {DECK_SIZE} in the deck · {total} opened</span></p>
             <div className="lg:hidden"><Choices label="Side" options={[["pool", "Pool"], ["deck", "Deck"]] as const} value={side} onPick={setSide} /></div>
           </div>
-          {advice ? <PoolAdvice pool={pool} ratings={ratings} again={ratingsAgain} onClose={() => setAdvice(false)} onUse={(a, name) => {
+          {advice ? <PoolAdvice pool={pool} set={Array.isArray(setCards.cards) ? setCards.cards : NO_CARDS} ratings={ratings} again={ratingsAgain} onClose={() => setAdvice(false)} onUse={(a, name) => {
             // A name given by hand stays as long as the deck keeps its colors
             change(p => ({ cards: withAdvice(p.cards, a), basics: a.basics, deck: p.deck && [...colorsOf(p.cards)].filter(c => c === c.toUpperCase()).sort().join() === [...a.colors].sort().join() ? p.deck : name }), "building a suggested deck");
             clearPulled(pool.id); setPulls(n => n + 1); setAdvice(false); setSide("deck"); setSaid("The deck is built, and you can name it. Undo brings your own back."); track("pool advice used", { colors: a.colors.length, splash: a.splash?.length ?? 0, from: ratings && typeof ratings !== "string" ? ratings.from : "none" }); }} />
             : total >= 30 && <button type="button" onClick={() => { setAdvice(true); setSaid(null); }} className={count(pool.cards, "main") ? neutralBtn : primaryBtn}><Wand2 className="w-4 h-4" aria-hidden /> Suggest a deck</button>}
           <div className="grid lg:grid-cols-2 gap-8">{poolPane}{deckPane}</div>
+          <KitCost key={pool.id} pool={pool} api={cardsApi} onPaid={paid => { change({ paid }); track("pool cost", { set: paid !== undefined }); }} />
           <div className={`p-4 flex flex-wrap items-center justify-between gap-3 ${panelCls}`}>
             {pool.kept ? <p className="text-sm">In your collection since {longDate(pool.kept.at)}, in <strong>{pool.kept.to}</strong>.</p> : <p className="text-sm">Keeping these cards? Put the whole pool in your collection when the event is over.</p>}
             <span className="flex flex-wrap gap-2"><Link href={`/decks/print?pool=${pool.id}`} className={neutralBtn}>Print the list</Link><button type="button" onClick={() => setDialog("keep")} className={pool.kept ? quietBtn : neutralBtn}>{pool.kept ? "Put them in again" : "Put in the collection"}</button></span>
           </div>
         </>}
+        {tab === "primer" && <Primer deck={main} rest={rest} ratings={rated} texts={texts ?? (ready ? null : NO_TEXTS)} themes={themes} set={setCards.cards} again={setCards.again} />}
         {tab === "practice" && (size >= 7 ? <PracticeHands deck={deck} /> : <p>Put some cards in the deck first, then draw a hand here.</p>)}
-        {tab === "games" && <Rounds rounds={pool.rounds} note={pool.note ?? ""} onNote={note => change({ note })} onChange={(rounds, what) => { change({ rounds }, what); track("pool round", { rounds: rounds.length }); }} />}
+        {tab === "games" && <Rounds pool={pool} deck={main} rest={rest} weakest={bench?.out ?? NONE} ratings={rated} texts={texts} themes={themes} set={Array.isArray(setCards.cards) ? setCards.cards : NO_CARDS} onNote={note => change({ note })} onChange={(rounds, what) => { change({ rounds }, what); if (what) track("pool round", { rounds: rounds.length }); }} />}
       </>}
 
       {open && <Dialog title={frontOf(open.name)} onClose={() => setOpen(null)}>
@@ -188,7 +197,7 @@ export function PoolView({ id, api, cards: cardsApi }: { id: string; api: PoolsA
         </div>
       </Dialog>}
       {dialog === "paste" && <Paste onClose={() => setDialog(null)} onAdd={(c, missed) => { change(p => ({ cards: intoPool(p.cards, c) }), `adding ${plural(count(c), "card")}`); setSaid(`${plural(count(c), "card")} added to the pool.`); setProblem(missed.length ? `Not found: ${missed.join(", ")}` : null); setDialog(null); track("pool filled", { how: "paste", cards: count(c) }); }} />}
-      {dialog === "keep" && <Keep cards={pool.cards} again={!!pool.kept} api={cardsApi} onClose={() => setDialog(null)} onKept={to => { change({ kept: { at: todayDate(), to } }); track("pool kept", { cards: total }); }} />}
+      {dialog === "keep" && <Keep name={pool.name} paid={pool.paid} cards={pool.cards} again={!!pool.kept} api={cardsApi} onClose={() => setDialog(null)} onKept={to => { change({ kept: { at: todayDate(), to } }); track("pool kept", { cards: total }); }} />}
       {dialog === "edit" && <Dialog title="Details" onClose={() => setDialog(null)} footer={<div className="flex justify-between"><button type="button" onClick={() => setDialog("delete")} className={quietBtn}><Trash2 className="w-4 h-4" aria-hidden /> Delete the pool</button><button type="button" onClick={() => setDialog(null)} className={primaryBtn}>Done</button></div>}>
         <div className="space-y-4">
           <div><span className={labelCls}>Format</span><Choices label="Format" options={POOL_KINDS.map(k => [k, k] as const)} value={pool.kind} onPick={kind => change({ kind })} className="w-full" /></div>
@@ -198,29 +207,6 @@ export function PoolView({ id, api, cards: cardsApi }: { id: string; api: PoolsA
         </div>
       </Dialog>}
       {dialog === "delete" && <Dialog title="Delete this pool?" onClose={() => setDialog(null)} footer={<div className="flex justify-end gap-2"><button type="button" onClick={() => setDialog(null)} className={neutralBtn}>Keep it</button><button type="button" disabled={busy} onClick={() => { setBusy(true); api.remove(pool.id).then(() => { dropPool(pool.id); router.replace("/decks/pools"); }).catch(() => { setBusy(false); setDialog(null); setProblem("The pool couldn't be deleted. Check your connection and try again."); }); }} className={dangerBtn}>Delete it</button></div>}><p>The list of {plural(total, "card")}, the deck and its rounds go. Cards already in your collection stay there.</p></Dialog>}
-    </div>
-  );
-}
-
-function Rounds({ rounds, note, onChange, onNote }: { rounds: Round[]; note: string; onChange: (r: Round[], what: string) => void; onNote: (n: string) => void }) {
-  const [v, setV] = useState<Round>({ vs: "", won: 2, lost: 0, drawn: 0 });
-  const step = (k: "won" | "lost" | "drawn", label: string) => (
-    <div><label htmlFor={`round-${k}`} className={labelCls}>{label}</label><select id={`round-${k}`} value={v[k]} onChange={e => setV({ ...v, [k]: Number(e.target.value) })} className={inputCls}>{[0, 1, 2, 3].map(n => <option key={n}>{n}</option>)}</select></div>
-  );
-  return (
-    <div data-quiet className="grid lg:grid-cols-2 gap-6 items-start">
-      <div className="space-y-4">
-        {rounds.length ? <ol className={`divide-y divide-paper-200 dark:divide-paper-800 ${panelCls}`}>{rounds.map((r, i) => (
-          <li key={i} className="flex items-center justify-between gap-3 pl-4 pr-2 py-2"><span className="min-w-0 truncate">Round {i + 1}{r.vs && <span className={soft}> against {r.vs}</span>}</span><span className="flex items-center gap-2 shrink-0"><strong className={r.won > r.lost ? good : r.won < r.lost ? warm : ""}>{r.won > r.lost ? "Won" : r.won < r.lost ? "Lost" : "Drew"} <span className="tabular-nums">{r.won}-{r.lost}{r.drawn ? `-${r.drawn}` : ""}</span></strong><button type="button" onClick={() => onChange(rounds.filter((_, k) => k !== i), "removing a round")} aria-label={`Remove round ${i + 1}`} className="p-2.5 rounded-lg hover:bg-paper-100 dark:hover:bg-paper-800"><Trash2 className="w-4 h-4" aria-hidden /></button></span></li>
-        ))}</ol> : <p>No rounds yet.</p>}
-        <form onSubmit={e => { e.preventDefault(); onChange([...rounds, { ...v, vs: v.vs.trim() }], "adding a round"); setV({ vs: "", won: 2, lost: 0, drawn: 0 }); }} className={`p-4 space-y-3 ${panelCls}`}>
-          <h3 className="font-semibold">Round {rounds.length + 1}</h3>
-          <div><label htmlFor="round-vs" className={labelCls}>Against</label><input id="round-vs" value={v.vs} maxLength={60} onChange={e => setV({ ...v, vs: e.target.value })} placeholder="Name or their colors, if you like" className={inputCls} /></div>
-          <div className="grid grid-cols-3 gap-3">{step("won", "Games won")}{step("lost", "Lost")}{step("drawn", "Drawn")}</div>
-          <button type="submit" className={primaryBtn}>Add the round</button>
-        </form>
-      </div>
-      <div><label htmlFor="pool-note" className={labelCls}>Notes</label><textarea id="pool-note" rows={6} maxLength={2000} defaultValue={note} onBlur={e => { if (e.target.value !== note) onNote(e.target.value); }} placeholder="What worked, what you'd cut, prizes" className={inputCls} /></div>
     </div>
   );
 }
@@ -241,11 +227,14 @@ function Paste({ onAdd, onClose }: { onAdd: (c: BrewCard[], missed: string[]) =>
   </Dialog>;
 }
 
-function Keep({ cards, again, api, onKept, onClose }: { cards: BrewCard[]; again: boolean; api: CollectionApi; onKept: (to: string) => void; onClose: () => void }) {
-  const store = useCollection(api), { binders, change, notice } = store, [to, setTo] = useState(""), [rows, setRows] = useState<PriceRows | null>(null), [ready, setReady] = useState(false), [error, setError] = useState<string | null>(null), [done, setDone] = useState<string | null>(null);
+function Keep({ name, paid, cards, again, api, onKept, onClose }: { /** For a new binder */ name: string; /** What all of it cost */ paid?: number; cards: BrewCard[]; again: boolean; api: CollectionApi; onKept: (to: string) => void; onClose: () => void }) {
+  const store = useCollection(api), { binders, change, notice } = store, [to, setTo] = useState(""), [learned, setLearned] = useState(false), [error, setError] = useState<string | null>(null), [done, setDone] = useState<string | null>(null);
   const ids = [...new Set(cards.map(c => c.printing))].join();
-  useEffect(() => { let gone = false; void Promise.all([learn(ids.split(",")).catch(() => {}), pricePrintings(ids.split(",")).then(r => { if (!gone) setRows(r.rows); }).catch(() => {})]).then(() => { if (!gone) setReady(true); }); return () => { gone = true; }; }, [ids]);
-  const mine = ready ? forCollection(cards, known, todayDate(), c => cardPrice(rows, { id: c.printing, ...(c.foil ? { f: "foil" as const } : {}) })) : [], n = mine.reduce((s, c) => s + c.q, 0), worth = mine.reduce((s, c) => s + (c.p ?? 0) * c.q, 0);
+  const rows = usePoolPrices(cards, true), price = worthOf(rows), [late, setLate] = useState(false);
+  useEffect(() => { let gone = false; void learn(ids.split(",")).catch(() => {}).then(() => { if (!gone) setLearned(true); }); const t = setTimeout(() => setLate(true), 12_000); return () => { gone = true; clearTimeout(t); }; }, [ids]);
+  // Without prices a cost that is known can still be shared, evenly
+  const ready = learned && (!!rows || late), costs = ready && paid !== undefined ? costsOf(cards, paid, price) : null;
+  const mine = ready ? forCollection(cards, known, todayDate(), c => (costs ? costs.get(costKey(c)) : price(c))) : [], n = mine.reduce((s, c) => s + c.q, 0), worth = cards.reduce((s, c) => s + (price(c) ?? 0) * c.qty, 0);
   const go = () => { const b = binders?.find(x => x.id === to); if (!b) return; const e = change([{ op: "add", to, cards: mine }], `Put ${plural(n, "card")} in ${b.binder}`); if (e) setError(e); else setDone(b.binder); };
   // Only noted on the pool once the collection hasn't refused it
   const refused = !!notice?.bad && !notice.late, close = () => { if (done && !refused) onKept(done); onClose(); };
@@ -253,9 +242,10 @@ function Keep({ cards, again, api, onKept, onClose }: { cards: BrewCard[]; again
     <div className="space-y-4">
       {done && !refused ? <p role="status" className={`font-semibold ${good}`}>{plural(n, "card")} put in {done}.</p> : <>
         {again && <p className={warm}>These cards were put in before. Doing it again adds them a second time.</p>}
-        {ready ? <p>{plural(n, "card")} worth {formatPrice(worth)} today, without the basics you added from the land box. Today&apos;s price is kept as what they cost you.</p> : <p role="status">Looking up today&apos;s prices…</p>}
+        {ready ? <p>{plural(n, "card")} worth {formatPrice(worth)} today, without the basics you added from the land box. {costs ? <>The {formatPrice(paid!)} you paid is shared over them by what each is worth.</> : <>Today&apos;s price is kept as what they cost you. To use what you paid for the kit, fill it in on the pool first.</>}</p> : <p role="status">Looking up today&apos;s prices…</p>}
         {ready && n < count(cards) && <Problem>{plural(count(cards) - n, "card")} couldn&apos;t be looked up and would be left out. Close this and try again with a connection.</Problem>}
-        {binders && <BinderField label="Binder" binders={binders.filter(b => !isList(b))} value={to} onPick={setTo} />}
+        {binders && <BinderField label="Binder" binders={binders.filter(b => !isList(b))} value={to} onPick={setTo} onNew={named => { const id = newBinderId(named, binders.map(b => b.id)), e = change([{ op: "create", id, name: named }], `Made ${named.trim()}`); if (!e) setTo(id); return e; }} />}
+        {binders && !to && !binders.some(b => b.binder.toLowerCase() === name.toLowerCase()) && <button type="button" onClick={() => { const id = newBinderId(name, binders.map(b => b.id)), e = change([{ op: "create", id, name }], `Made ${name}`); if (e) setError(e); else setTo(id); }} className={neutralBtn}><FolderPlus className="w-4 h-4" aria-hidden /> New binder called &ldquo;{name}&rdquo;</button>}
         {error && <Problem>{error}</Problem>}
       </>}
       {!done && <StoreNotice store={store} />}{done && refused && <Problem>That wasn&apos;t saved: {notice!.text}</Problem>}

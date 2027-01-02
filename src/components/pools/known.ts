@@ -5,6 +5,7 @@ import { collectionCall } from "@/lib/cardPrices";
 import type { Card } from "@/lib/cardSearch";
 import type { BrewCard } from "@/lib/brew";
 import type { Archetype, Texts } from "@/lib/poolWhy";
+import type { SetCard } from "@/lib/setCards";
 
 export const known = new Map<string, Card>();
 export async function learn(ids: string[]) { const ask = [...new Set(ids)].filter(id => !known.has(id)); for (let i = 0; i < ask.length; i += 75) for (const c of await collectionCall<Card>(ask.slice(i, i + 75).map(id => ({ id })))) known.set(c.id, c); }
@@ -39,4 +40,21 @@ export function useArchetypes(set: string): Archetype[] {
     return () => stop.abort();
   }, [set]);
   return got.set === set ? got.all : [];
+}
+
+const sets = new Map<string, SetCard[]>();
+/** A set's cards, to know what the others may hold. null while they're looked up, "failed" when they couldn't be. */
+export function useSetCards(set: string): { cards: SetCard[] | "failed" | null; again: () => void } {
+  const [got, setGot] = useState<{ set: string; cards: SetCard[] | "failed" }>({ set: "", cards: [] }), [tries, setTries] = useState(0);
+  useEffect(() => {
+    if (!set || sets.has(set)) return;
+    let gone = false;
+    fetch(`/api/set-cards?set=${encodeURIComponent(set)}`).then(async r => {
+      // A set nobody knows has no cards to show
+      if (!r.ok && r.status !== 404) throw new Error();
+      const l = r.ok ? ((await r.json()) as { cards: SetCard[] }).cards : []; sets.set(set, l); if (!gone) setGot({ set, cards: l });
+    }).catch(() => { if (!gone) setGot({ set, cards: "failed" }); });
+    return () => { gone = true; };
+  }, [set, tries]);
+  return { cards: sets.get(set) ?? (got.set === set ? got.cards : null), again: () => { setGot({ set: "", cards: [] }); setTries(t => t + 1); } };
 }

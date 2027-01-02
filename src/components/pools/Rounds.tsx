@@ -1,0 +1,118 @@
+"use client";
+
+// The rounds of an event, kept as they are played: their colors, every game, the cards that were hard to beat,
+// and what to do about them before the next game
+
+import React, { useId, useMemo, useState } from "react";
+import { Plus, Trash2, X } from "lucide-react";
+import { pictureOf, type BrewCard } from "@/lib/brew";
+import { BASIC_OF, COLORS, colorsOf, type Pool, type Round } from "@/lib/pools";
+import type { Ratings } from "@/lib/poolAdvice";
+import type { Slot } from "@/lib/poolMix";
+import { answersTo, bringIn } from "@/lib/poolPrimer";
+import { scoreOf, type Game, type Result } from "@/lib/poolRounds";
+import { colorWords, names, type Archetype, type Texts } from "@/lib/poolWhy";
+import { pairings, tipFor, watchColor, type SetCard } from "@/lib/setCards";
+import { good, panelCls, soft, warm } from "../brew/parts";
+import { inputCls, labelCls, neutralBtn, primaryBtn, quietBtn } from "../formStyles";
+import { ManaIcon } from "../ManaIcon";
+import { Colors } from "./PoolList";
+import { ColorPart, PairPart } from "./Primer";
+
+const upper = (t: string) => t[0].toUpperCase() + t.slice(1);
+const fold = (t: string) => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+export const scoreText = (r: Pick<Round, "won" | "lost" | "drawn">) => `${r.won}-${r.lost}${r.drawn ? `-${r.drawn}` : ""}`;
+const RESULTS: [Result, string][] = [["w", "Won"], ["l", "Lost"], ["d", "Drew"]];
+
+interface Props { pool: Pool; deck: Slot[]; rest: BrewCard[]; /** The weakest cards of the deck, to make room */ weakest: BrewCard[]; ratings: Ratings | null; texts: Texts | null; themes: Archetype[]; set: SetCard[]; onChange: (r: Round[], what?: string) => void; onNote: (n: string) => void }
+export function Rounds(props: Props) {
+  const { pool, onChange, onNote } = props, { rounds } = pool, [open, setOpen] = useState<number | null>(rounds.length && !scored(rounds.at(-1)!) ? rounds.length - 1 : null);
+  const put = (i: number, v: Partial<Round>, what?: string) => onChange(rounds.map((r, k) => (k === i ? { ...r, ...v } : r)), what);
+  const theme = (colors?: string) => (colors?.length === 2 ? props.themes.find(a => a.colors.length === 2 && [...a.colors].every(c => colors.includes(c))) : undefined);
+  return (
+    <div data-quiet className="grid lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-6 items-start">
+      <div className="space-y-4">
+        {rounds.length > 0 && <ol className={`divide-y divide-paper-200 dark:divide-paper-800 ${panelCls}`}>{rounds.map((r, i) => (
+          <li key={i}>
+            <button type="button" aria-expanded={open === i} onClick={() => setOpen(open === i ? null : i)} className="w-full min-h-14 px-4 py-2 flex items-center justify-between gap-3 text-left hover:bg-paper-50 dark:hover:bg-paper-800/60">
+              <span className="min-w-0"><span className="block"><span className="font-semibold">Round {i + 1}</span>{r.vs && <span className={soft}> against {r.vs}</span>}</span>{(r.colors || !!r.hard?.length) && <span className={`flex flex-wrap items-center gap-x-2 text-sm ${soft}`}>{r.colors && <><Colors of={r.colors} />{theme(r.colors)?.name ?? upper(colorWords(r.colors))}</>}</span>}</span>
+              <strong className={`shrink-0 tabular-nums ${!scored(r) ? soft : r.won > r.lost ? good : r.won < r.lost ? warm : ""}`}>{scored(r) ? `${r.won > r.lost ? "Won" : r.won < r.lost ? "Lost" : "Tied"} ${scoreText(r)}` : "Playing"}</strong>
+            </button>
+            {open === i && <div className="px-4 pb-5 pt-1"><OneRound {...props} r={r} n={i + 1} put={(v, what) => put(i, v, what)} onDrop={() => { onChange(rounds.filter((_, k) => k !== i), `removing round ${i + 1}`); setOpen(null); }} onClose={() => setOpen(null)} /></div>}
+          </li>
+        ))}</ol>}
+        {!rounds.length && <p>Start a round when you sit down. Fill in what you see as you play, and this tells you what to change before the next game.</p>}
+        <button type="button" onClick={() => { const mine = colorsOf(pool.cards); onChange([...rounds, { vs: "", won: 0, lost: 0, drawn: 0, games: [], ...(mine ? { mine } : {}) }], `starting round ${rounds.length + 1}`); setOpen(rounds.length); }} className={rounds.length && !scored(rounds.at(-1)!) ? neutralBtn : primaryBtn}><Plus className="w-4 h-4" aria-hidden /> Start round {rounds.length + 1}</button>
+      </div>
+      <div><label htmlFor="pool-note" className={labelCls}>Notes on the event</label><textarea id="pool-note" rows={6} maxLength={2000} defaultValue={pool.note ?? ""} onBlur={e => { if (e.target.value !== (pool.note ?? "")) onNote(e.target.value); }} placeholder="What worked, what you'd cut, prizes" className={inputCls} /></div>
+    </div>
+  );
+}
+const scored = (r: Round) => r.won + r.lost + r.drawn > 0;
+
+function OneRound({ r, n, put, onDrop, onClose, deck, rest, weakest, ratings, texts, themes, set }: Props & { r: Round; n: number; put: (v: Partial<Round>, what?: string) => void; onDrop: () => void; onClose: () => void }) {
+  const id = useId(), colors = r.colors ?? "", games = r.games ?? [], old = !r.games && scored(r);
+  const setGames = (g: Game[]) => put({ games: g, ...scoreOf(g) });
+  const toggle = (c: string) => put({ colors: COLORS.filter(x => (x === c ? !colors.includes(x) : colors.includes(x))).join("") });
+  // The next game is there to fill in until someone has won two
+  const over = r.won >= 2 || r.lost >= 2, shown: (Game | null)[] = over || games.length >= 5 ? games : [...games, null];
+  return (
+    <div className="space-y-5">
+      <div className="grid sm:grid-cols-2 gap-4">
+        <div><label htmlFor={`${id}-vs`} className={labelCls}>Against</label><input id={`${id}-vs`} defaultValue={r.vs} maxLength={60} autoComplete="off" onBlur={e => { const vs = e.target.value.trim(); if (vs !== r.vs) put({ vs }); }} placeholder="Name, if you like" className={inputCls} /></div>
+        <div><span className={labelCls}>Their colors</span><div role="group" aria-label="Their colors" className="flex gap-1">{COLORS.map(c => <button key={c} type="button" aria-pressed={colors.includes(c)} aria-label={colorWords(c)} title={BASIC_OF[c]} onClick={() => toggle(c)} className={`p-2 rounded-lg border-2 ${colors.includes(c) ? "border-sakura-500 bg-sakura-100 dark:bg-sakura-900" : "border-transparent opacity-60 hover:bg-paper-100 dark:hover:bg-paper-800"}`}><ManaIcon symbol={c} size={26} /></button>)}</div></div>
+      </div>
+      {old ? <div className="flex flex-wrap items-center gap-3"><p>{scoreText(r)} in games.</p><button type="button" onClick={() => put({ games: [...Array<Game>(r.won).fill({ r: "w" }), ...Array<Game>(r.lost).fill({ r: "l" }), ...Array<Game>(r.drawn).fill({ r: "d" })] })} className={neutralBtn}>Change the games</button></div>
+        : <ol className="space-y-2">{shown.map((g, i) => (
+          <li key={i} className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span className="w-16 font-semibold">Game {i + 1}</span>
+            <span role="group" aria-label={`Game ${i + 1}`} className="inline-flex gap-1">{RESULTS.map(([v, label]) => <button key={v} type="button" aria-pressed={g?.r === v} onClick={() => setGames(g ? (g.r === v ? games.filter((_, k) => k !== i) : games.map((x, k) => (k === i ? { ...x, r: v } : x))) : [...games, { r: v }])} className={`min-h-11 px-3.5 rounded-lg text-sm font-semibold border-2 ${g?.r === v ? "border-sakura-500 bg-sakura-100 dark:bg-sakura-900" : "border-transparent bg-paper-100 dark:bg-paper-800"}`}>{label}</button>)}</span>
+            {g && <span role="group" aria-label={`Who went first in game ${i + 1}`} className="inline-flex gap-1">{([[true, "I went first"], [false, "They did"]] as const).map(([v, label]) => <button key={label} type="button" aria-pressed={g.first === v} onClick={() => setGames(games.map((x, k) => (k === i ? (x.first === v ? { r: x.r } : { ...x, first: v }) : x)))} className={`min-h-11 px-3 rounded-lg text-sm border-2 ${g.first === v ? "border-sakura-500 bg-sakura-100 dark:bg-sakura-900 font-semibold" : "border-transparent"}`}>{label}</button>)}</span>}
+          </li>
+        ))}</ol>}
+      <Hard names={r.hard ?? []} set={set} onPut={hard => put({ hard })} />
+      <div><label htmlFor={`${id}-note`} className={labelCls}>What did you learn?</label><textarea id={`${id}-note`} rows={2} maxLength={1000} defaultValue={r.note ?? ""} onBlur={e => { const note = e.target.value.trim(); if (note !== (r.note ?? "")) put({ note }); }} placeholder="Kept a slow hand, should have blocked more" className={inputCls} /></div>
+      {texts && (colors || !!r.hard?.length) && <Next colors={colors} hard={r.hard ?? []} {...{ deck, rest, weakest, ratings, texts, themes, set }} />}
+      <div className="flex flex-wrap justify-between gap-2"><button type="button" onClick={onDrop} aria-label={`Remove round ${n}`} className={`${quietBtn} -ml-3`}><Trash2 className="w-4 h-4" aria-hidden /> Remove</button><button type="button" onClick={onClose} className={neutralBtn}>Done</button></div>
+    </div>
+  );
+}
+
+/** The cards that were hard to beat, found by typing part of the name */
+function Hard({ names: had, set, onPut }: { names: string[]; set: SetCard[]; onPut: (l: string[]) => void }) {
+  const id = useId(), [q, setQ] = useState(""), find = fold(q.trim());
+  const hits = find ? set.filter(c => !had.includes(c.n) && fold(c.n).includes(find)).sort((a, b) => Number(fold(b.n).startsWith(find)) - Number(fold(a.n).startsWith(find)) || a.n.localeCompare(b.n)).slice(0, 6) : [];
+  const add = (name: string) => { if (!had.includes(name)) onPut([...had, name]); setQ(""); };
+  return (
+    <div>
+      <label htmlFor={`${id}-q`} className={labelCls}>Cards that were hard to deal with</label>
+      {had.length > 0 && <ul className="mb-2 flex flex-wrap gap-1.5">{had.map(n => <li key={n} className="inline-flex items-center rounded-lg bg-paper-100 dark:bg-paper-800 pl-3 text-sm font-medium">{n}<button type="button" onClick={() => onPut(had.filter(x => x !== n))} aria-label={`Take ${n} off`} className="p-2.5"><X className="w-4 h-4" aria-hidden /></button></li>)}</ul>}
+      <input id={`${id}-q`} value={q} maxLength={80} autoComplete="off" enterKeyHint="done" onChange={e => setQ(e.target.value)} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); if (q.trim()) add(hits[0]?.n ?? q.trim()); } }} placeholder="Type part of a card's name" className={inputCls} />
+      {find && <ul className="mt-1 divide-y divide-paper-100 dark:divide-paper-800">{hits.map(c => <li key={c.id}><button type="button" onClick={() => add(c.n)} className="w-full min-h-11 px-2 flex items-center justify-between gap-3 text-left rounded-lg hover:bg-paper-100 dark:hover:bg-paper-800">{c.n}<span className={`text-sm ${soft}`}>{c.type.split(" — ")[0].replace(/^Legendary /, "")}</span></button></li>)}
+        {!hits.length && <li><button type="button" onClick={() => add(q.trim())} className="w-full min-h-11 px-2 text-left rounded-lg hover:bg-paper-100 dark:hover:bg-paper-800">Add &ldquo;{q.trim()}&rdquo; as typed</button></li>}</ul>}
+    </div>
+  );
+}
+
+/** What to do about this opponent before the next game */
+function Next({ colors, hard, deck, rest, weakest, ratings, texts, themes, set }: { colors: string; hard: string[]; texts: Texts } & Omit<Props, "pool" | "onChange" | "onNote" | "texts">) {
+  const pair = useMemo(() => (colors.length === 2 ? pairings(set, ratings, themes).find(p => [...p.colors].every(c => colors.includes(c))) ?? null : null), [colors, set, ratings, themes]);
+  const cards = hard.flatMap(n => { const c = set.find(x => x.n === n); return c ? [{ c, ...answersTo(c, deck, rest, ratings, texts) }] : []; });
+  const bring = [...new Map([...cards.flatMap(x => x.bring), ...(pair ? bringIn(pair.styles, deck, rest, ratings, texts) : [])].map(c => [c.name, c])).values()].slice(0, 5);
+  return (
+    <section aria-label="Before the next game" className="pt-4 border-t border-paper-200 dark:border-paper-800 space-y-4">
+      <h4 className="text-lg font-brand font-bold">Before the next game</h4>
+      {bring.length > 0 && <div className="text-sm"><p><strong>Bring in:</strong> {names(bring)}.</p>{weakest.length > 0 && <p className={soft}>To make room, take out one of your weakest: {names(weakest)}.</p>}</div>}
+      {cards.length > 0 && <ul className="space-y-3">{cards.map(({ c, have, bring: more }) => (
+        <li key={c.id} className="grid grid-cols-[4rem_minmax(0,1fr)] gap-3 text-sm">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={pictureOf(c.id)} alt="" loading="lazy" className="w-full aspect-[488/680] object-cover rounded-[4.5%/3.2%] bg-paper-200 dark:bg-paper-800" />
+          <div className="space-y-1"><p className="font-semibold">{c.n}</p><p>{tipFor(c)}</p>
+            {c.type.includes("Instant") || c.type.includes("Sorcery") ? have.length > 0 && <p>In your deck to stop it: {names(have, 6)}.</p> : <p>{have.length ? <>In your deck against it: {names(have, 6)}.</> : "Nothing in your deck removes it."}{more.length > 0 && <> Waiting in your pool: {names(more)}.</>}</p>}</div>
+        </li>
+      ))}</ul>}
+      {pair && <div><h5 className="mb-1 font-semibold flex items-center gap-2"><Colors of={pair.colors} /> {pair.theme?.name ?? upper(colorWords(pair.colors))}</h5><PairPart p={pair} bring={[]} /></div>}
+      {colors && set.length > 0 && <details><summary className="min-h-11 flex items-center cursor-pointer text-sm font-semibold text-sakura-700 dark:text-sakura-300">What they can do with mana open</summary><div className="grid sm:grid-cols-2 gap-x-6 gap-y-4 pt-1">{[...colors].map(c => <div key={c}><h5 className="mb-1 font-semibold flex items-center gap-2"><Colors of={c} /> {upper(colorWords(c))}</h5><ColorPart w={watchColor(c, set, ratings)} /></div>)}</div></details>}
+    </section>
+  );
+}

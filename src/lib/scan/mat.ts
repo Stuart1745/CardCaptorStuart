@@ -155,7 +155,8 @@ function even(a: Float32Array): Float32Array | null {
       out[r + x] = e; n += e * e;
     }
   }
-  if (outside > N / 8) return null;
+  // The edge of the photo may cut off up to a third of a title
+  if (outside > N * 0.33) return null;
   n = Math.sqrt(n);
   if (n < 6) return null;
   for (let i = 0; i < N; i++) out[i] /= n;
@@ -345,7 +346,8 @@ export function readMat(photo: Pixels, m: Matcher, corners: Corners, t: Titles, 
     // A pool has plenty; one or two may be a mistake made upside down
     if (best.filter(c => c.sure).length >= 3) break;
   }
-  return best;
+  // A title that only just passed is right nearly always, but is worth a look
+  return best.map(c => (c.strip && c.score < 0.65 ? { ...c, sure: false } : c));
 }
 function readUpright(p: Pixels, m: Matcher, corners: Corners, t: Titles, nameOf: (row: number) => number, tell: (found: MatCard[]) => void, each: number | null): MatCard[] {
   const g = gray(p), tried = new Set<string>(); let out: MatCard[] = [];
@@ -401,11 +403,13 @@ function comb(g: Gray, found: MatCard[], t: Titles, nameOf: (row: number) => num
     const p = placeOf(c.quad), on = columns.filter(l => l.some(o => Math.abs(placeOf(o.quad).x - p.x) < mid * 0.45));
     if (on.length) { on[0].push(c); for (const l of on.slice(1)) { on[0].push(...l); columns.splice(columns.indexOf(l), 1); } } else columns.push([c]);
   }
+  if (last && each) for (const c of beside(columns.filter(l => l.length > 1).map(l => l.map(c => placeOf(c.quad)).sort((a, b) => a.y - b.y)), columns.flat().map(c => placeOf(c.quad)), g, size, lean, t, nameOf)) columns.push([{ ...c, column: columns.length, sure: true }]);
   const done: MatCard[] = [];
   columns.forEach((all, column) => {
     const l = all.filter(c => c.sure && !all.some(o => o !== c && o.sure && twice(o, c))).sort((a, b) => placeOf(a.quad).y - placeOf(b.quad).y), guesses = all.filter(c => !c.sure);
     const show = () => tell([...done, ...l.map(c => ({ ...c, column })), ...columns.slice(column + 1).flat()]);
-    if (l.length < 2 && !(l[0]?.strip)) { done.push(...all.map(c => ({ ...c, column }))); return; }
+    // One card in full view may be one on its own, but also the lowest of a pack of which nothing else was read
+    if (!l.length || l.length < 2 && !l[0].strip && !each) { done.push(...all.map(c => ({ ...c, column }))); return; }
     /** How far across the column is at a height. By all its cards, as the two next to a gap may both lie off to one side. */
     const across = (y: number): number | null => {
       if (l.length < 5) return null;
@@ -458,6 +462,23 @@ function comb(g: Gray, found: MatCard[], t: Titles, nameOf: (row: number) => num
     done.push(...[...l, ...kept].map(c => ({ ...c, column })));
   });
   return done;
+}
+/** A card from a column next to the outermost ones, where the photo cut it off so far that no card was recognized whole */
+function beside(columns: Place[][], all: Place[], g: Gray, size: (x: number, y: number) => number, lean: (x: number, y: number) => number, t: Titles, nameOf: (row: number) => number): Found[] {
+  const middle = (l: Place[]) => l.reduce((n, p) => n + p.x, 0) / l.length, across = [...columns].sort((a, b) => middle(a) - middle(b)); if (across.length < 3) return [];
+  const gaps = across.slice(1).map((l, i) => middle(l) - middle(across[i])).sort((a, b) => a - b), gap = gaps[gaps.length >> 1], out: Found[] = [];
+  const top = Math.min(...all.map(p => p.y)), low = Math.max(...all.map(p => p.y));
+  for (const [l, way] of [[across[0], -1], [across[across.length - 1], 1]] as [Place[], number][]) {
+    const a = l[0], b = l[l.length - 1], slope = b.y - a.y > a.w ? (b.x - a.x) / (b.y - a.y) : 0, x = (y: number) => a.x + slope * (y - a.y) + way * gap;
+    side: for (const aside of [0, -0.25, 0.25]) for (let y = top - a.w * 0.1; y < low + a.w * 0.1;) {
+      const w = size(x(y), y), at = x(y) + aside * w, turn = lean(at, y); y += w * 0.22;
+      // No more than a third of it can be missing, and it isn't a card that is known
+      if (at < w * 0.1 || at > g.width - w * 0.1 || all.some(p => Math.abs(p.x - at) < w * 0.5)) continue;
+      const f = between(g, quadOf({ x: at, y, w, turn }), t, nameOf, -0.08, 0.08, TURNS, 3).find(legible);
+      if (f) { out.push(f); break side; }
+    }
+  }
+  return out;
 }
 /** The same card, seen a second time a little off and less clearly: two that lie open can't be on each other */
 const twice = (o: MatCard, c: MatCard) => !o.strip && !c.strip && o.row === c.row && (o.score > c.score || o.score === c.score && o.quad[1] < c.quad[1]) && Math.hypot(middleOf(o.quad)[0] - middleOf(c.quad)[0], middleOf(o.quad)[1] - middleOf(c.quad)[1]) < widthOf(o.quad) * 0.8;

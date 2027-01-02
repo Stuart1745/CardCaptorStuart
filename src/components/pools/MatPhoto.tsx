@@ -27,7 +27,7 @@ async function jpegOf(file: Blob): Promise<Uint8Array> {
   return new Uint8Array(await out.arrayBuffer());
 }
 
-export function MatPhoto({ each, picks, onPicks, onDone, onSend }: { /** Cards in a pack, when every column is one */ each: number | null; onSend: (jpeg: Uint8Array, about: object) => Promise<void>; picks: string[]; onPicks: (picks: string[]) => void; onDone: (cards: Opened[]) => void }) {
+export function MatPhoto({ each, lone = false, picks, onPicks, onDone, onSend }: { /** Cards in a pack, when every column is one */ each: number | null; /** A promo lies next to the packs */ lone?: boolean; onSend: (jpeg: Uint8Array, about: object) => Promise<void>; picks: string[]; onPicks: (picks: string[]) => void; onDone: (cards: Opened[]) => void }) {
   const worker = useRef<Worker | null>(null), [step, setStep] = useState<Step>({ at: "index", part: 0 });
   const [all, setAll] = useState<Release[] | null>(null), [cards, setCards] = useState<ScanCard[]>([]), [choosing, setChoosing] = useState(false);
   const [photo, setPhoto] = useState<string | null>(null), [spots, setSpots] = useState<Spot[]>([]), [fix, setFix] = useState<number | "new" | null>(null);
@@ -75,7 +75,9 @@ export function MatPhoto({ each, picks, onPicks, onDone, onSend }: { /** Cards i
   const unsure = spots.filter(s => !s.sure && !s.checked), names = all && picks.length ? pickNames(picks, all).map(p => p.name).join(", ") : null;
   const put = (s: Spot) => setSpots(l => (l.some(x => x.key === s.key) ? l.map(x => (x.key === s.key ? s : x)) : [...l, s]));
   const columns = useMemo(() => inColumns(spots), [spots]);
-  const short = each ? columns.map((l, i) => ({ n: i + 1, has: l.length })).filter(c => c.has > 3 && c.has !== each) : [];
+  // One short column at the side is the promo
+  const promo = (columns.at(-1)?.length ?? 9) <= 3 ? columns.length - 1 : (columns[0]?.length ?? 9) <= 3 ? 0 : -1;
+  const short = each ? columns.map((l, i) => ({ n: i + 1, has: l.length, cut: l.filter(s => s.quad.slice(0, 4).some(v => v < -0.004 || v > 1.004)).length > 1 })).filter(c => c.n - 1 !== promo && c.has !== each) : [], cut = short.filter(c => c.cut);
   const sendPhoto = async () => {
     if (!file.current) return;
     setSent("sending");
@@ -121,7 +123,7 @@ export function MatPhoto({ each, picks, onPicks, onDone, onSend }: { /** Cards i
           <ul className="list-disc pl-5 space-y-1">
             <li>One column for each pack, six in all, with the promo by itself. Each card covers the one above it up to its name.</li>
             <li>Keep every name in sight, all facing the same way, with a finger&apos;s width between columns.</li>
-            <li>Hold the phone flat above the mat and fill the picture with the cards. Even light works best: watch for glare on foils.</li>
+            <li>Hold the phone flat above the mat and fill the picture with the cards, every name whole and a little mat showing at the sides. Even light works best: watch for glare on foils.</li>
             <li>A mat with a picture on it is fine. If cards go missing, a plain sheet under them helps.</li>
             <li>Too many for one picture? Take two, each of different cards. They add up.</li>
           </ul>
@@ -148,7 +150,8 @@ export function MatPhoto({ each, picks, onPicks, onDone, onSend }: { /** Cards i
             {step.at === "reading" ? <span className="inline-flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" aria-hidden /> Reading the cards… {spots.length > 0 && `${spots.length} so far`}</span>
               : <>{plural(spots.length, "card")} {unsure.length > 0 ? <span className={warm}>· {unsure.length} to check</span> : spots.length > 0 && <span className={good}>· all read clearly</span>}</>}
           </p>
-          {step.at === "done" && short.length > 0 && <p className={`text-sm ${warm}`}>{short.map(c => `Column ${c.n} has ${c.has}`).join(", ")}. A pack has {each}, so look {short.length === 1 ? "there" : "at those"} for cards that were missed or added twice.</p>}
+          {step.at === "done" && short.length > 0 && <p className={`text-sm ${warm}`}>{short.map(c => `Column ${c.n} has ${c.has}`).join(", ")}. A pack has {each}, so look {short.length === 1 ? "there" : "at those"} for cards that were missed or added twice.{cut.length > 0 && ` The names in column ${cut.map(c => c.n).join(" and ")} run off the edge of the photo. Take it again from a little higher, with every name inside.`}</p>}
+          {step.at === "done" && lone && promo < 0 && columns.length > 3 && !spots.some(s => !s.quad.length) && <p className={`text-sm ${warm}`}>The promo wasn&apos;t found. It has to lie all inside the photo. You can also add it with &ldquo;One it missed&rdquo;.</p>}
           {(step.at === "done" || step.at === "failed") && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               {sent === "yes" ? <p role="status" className={`text-sm font-semibold ${good}`}>Sent, with what was read on it.</p>
@@ -163,7 +166,7 @@ export function MatPhoto({ each, picks, onPicks, onDone, onSend }: { /** Cards i
               <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {columns.map((l, i) => (
                   <section key={l[0].key} aria-label={`Column ${i + 1}`} className={`${panelCls} overflow-hidden`}>
-                    {columns.length < 14 && <h3 className={`px-3 pt-2 text-sm ${soft}`}>Column {i + 1} · <span className={short.some(c => c.n === i + 1) ? `font-semibold ${warm}` : ""}>{l.length}{each && l.length > 3 && ` of ${each}`}</span></h3>}
+                    {columns.length < 14 && <h3 className={`px-3 pt-2 text-sm ${soft}`}>Column {i + 1} · <span className={short.some(c => c.n === i + 1) ? `font-semibold ${warm}` : ""}>{l.length}{each && i !== promo && ` of ${each}`}</span></h3>}
                     <ol>{l.map(s => (
                       <li key={s.key}><button type="button" onClick={() => setFix(s.key)} className="w-full min-h-11 px-3 py-1.5 flex items-center justify-between gap-2 text-left text-sm hover:bg-paper-100 dark:hover:bg-paper-800">
                         <span className="min-w-0 truncate">{frontOf(s.card.name)}</span>{!s.sure && !s.checked ? <span className={`shrink-0 font-semibold ${warm}`}>Check</span> : s.checked && <Check className={`shrink-0 w-4 h-4 ${good}`} aria-label="Checked" />}

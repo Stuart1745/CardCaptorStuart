@@ -17,10 +17,12 @@ const FIXES = /mana of any|any combination of|one mana of|treasure token|any col
 /** Rules text without the explanations in brackets */
 const plain = (s: Says | undefined) => (s?.text ?? "").replace(/\([^)]*\)/g, "").toLowerCase();
 const isLand = (t: string) => /\bLand\b/.test(t);
-export const removes = (s: Says | undefined) => !!s && !isLand(s.type) && KILLS.test(plain(s).replace(/damage to (target|any) (player|opponent)/g, ""));
+/** Reads like it, but hits a player, your own creature for a moment, or cards that aren't on the table */
+const NOT_KILLS = /damage to (target|any) (player|opponent)|exiles? (up to \w+ )?(other |another )?target [^.]*you control\b|exiles? [^.]*target creature cards?\b|exile all (the )?cards/g;
+export const removes = (s: Says | undefined) => !!s && !isLand(s.type) && KILLS.test(plain(s).replace(NOT_KILLS, ""));
 /** Makes mana of a color the deck's basics don't: a land that makes any, or another card that isn't dear */
 export const fixesMana = (s: Says | undefined) => !!s && FIXES.test((s.text ?? "").toLowerCase());
-const evades = (s: Says | undefined) => !!s && /\bCreature\b/.test(s.type) && (/(^|\n|, )flying\b/.test(plain(s)) || /can't be blocked(\.| this turn|$)/m.test(plain(s)));
+export const evades = (s: Says | undefined) => !!s && /\bCreature\b/.test(s.type) && (/(^|\n|, )flying\b/.test(plain(s)) || /can't be blocked(\.| this turn|$)/m.test(plain(s)));
 
 const COLOR_WORDS = ["white", "blue", "black", "red", "green"];
 /** Words in an archetype's name that say how it plays, not which cards it wants */

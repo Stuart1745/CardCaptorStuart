@@ -9,7 +9,7 @@ import { ratingsFrom, type Ratings } from "@/lib/poolAdvice";
  * How strong a set's cards are in sealed (or draft), by name. From 17Lands' public datasets, built weekly into
  * data/limited-stats; for a set they don't have yet, guesses from what the cards say (data/limited-guess).
  */
-interface Stats { games: number; cards: Record<string, { gihWr: number | null; gihGames: number }>; sealed?: { games: number; cards: Record<string, [number, number]>; pairs?: Ratings["pairs"] } }
+interface Stats { games: number; colorPairs?: Record<string, { games: number }>; cards: Record<string, { gihWr: number | null; gihGames: number }>; sealed?: { games: number; cards: Record<string, [number, number]>; pairs?: Ratings["pairs"] } }
 const read = async <T,>(folder: string, set: string): Promise<T | null> => { try { return JSON.parse(await readFile(path.join(process.cwd(), "data", folder, `${set}.json`), "utf8")) as T; } catch { return null; } };
 
 export async function GET(req: NextRequest) {
@@ -20,8 +20,8 @@ export async function GET(req: NextRequest) {
   const s = set === "MANIFEST" ? null : await read<Stats>("limited-stats", set);
   if (s) {
     const sealed = s.sealed && s.sealed.games >= 2000 ? s.sealed : null;
-    const r: Ratings = sealed && !draft ? { set, from: "sealed", games: sealed.games, cards: ratingsFrom(sealed.cards), ...(sealed.pairs ? { pairs: sealed.pairs } : {}) }
-      : { set, from: "draft", games: s.games, cards: ratingsFrom(Object.fromEntries(Object.entries(s.cards).flatMap(([n, c]) => (c.gihWr === null ? [] : [[n, [c.gihWr, c.gihGames] as [number, number]]])))) };
+    const r: Ratings = sealed && !draft ? { set, from: "sealed", games: sealed.games, cards: ratingsFrom(sealed.cards), ...(sealed.pairs ? { pairs: sealed.pairs, met: Object.fromEntries(Object.entries(sealed.pairs).map(([k, [, n]]) => [k, n])) } : {}) }
+      : { set, from: "draft", games: s.games, cards: ratingsFrom(Object.fromEntries(Object.entries(s.cards).flatMap(([n, c]) => (c.gihWr === null ? [] : [[n, [c.gihWr, c.gihGames] as [number, number]]])))), ...(s.colorPairs ? { met: Object.fromEntries(Object.entries(s.colorPairs).flatMap(([k, v]) => (k.length === 2 ? [[k, v.games]] : []))) } : {}) };
     return NextResponse.json(r, { headers });
   }
   const g = await read<{ cards: Record<string, number> }>("limited-guess", set);
